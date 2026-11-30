@@ -598,6 +598,29 @@ TODOS los plazos de nuevo, y también reprueba con el proceso arriba los
 rechazados persistentes cuya entrada venció (antes sólo al reiniciar).
 `stats()["rechazados_hoy"]` los lista en `/market/diag`. Regresión:
 `test_marketdata.test_plazos_de_caucion_rechazados_se_reprueban_y_no_van_al_cache`.
+**Emisiones nuevas = "todavía no listado", no "inválido"** (30/11): el desk
+carga en `especies.py` los bonos de una licitación apenas sale el resultado y
+BYMA los lista recién el día de la liquidación. Si la app arrancaba entre
+medio, el broker rechazaba el símbolo, el rechazo iba al cache de 7 días y el
+bono quedaba mudo su primera semana: S16F7 / S16L7 con el tag NUEVO y sin
+last / bid / offer, con precio en Matriz. `services/estreno.py`
+(`ESTRENO_DIAS` = 10 desde la emisión, una emisión futura también cuenta; lee
+`bond_universe._objs` sin disparar la carga, ~110 µs) da los símbolos 24 hs y
+CI de esos bonos y `main` lo registra con `primary_ws.set_estreno_provider`
+ANTES de crear el cliente (memo de 5 min; 5 s si viene vacía). Esos símbolos
+se tratan como un plazo de caución: van en `smd` de a uno, un rechazo los
+deja en `_rechazo_diario` con un cooldown de 1 hora (`REPROBAR_ESTRENO_S`,
+pedido del desk; la caución sigue cada 30 min) y `reprobar_pendientes` los
+vuelve a pedir (y todos al conectar y al cambiar el día, que es cuando BYMA
+ya los listó); nunca entran a `_rejected` ni al JSON. Reprobar es un mensaje
+chico por el WebSocket por símbolo en el loop de fondo: no toca el arranque
+ni ningún request. Una entrada que el cache ya traía se ignora al cargar y
+`_purgar_estreno` la saca en cada suscripción y en cada pasada de reprueba
+(el cliente puede crearse antes de que cargue el universo), también del
+archivo. Pasada la ventana vuelve la regla de siempre.
+`stats()["estreno"]` los lista en `/market/diag`. Remedio manual de siempre:
+«Reprobar símbolos rechazados» en /conexion. Regresión:
+`tests/test_estreno_feed.py`.
 **Tormenta de rechazos** (09/10): una cuenta en LBO quedó con 2717 de 2903
 símbolos en el cache (media universo o más NO son símbolos inválidos: es la
 sesión / los permisos de market data de esa cuenta) → cada reconexión

@@ -286,6 +286,13 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001
         logger.exception("[main] market snapshot restore failed")
 
+    # Emisiones nuevas (bonos de la última licitación): su rechazo por el
+    # broker es "todavía no listado", no "símbolo inválido" — el feed no lo
+    # manda al cache de 7 días y lo reprueba solo. Antes de crear el cliente:
+    # su __init__ ya carga el cache de rechazados.
+    from backend.services import estreno as _estreno, primary_ws as _pws
+    _pws.set_estreno_provider(_estreno.simbolos)
+
     ws = get_ws_client()
     feed_txt = "sin broker (PRIMARY_USER no seteado)"
     if settings.primary_user and settings.primary_pass:
