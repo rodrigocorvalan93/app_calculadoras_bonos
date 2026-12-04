@@ -35,11 +35,43 @@
     <span class="metric-label">TEM</span>
     <span class="metric-value">{{ metrics.tem | ar_pct(4) }}</span>
   </div>
-  <div class="metric">
-    <span class="metric-label">Duration</span>
+  <div class="metric" title="Duration de Macaulay: plazo promedio de los flujos ponderado por su valor presente (años). Es el eje de las curvas.">
+    <span class="metric-label">Duration <span class="conv">Macaulay</span></span>
     <span class="metric-value">{{ metrics.duration | ar_num(4) }}</span>
   </div>
 </div>
+
+{# Sensibilidad (04/12): Macaulay arriba; acá la duration MODIFICADA (MD), la
+   convexidad, la average life y lo que dicen juntas: cuánto se mueve el precio
+   si la TIREA cambia ±100 bps, ΔP/P ≈ −MD·Δy + ½·Conv·Δy². Todo sale de la
+   misma pasada sobre los flujos del cálculo (compute_metrics sens=True); la
+   aproximación es aritmética del template. #}
+{% set _md = metrics.get("mduration") %}
+{% set _cx = metrics.get("convexity") %}
+{% set _al = metrics.get("average_life") %}
+{% if _md is not none and _md == _md %}
+<div class="metrics-grid metrics-sens">
+  <div class="metric" title="Duration modificada = Macaulay ÷ (1 + TIREA) = −(1/P)·dP/dy. Cuánto cae el precio (%) por cada 1 % que sube la TIREA.">
+    <span class="metric-label">Mod. Duration <span class="conv">MD</span></span>
+    <span class="metric-value">{{ _md | ar_num(4) }}</span>
+  </div>
+  <div class="metric" title="Convexidad respecto de la TIREA = (1/P)·d²P/dy². Con Δy en fracción (100 bps = 0,01): ΔP/P ≈ −MD·Δy + ½·Conv·Δy². Bloomberg la muestra dividida por 100.">
+    <span class="metric-label">Convexidad</span>
+    <span class="metric-value">{{ _cx | ar_num(4) if (_cx is not none and _cx == _cx) else "—" }}</span>
+  </div>
+  <div class="metric" title="Vida promedio del capital: plazo promedio de las amortizaciones ponderado por su monto (años). No depende de la tasa.">
+    <span class="metric-label">Average life <span class="conv">años</span></span>
+    <span class="metric-value">{{ _al | ar_num(4) if (_al is not none and _al == _al) else "—" }}</span>
+  </div>
+  {% if _cx is not none and _cx == _cx %}
+  <div class="metric" title="Variación aproximada del precio si la TIREA sube o baja 100 bps: ΔP/P ≈ −MD·Δy + ½·Conv·Δy². El primer término solo (sin convexidad) daría ∓{{ _md | ar_num(2) }} %.">
+    <span class="metric-label">Δ precio <span class="conv">TIREA +100 / −100 bps</span></span>
+    <span class="metric-value sens-dp"><span class="dn">{{ ((-_md * 0.01 + 0.5 * _cx * 0.0001) * 100) | ar_num(2) }} %</span> <span class="sep">/</span> <span class="up">+{{ ((_md * 0.01 + 0.5 * _cx * 0.0001) * 100) | ar_num(2) }} %</span></span>
+    <span class="metric-sub">−MD·Δy + ½·Conv·Δy²</span>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
 
 <div class="metrics-grid metrics-secondary">
   <div class="metric">

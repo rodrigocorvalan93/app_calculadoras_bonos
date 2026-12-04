@@ -151,6 +151,45 @@ def _pv_vec(totals, t_years, tasa):
     return float(np.sum(totals * np.power(1.0 + tasa, -t_years)))
 
 
+def sensibilidades_de_flujos(cf, fecha_settlement, tasa, completo=True):
+    """Duration de Macaulay, duration modificada, convexidad y average life en
+    UNA pasada sobre flujos ya generados (04/12).
+
+    `cf` = filas de `cashflow_cpn` posteriores a la liquidación; `tasa` = TIREA
+    (efectiva anual, fracción). Con P(y) = Σ CF_i · (1+y)^(−t_i) y t en años
+    (ACT/365 hasta la fecha HÁBIL de pago, igual que la TIR):
+
+        Macaulay   D   = Σ t_i · PV_i / P                     (años)
+        Modificada MD  = −(1/P) · dP/dy   = D / (1 + y)
+        Convexidad C   =  (1/P) · d²P/dy² = Σ t_i·(t_i+1)·PV_i / (P · (1+y)²)
+        Average life   = Σ t_i · K_i / Σ K_i   (K = amortización; no depende de y)
+
+    de donde  ΔP/P ≈ −MD·Δy + ½·C·Δy²  (Δy en fracción: 100 bps = 0,01). MD y C
+    son respecto de la TIREA: la misma tasa que muestra la app. La duration
+    sale con las mismas operaciones y en el mismo orden que `calcula_duration`
+    (bit a bit). Devuelve (D, MD, C, average_life); average life NaN si no
+    queda capital por cobrar. `completo=False` (filas de Curvas / Mercado, un
+    cálculo por precio y por tick) devuelve sólo D y MD, con C y average life
+    en NaN: MD es una división, las otras dos cuestan ~40 µs que ahí nadie
+    mira."""
+    y = float(np.real(tasa))
+    totals = cf['Total'].to_numpy(dtype=np.float64)
+    fechas = cf['FechaPago'] if 'FechaPago' in cf.columns else cf['Fechas']
+    t_years = _cf_yearfracs(fechas, fecha_settlement)
+    pv = totals * np.power(1.0 + y, -t_years)
+    precio = float(np.sum(pv))
+    pvt = pv * t_years
+    duration = float(np.sum(pvt)) / precio
+    modified = duration / (1.0 + y)
+    if not completo:
+        return duration, modified, float('nan'), float('nan')
+    convexity = float(np.sum(pvt * (t_years + 1.0))) / (precio * (1.0 + y) ** 2)
+    capital = cf['Amortización'].to_numpy(dtype=np.float64)
+    k = float(np.sum(capital))
+    average_life = float(np.sum(capital * t_years)) / k if k > 0 else float('nan')
+    return duration, modified, convexity, average_life
+
+
 #Last version 12.17 16/5
 #%%
 def uva_sin_publicar(fecha):
@@ -1053,35 +1092,50 @@ class Bono:
 
     def calcula_convexity(self, tasa_descuento, settlement_date=None):
         """
-        PD: Revisar en este método la formula, no lo se rick, parece falso. Aunque respeto la fórmula de convexity, tengo que hacer en papel la derivada
-        Calcula la convexidad de un bono utilizando una tasa de descuento dada.
-        La convexidad es una medida de la sensibilidad de la duración del bono a los cambios en las tasas de interés.
+        Convexidad del bono respecto de la TIREA: C = (1/P) · d²P/dy².
+
+        Con P(y) = Σ CF_i · (1+y)^(−t_i):  d²P/dy² = Σ CF_i · t_i·(t_i+1) · (1+y)^(−t_i−2),
+        o sea  C = Σ t_i·(t_i+1)·PV_i / (P · (1+y)²).  Es la que cierra
+        ΔP/P ≈ −MD·Δy + ½·C·Δy² (verificado contra el precio exacto en
+        tests/test_sensibilidades.py). Hasta el 04/12 la fórmula usaba t² en vez
+        de t·(t+1) y dividía dos veces por (1+y)²: un bullet a 1 año al 30 %
+        daba 0,35 en vez de 1,18 (nadie la consumía; el comentario decía
+        "parece falso").
 
         Parámetros:
-        - tasa_descuento: La tasa de descuento a utilizar para el cálculo de la convexidad.
+        - tasa_descuento: TIREA (efectiva anual, fracción).
         - settlement_date (opcional): La fecha de liquidación para el cálculo de los flujos de caja.
           Si no se proporciona, se calcula automáticamente.
 
         Retorna:
-        - La convexidad del bono.
+        - La convexidad del bono (en años²; Bloomberg la muestra dividida por 100).
         """
-        # Generar los flujos de caja
-        self.generate_cashflows(settlement_date)
+        return self.calcula_sensibilidades(tasa_descuento, settlement_date)['convexity']
 
-        # Filtrar los flujos de caja desde la fecha de liquidación
+    def calcula_sensibilidades(self, tasa_descuento, settlement_date=None, _flujos_generados=False):
+        """
+        Duration de Macaulay, duration modificada, convexidad y average life
+        con UNA generación de flujos y una pasada (`sensibilidades_de_flujos`).
+        Deja `self.duration`, `self.modified_duration`, `self.convexity` y
+        `self.average_life`, igual que los cuatro métodos sueltos.
+
+        `_flujos_generados=True`: reutiliza los cashflows que `calcula_tirea` /
+        `calcula_precio` acaban de generar para ESTA liquidación (mismo patrón
+        que `calcula_intereses_corridos`).
+
+        Retorna un dict {duration, modified_duration, convexity, average_life}.
+        """
+        if not _flujos_generados:
+            self.generate_cashflows(settlement_date)
         cf = self.cashflow_cpn[self.cashflow_cpn['Fechas'] > self.fecha_settlement]
-
-        # Calcular precio y convexidad (vectorizado), t = años hasta la fecha hábil de pago
-        _totals = cf['Total'].to_numpy(dtype=np.float64)
-        _t_years = _cf_yearfracs(cf['FechaPago'], self.fecha_settlement)
-        _df = np.power(1.0 + tasa_descuento, -_t_years)
-
-        precio = float(np.sum(_totals * _df))
-        # Convexidad: sum(cf_i * t_i^2 / (1+r)^(t_i+2)) / (P * (1+r)^2)
-        convexidad = float(np.sum(_totals * _t_years ** 2 * np.power(1.0 + tasa_descuento, -(_t_years + 2.0)))) / (precio * (1 + tasa_descuento) ** 2)
-
-        self.convexity = convexidad
-        return convexidad
+        duration, modified, convexity, average_life = sensibilidades_de_flujos(
+            cf, self.fecha_settlement, tasa_descuento)
+        self.duration = duration
+        self.modified_duration = modified
+        self.convexity = convexity
+        self.average_life = average_life
+        return {'duration': duration, 'modified_duration': modified,
+                'convexity': convexity, 'average_life': average_life}
 
     def calcula_total_return(self, tirea_inicial, tirea_final, terminal_date,settlement_date=None):
         # Identificar y sumar los cupones cobrados
@@ -1180,7 +1234,10 @@ class Bono:
             'TEM': (1 + self.tirea) ** (30 / 360) - 1,
             'Convención TNA': f'{int(cnv_dias_al_vto)}/{int(self.convencion_base)}',
             'Paridad': f'{round(self.paridad * 100, 2)}%',
-            'Duration': f'{round(self.calcula_duration(self.tirea, settlement_date),4)}',
+            'Duration': f'{round(self.calcula_sensibilidades(self.tirea, settlement_date)["duration"],4)}',
+            'Modified Duration': f'{round(self.modified_duration,4)}',
+            'Convexity': f'{round(self.convexity,4)}',
+            'Average Life': f'{round(self.average_life,4)}',
             'Valor Residual': f'{round(self.valor_residual, 2)}%',
             'Callable': f'{self.callable}',
             'Calificación': f'{self.calificacion}'
@@ -1275,7 +1332,10 @@ class Bono:
             'TEM': (1 + tir) ** (30 / 360) - 1,
             'Convención TNA': f'{int(cnv_dias_al_vto)}/{int(self.convencion_base)}',
             'Paridad': f'{round(self.paridad * 100, 2)}%',
-            'Duration': f'{round(self.calcula_duration(tir,settlement_date),4)}',
+            'Duration': f'{round(self.calcula_sensibilidades(tir, settlement_date)["duration"],4)}',
+            'Modified Duration': f'{round(self.modified_duration,4)}',
+            'Convexity': f'{round(self.convexity,4)}',
+            'Average Life': f'{round(self.average_life,4)}',
             'Valor Residual': f'{round(self.valor_residual, 2)}%',
             'Callable': f'{self.callable}',
             'Calificación': f'{self.calificacion}'
@@ -1360,7 +1420,10 @@ class Bono:
             'TEM': (1 + tir) ** (30 / 360) - 1,
             'Convención TNA': f'{int(cnv_dias_al_vto)}/{int(self.convencion_base)}',
             'Paridad': f'{round(self.paridad * 100, 2)}%',
-            'Duration': f'{round(self.calcula_duration(tir,settlement_date),4)}',
+            'Duration': f'{round(self.calcula_sensibilidades(tir, settlement_date)["duration"],4)}',
+            'Modified Duration': f'{round(self.modified_duration,4)}',
+            'Convexity': f'{round(self.convexity,4)}',
+            'Average Life': f'{round(self.average_life,4)}',
             'Valor Residual': f'{round(self.valor_residual, 2)}%',
             'Callable': f'{self.callable}',
             'Calificación': f'{self.calificacion}'
@@ -1444,7 +1507,10 @@ class Bono:
             'TEM': (1 + tir) ** (30 / 360) - 1,
             'Convención TNA': f'{int(cnv_dias_al_vto)}/{int(self.convencion_base)}',
             'Paridad': f'{round(self.paridad * 100, 2)}%',
-            'Duration': f'{round(self.calcula_duration(tir,settlement_date),4)}',
+            'Duration': f'{round(self.calcula_sensibilidades(tir, settlement_date)["duration"],4)}',
+            'Modified Duration': f'{round(self.modified_duration,4)}',
+            'Convexity': f'{round(self.convexity,4)}',
+            'Average Life': f'{round(self.average_life,4)}',
             'Valor Residual': f'{round(self.valor_residual, 2)}%',
             'Callable': f'{self.callable}',
             'Calificación': f'{self.calificacion}'

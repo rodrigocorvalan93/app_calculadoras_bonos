@@ -52,6 +52,69 @@ fecha de cupón. En bullets (`cupones == 1`) `dias_remanentes` y la TNA
 `holidays` (pineado 0.90) no trae van a `dias_habiles._additional_holidays`
 (09/11/2026: visita papal). Regresión: `tests/test_descuento_fecha_pago.py`.
 
+## Duration de Macaulay, modificada, convexidad y average life (04/12)
+
+Pedido del desk: distinguir Macaulay (Dur) de la modificada (MD), sumar la
+average life y la convexidad en YAS, el Comparador y los tickets de rentafija,
+verificado contra la variación de precio. Con P(y) = Σ CF_i·(1+y)^(−t_i), y =
+TIREA y t en años ACT/365 hasta la fecha hábil de pago (los mismos de la TIR):
+
+| Medida | Fórmula | Clave en `compute_metrics` |
+|---|---|---|
+| Macaulay (eje de las curvas) | D = Σ t·PV / P | `duration` |
+| Modificada | MD = −(1/P)·dP/dy = D / (1 + y) | `mduration` |
+| Convexidad | C = (1/P)·d²P/dy² = Σ t·(t+1)·PV / (P·(1+y)²) | `convexity` |
+| Average life | Σ t·K / Σ K (K = amortización) | `average_life` |
+
+ΔP/P ≈ −MD·Δy + ½·C·Δy² con Δy en fracción (100 bps = 0,01). MD y C son
+respecto de la **TIREA** (no de la TNA de la convención); la convexidad va en
+años², sin dividir por 100 (Bloomberg la muestra ÷ 100). En CER / UVA / DLK y
+floaters los flujos son los proyectados de la ficha, como la duration de
+siempre. **Una sola función**: `rentafija.sensibilidades_de_flujos(cf,
+settle, tasa, completo=True)` (una pasada, la duration bit a bit igual a
+`calcula_duration`); la usan `Bono.calcula_sensibilidades(tasa, settle,
+_flujos_generados=False)` (deja `duration` / `modified_duration` /
+`convexity` / `average_life`) y `pricing._sens_desde_cashflows` (sobre los
+flujos que el cálculo ya generó: sólo LEE el frame, lo comparten las copias
+del memo). `calcula_convexity` tenía otra fórmula (t² en vez de t·(t+1) y
+dividida dos veces por (1+y)²; su comentario decía "parece falso"; nadie la
+consumía): corregida en el lugar.
+
+- **Eficiencia: opt-in.** `compute_metrics(..., sens=True)` (YAS, Comparador)
+  calcula convexidad y average life; sin el flag quedan en NaN y sólo se
+  suma la MD (una división). Las cuatro juntas cuestan ~40 µs más por cálculo
+  que la duration sola (el acceso a la columna de amortización es de pandas):
+  en una curva de 135 bonos con todo en miss eran hasta 20 ms de más para
+  números que las filas de Curvas / Mercado no muestran. Si una pantalla
+  nueva las necesita, pasa `sens=True`; no lo prendas en `metrics_for_market_price`.
+- **Verificado contra el precio exacto** de rentafija en los 564 bonos del
+  universo que valúan (liq. 12/11/2026, TIR plausible por tipo): MD vs
+  −(1/P)·dP/dy a 3e-7 relativo y convexidad vs (1/P)·d²P/dy² a 5e-6. Error
+  máximo de la aproximación: ±100 bps, 57 bps sólo con MD → 2,7 bps con
+  convexidad (peor caso, un CER largo; globales 30 → 1,3); ±200 bps, 240 →
+  23 bps. GD46 a −200 bps: exacto +12,30 %, sólo MD +11,08 %, con convexidad
+  +12,20 %.
+- **YAS**: la tarjeta de arriba dice "Duration · Macaulay" y debajo va la
+  fila `.metrics-sens`: Mod. Duration (MD) · Convexidad · Average life · Δ
+  precio con la TIREA +100 / −100 bps (−MD·Δy + ½·C·Δy², aritmética del
+  template). El
+  ticket compacto suma la MD y el completo las cuatro. **Comparador**: filas
+  Duration (Macaulay) / Mod. Duration / Convexidad / Average life con la
+  diferencia B−A (`_DELTA_KEYS`). **Tickets de rentafija** (`genera_ticket`,
+  `_tir`, `_tna`, `_tna_margen`; los usa `bymaapi`): después de `Duration`
+  van `Modified Duration`, `Convexity` y `Average Life`, con UNA generación
+  de flujos como antes (las filas de siempre no cambian de valor; las que
+  siguen bajan tres lugares).
+- Medido (80 llamadas, ms avg · p50 · p95 · p99): `/yas/recompute` GD46C
+  mismo valor 8,9 · 8,5 · 10,5 · 12,0 (antes 10,6 · 10,5 · 14,3 · 18,6) y
+  valor nuevo 8,9 · 8,7 · 10,4 · 13,3; AL30D 5,4 · 5,0 · 7,2 · 7,9;
+  `/comparador/result` 3,7 · 3,7 · 4,1 · 4,2 y con valor nuevo 6,5 · 6,8 ·
+  7,3 · 7,6; Curvas corp_hdmep por tick 6,3 · 6,4 · 7,3 · 7,8 e Inicio 8,6 ·
+  8,5 · 10,8 · 12,8 (sin cambio: mismas filas, mismos bytes).
+- Regresión: `tests/test_sensibilidades.py` (fórmulas cerradas, derivadas
+  numéricas y error de la aproximación sobre una muestra de cada curva, la
+  duration de siempre bit a bit, tickets, YAS y Comparador por HTTP).
+
 ## Locale and formatting
 
 `es-AR`: comma decimals, period thousands separator, `DD/MM/AAAA` dates.
@@ -598,6 +661,29 @@ TODOS los plazos de nuevo, y también reprueba con el proceso arriba los
 rechazados persistentes cuya entrada venció (antes sólo al reiniciar).
 `stats()["rechazados_hoy"]` los lista en `/market/diag`. Regresión:
 `test_marketdata.test_plazos_de_caucion_rechazados_se_reprueban_y_no_van_al_cache`.
+**Emisiones nuevas = "todavía no listado", no "inválido"** (30/11): el desk
+carga en `especies.py` los bonos de una licitación apenas sale el resultado y
+BYMA los lista recién el día de la liquidación. Si la app arrancaba entre
+medio, el broker rechazaba el símbolo, el rechazo iba al cache de 7 días y el
+bono quedaba mudo su primera semana: S16F7 / S16L7 con el tag NUEVO y sin
+last / bid / offer, con precio en Matriz. `services/estreno.py`
+(`ESTRENO_DIAS` = 10 desde la emisión, una emisión futura también cuenta; lee
+`bond_universe._objs` sin disparar la carga, ~110 µs) da los símbolos 24 hs y
+CI de esos bonos y `main` lo registra con `primary_ws.set_estreno_provider`
+ANTES de crear el cliente (memo de 5 min; 5 s si viene vacía). Esos símbolos
+se tratan como un plazo de caución: van en `smd` de a uno, un rechazo los
+deja en `_rechazo_diario` con un cooldown de 1 hora (`REPROBAR_ESTRENO_S`,
+pedido del desk; la caución sigue cada 30 min) y `reprobar_pendientes` los
+vuelve a pedir (y todos al conectar y al cambiar el día, que es cuando BYMA
+ya los listó); nunca entran a `_rejected` ni al JSON. Reprobar es un mensaje
+chico por el WebSocket por símbolo en el loop de fondo: no toca el arranque
+ni ningún request. Una entrada que el cache ya traía se ignora al cargar y
+`_purgar_estreno` la saca en cada suscripción y en cada pasada de reprueba
+(el cliente puede crearse antes de que cargue el universo), también del
+archivo. Pasada la ventana vuelve la regla de siempre.
+`stats()["estreno"]` los lista en `/market/diag`. Remedio manual de siempre:
+«Reprobar símbolos rechazados» en /conexion. Regresión:
+`tests/test_estreno_feed.py`.
 **Tormenta de rechazos** (09/10): una cuenta en LBO quedó con 2717 de 2903
 símbolos en el cache (media universo o más NO son símbolos inválidos: es la
 sesión / los permisos de market data de esa cuenta) → cada reconexión
@@ -2201,6 +2287,20 @@ La suite corre también sábados, domingos y feriados: un test que ejercite
 día hábil (`_ahora_habil()` en `test_cierres` / `test_historico_writer`,
 `hoy_ba` parcheado en `test_ret5d`) — el calendario tiene sus tests aparte.
 Nunca `datetime.now()` a secas como "hoy operable".
+
+**Dependencia que rompió una instalación nueva (04/12)**: FastAPI trae
+telemetría y pide `opentelemetry-api>=1.44` sin techo; la 1.46.0 pasó
+`_logs.get_logger` a argumentos sólo por nombre y FastAPI 0.165.1 lo llama por
+posición → CADA request moría con `TypeError: get_logger() takes 1 positional
+argument…` (el CI en rojo con 321 tests, y lo mismo una PC que instale la app
+ese día; las ya instaladas no se enteran porque el launcher sólo corre pip
+cuando cambia `backend/requirements.txt`). Techo `opentelemetry-api<1.46` en
+ese archivo (verificado en un venv limpio: fastapi 0.165.1 + 1.45.3 responde
+200); sacarlo cuando FastAPI publique el arreglo. Si el CI cae de golpe en
+cientos de tests con un traceback adentro de `site-packages`, mirar primero
+qué versiones instaló (`Successfully installed …` del log). Y un test que
+compare contra "hoy" fija la fecha: `test_fondos` medía el atraso de la
+cuotaparte con el reloj real y dejó de pasar a los 6 días (`fondos._hoy`).
 
 ## macOS (Macs del desk con `correr_app.command`)
 

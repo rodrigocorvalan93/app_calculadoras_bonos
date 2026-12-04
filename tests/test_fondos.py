@@ -423,6 +423,10 @@ async def test_fondos_solo_superuser(bases, auth_on):
 
 def test_salud_fondos_sin_abrir_avisos_y_atraso(bases, monkeypatch):
     from backend.services import salud
+    # "hoy" fijo en el día siguiente a la última cuotaparte de la base sintética: sin esto el
+    # ítem pasaba a "atrasada" a los 6 días y el test dejó de pasar el 02/12 (lo vio el CI)
+    monkeypatch.setattr(fsvc, "_hoy", lambda: np.datetime64("2026-11-26", "D"))
+    assert fsvc.estado()["atraso_dias"] == 1
     it = salud._fondos()
     assert it["estado"] == "ok" and it["solo"] == "superuser" and it["accion"]["href"] == "/fondos"
     assert "Delta_VCP.txt al 2026-11-25" in it["detalle"] and it["texto"] == "4 fondos · cuotaparte al 2026-11-25"
@@ -435,7 +439,10 @@ def test_salud_fondos_sin_abrir_avisos_y_atraso(bases, monkeypatch):
     it = salud._fondos()
     assert it["estado"] == "warn" and "1 aviso(s)" in it["texto"] and "Delta_Indices.txt: sólo en la nube" in it["detalle"]
     bases.avisos.clear()
-    # cuotaparte vieja
+    # cuotaparte vieja: con el reloj corrido (el camino real) y con el estado armado a mano
+    monkeypatch.setattr(fsvc, "_hoy", lambda: np.datetime64("2026-12-04", "D"))
+    assert fsvc.estado()["atraso_dias"] == 9
+    assert salud._fondos()["estado"] == "warn" and "atrasada" in salud._fondos()["texto"]
     monkeypatch.setattr(fsvc, "estado", lambda: {"cargado": True, "fondos": 4, "hasta": "2026-11-25", "atraso_dias": 9,
                                                  "fuentes": [], "avisos": []})
     assert salud._fondos()["estado"] == "warn" and "atrasada" in salud._fondos()["texto"]

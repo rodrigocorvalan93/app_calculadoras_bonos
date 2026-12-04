@@ -28,7 +28,7 @@ import re
 import ssl
 import time
 from datetime import date, timedelta
-from typing import Any, Dict, Iterable, List, Optional, Set
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 from urllib.parse import urlsplit
 
 import httpx
@@ -144,6 +144,59 @@ _REPROBAR_HORAS = (7, 18)         # ventana BA [desde, hasta) en la que se repru
 def _es_diario(symbol: str) -> bool:
     """Símbolo cuya validez depende del día (plazos de caución)."""
     return bool(_RE_CAUCION.match(symbol))
+
+
+# Emisiones nuevas (30/11): el desk carga en especies.py los bonos de una
+# licitación apenas sale el resultado y BYMA los lista recién el día de la
+# liquidación. Entre medio el broker rechaza el símbolo — "todavía no listado",
+# no "inválido" — y ese rechazo iba al cache local por REJECTED_TTL_DAYS: el
+# bono quedaba mudo justo su primera semana, con precio en Matriz y sin last /
+# bid / offer en la app (S16F7 / S16L7). Los símbolos de un bono en estreno
+# (`services.estreno`, lo registra main) se tratan como un plazo de caución:
+# de a uno, sin ir al cache, con cooldown y reprueba cada REPROBAR_ESTRENO_S; y
+# una entrada que ya estuviera en el cache se ignora (`_purgar_estreno`).
+_estreno_fn: Optional[Callable[[], Iterable[str]]] = None
+_estreno_memo: Tuple[float, FrozenSet[str]] = (-1e18, frozenset())     # (vence en, lista)
+_ESTRENO_TTL_S = 300.0            # la lista depende del día y de las especies ad-hoc
+_ESTRENO_TTL_VACIA_S = 5.0        # vacía = sin estrenos o universo sin cargar: se re-pregunta pronto
+# Cooldown entre reintentos de una emisión nueva rechazada: 1 hora (pedido del
+# desk; un plazo de caución sigue cada 30 min porque su rueda es intradía).
+# Reprobar es UN mensaje chico por el WebSocket por símbolo, en el loop de
+# fondo del feed: no toca el arranque ni ningún request. Igual se piden al
+# conectar y en la primera pasada del día (7:00), que es cuando BYMA ya la
+# listó; el cooldown sólo cuenta si aparece a mitad de la rueda.
+REPROBAR_ESTRENO_S = 3600.0
+
+
+def _cooldown_de(symbol: str) -> float:
+    return REPROBAR_DIARIO_S if _es_diario(symbol) else REPROBAR_ESTRENO_S
+
+
+def set_estreno_provider(fn: Optional[Callable[[], Iterable[str]]]) -> None:
+    """Registra quién sabe qué símbolos son de una emisión nueva (None = nadie)."""
+    global _estreno_fn, _estreno_memo
+    _estreno_fn = fn
+    _estreno_memo = (-1e18, frozenset())
+
+
+def simbolos_en_estreno() -> FrozenSet[str]:
+    """Símbolos de bonos recién emitidos / por emitirse. Memo de 5 min; un
+    proveedor que tira deja la lista anterior (nunca voltea el feed)."""
+    global _estreno_memo
+    if _estreno_fn is None:
+        return frozenset()
+    t = time.monotonic()
+    if t < _estreno_memo[0]:
+        return _estreno_memo[1]
+    try:
+        actual = frozenset(_estreno_fn() or ())
+    except Exception:  # noqa: BLE001
+        logger.exception("[primary_ws] no pude armar la lista de emisiones nuevas")
+        actual = _estreno_memo[1]
+    # Vacía puede ser "el universo todavía no cargó": memo corto. Igual se
+    # memoiza: al arrancar hay cientos de rechazos seguidos y cada uno pregunta.
+    _estreno_memo = (t + (_ESTRENO_TTL_S if actual else _ESTRENO_TTL_VACIA_S), actual)
+    return actual
 
 
 def _ws_header_kwarg() -> str:
@@ -293,6 +346,7 @@ class PrimaryWS:
         # (cooldown, ver _es_diario). Nunca van al cache persistido.
         self._rechazo_diario: Dict[str, float] = {}
         self._diario_avisado: Set[str] = set()          # un log por plazo y por día
+        self._estreno_pendiente: Set[str] = set()       # emisiones nuevas sacadas del cache: a pedir
         self._reprobar_todo = False                      # cambió el día: pedir todos los plazos
         self._reprobar_universo = False                  # tormenta + cambio de día: pedir TODO de nuevo
         self._tormenta = False                           # ver _TORMENTA_FRAC
@@ -448,14 +502,18 @@ class PrimaryWS:
         lotes evita saturar el socket. Los futuros DLR van en lotes propios
         con el entry OI extra (interés abierto).
         """
+        estreno = simbolos_en_estreno()
+        self._purgar_estreno(estreno)
         syms = sorted(s for s in symbols if s not in self._rejected)
         now = time.monotonic()
-        # Plazos de caución: de a uno y sin los rechazados hoy en cooldown
-        # (ver _es_diario / reprobar_pendientes).
-        diarios = [s for s in syms if _es_diario(s)
-                   and now - self._rechazo_diario.get(s, -1e18) >= REPROBAR_DIARIO_S]
-        futs = [s for s in syms if _is_futuro(s)]
-        rest = [s for s in syms if not _is_futuro(s) and not _es_diario(s)]
+        # Plazos de caución y emisiones nuevas: de a uno (su rechazo no voltea
+        # el lote de los demás) y sin los rechazados hoy en cooldown (ver
+        # _es_diario / simbolos_en_estreno / reprobar_pendientes).
+        sueltos = {s for s in syms if _es_diario(s) or s in estreno}
+        diarios = [s for s in syms if s in sueltos
+                   and now - self._rechazo_diario.get(s, -1e18) >= _cooldown_de(s)]
+        futs = [s for s in syms if _is_futuro(s) and s not in sueltos]
+        rest = [s for s in syms if not _is_futuro(s) and s not in sueltos]
         n_lotes = 0
         for group, entries in ((rest, None), (futs, ENTRIES_FUT)):
             for i in range(0, len(group), SUBSCRIBE_CHUNK):
@@ -467,7 +525,7 @@ class PrimaryWS:
             await asyncio.sleep(0.02)
         if syms:
             logger.info("[primary_ws] subscribe en %d lotes de <=%d (%d símbolos, %d futuros, "
-                        "%d plazos de caución de a uno)",
+                        "%d de a uno: plazos de caución y emisiones nuevas)",
                         n_lotes, SUBSCRIBE_CHUNK, len(rest) + len(futs) + len(diarios), len(futs), len(diarios))
 
     @staticmethod
@@ -498,14 +556,18 @@ class PrimaryWS:
                 logger.info("[primary_ws] %s rechazado con OI; reintento sin OI", bad)
                 self._spawn_resub([bad], None)
                 return
-            if _es_diario(bad):
-                # Plazo de caución sin rueda HOY: no es un símbolo inválido.
-                # Cooldown y se reprueba (reprobar_pendientes); jamás al cache.
+            diario = _es_diario(bad)
+            if diario or bad in simbolos_en_estreno():
+                # Plazo de caución sin rueda HOY, o bono recién emitido que el
+                # broker todavía no lista: no es un símbolo inválido. Cooldown
+                # y se reprueba (reprobar_pendientes); jamás al cache.
                 self._rechazo_diario[bad] = time.monotonic()
                 if bad not in self._diario_avisado:
                     self._diario_avisado.add(bad)
-                    logger.info("[primary_ws] %s rechazado: plazo sin rueda hoy (se reprueba cada %d min)",
-                                bad, int(REPROBAR_DIARIO_S // 60))
+                    logger.info("[primary_ws] %s rechazado: %s (se reprueba cada %d min)", bad,
+                                "plazo sin rueda hoy" if diario
+                                else "emisión nueva que el broker todavía no lista",
+                                int(_cooldown_de(bad) // 60))
                 return
             # rechazo de un único símbolo -> es inválido, lo descartamos (y
             # queda en el cache local para los próximos arranques).
@@ -593,6 +655,26 @@ class PrimaryWS:
         self._rej_dirty = True
         return n
 
+    def _purgar_estreno(self, estreno: Optional[FrozenSet[str]] = None) -> List[str]:
+        """Saca de los rechazados firmes los símbolos de una emisión nueva (un
+        cache de antes de que el broker la listara no la deja muda). Devuelve
+        los que sacó; µs cuando no hay nada."""
+        estreno = simbolos_en_estreno() if estreno is None else estreno
+        if not estreno or not self._rejected:
+            return []
+        fuera = [s for s in estreno if s in self._rejected]
+        if not fuera:
+            return []
+        for s in fuera:
+            self._rejected.discard(s)
+            self._rejected_fecha.pop(s, None)
+            self._retried_individually.discard(s)
+        self._programar_guardado()
+        logger.info("[primary_ws] %d símbolos de emisiones nuevas salen del cache de rechazados "
+                    "(se vuelven a pedir): %s", len(fuera),
+                    ", ".join(sorted(fuera)[:6]) + ("…" if len(fuera) > 6 else ""))
+        return fuera
+
     async def olvidar_rechazados(self) -> int:
         """Olvida TODOS los rechazos (memoria + cache del host en disco) y, si
         está conectado, vuelve a suscribir el universo entero — el botón
@@ -636,6 +718,11 @@ class PrimaryWS:
             self._retried_individually.discard(s)
         if vencidos:
             self._programar_guardado()
+        # Una emisión nueva que el cache traía como rechazada (o que entró a la
+        # lista con el proceso arriba) se vuelve a pedir: queda pendiente
+        # hasta la primera pasada conectada y dentro de la ventana.
+        estreno = simbolos_en_estreno()
+        self._estreno_pendiente.update(self._purgar_estreno(estreno))
         if self._ws is None or not self._connected:
             return []
         if not (_REPROBAR_HORAS[0] <= ahora.hour < _REPROBAR_HORAS[1]):
@@ -643,18 +730,21 @@ class PrimaryWS:
         if self._reprobar_universo:
             self._reprobar_universo = self._reprobar_todo = False
             logger.info("[primary_ws] día nuevo tras una tormenta de rechazos: pido el universo entero de nuevo")
+            self._estreno_pendiente.clear()
             await self._send_in_chunks(self._ws, self._subscriptions)
             return sorted(self._subscriptions)
         t = time.monotonic()
         due = []
         for s in sorted(self._subscriptions):
-            if _es_diario(s):
-                if self._reprobar_todo or (s in self._rechazo_diario
-                                           and t - self._rechazo_diario[s] >= REPROBAR_DIARIO_S):
+            if _es_diario(s) or s in estreno:
+                if (self._reprobar_todo or s in self._estreno_pendiente
+                        or (s in self._rechazo_diario
+                            and t - self._rechazo_diario[s] >= _cooldown_de(s))):
                     due.append(s)
             elif s in vencidos:
                 due.append(s)
         self._reprobar_todo = False
+        self._estreno_pendiente.clear()
         if not due:
             return []
         for s in due:
@@ -688,9 +778,14 @@ class PrimaryWS:
         if not isinstance(por_host, dict) or not por_host:
             return
         limite = (date.today() - timedelta(days=REJECTED_TTL_DAYS)).isoformat()
-        # Los plazos de caución de un cache viejo se ignoran (validez por día).
+        # Los plazos de caución de un cache viejo se ignoran (validez por día),
+        # y las emisiones nuevas también (rechazadas antes de estar listadas).
+        estreno = simbolos_en_estreno()
         vigentes = {s: f for s, f in por_host.items()
-                    if isinstance(s, str) and isinstance(f, str) and f >= limite and not _es_diario(s)}
+                    if isinstance(s, str) and isinstance(f, str) and f >= limite
+                    and not _es_diario(s) and s not in estreno}
+        if estreno and any(s in estreno for s in por_host):
+            self._rej_dirty = True            # el próximo guardado las saca también del archivo
         if not vigentes:
             return
         self._rejected.update(vigentes)
@@ -756,7 +851,8 @@ class PrimaryWS:
         s = dict(self._stats)
         s["subscriptions"] = len(self._subscriptions)
         s["rejected"] = len(self._rejected)
-        s["rechazados_hoy"] = sorted(self._rechazo_diario)      # plazos de caución sin rueda hoy
+        s["rechazados_hoy"] = sorted(self._rechazo_diario)      # plazos sin rueda hoy / emisiones sin listar
+        s["estreno"] = sorted(simbolos_en_estreno() & self._subscriptions)   # emisiones nuevas suscriptas
         s["tormenta"] = self._tormenta
         s["disconnected_s"] = (None if self._connected
                                else round(time.monotonic() - (self._disconnected_since or time.monotonic()), 1))
