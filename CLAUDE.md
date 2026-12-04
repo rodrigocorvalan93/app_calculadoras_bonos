@@ -2288,6 +2288,20 @@ día hábil (`_ahora_habil()` en `test_cierres` / `test_historico_writer`,
 `hoy_ba` parcheado en `test_ret5d`) — el calendario tiene sus tests aparte.
 Nunca `datetime.now()` a secas como "hoy operable".
 
+**Dependencia que rompió una instalación nueva (04/12)**: FastAPI trae
+telemetría y pide `opentelemetry-api>=1.44` sin techo; la 1.46.0 pasó
+`_logs.get_logger` a argumentos sólo por nombre y FastAPI 0.165.1 lo llama por
+posición → CADA request moría con `TypeError: get_logger() takes 1 positional
+argument…` (el CI en rojo con 321 tests, y lo mismo una PC que instale la app
+ese día; las ya instaladas no se enteran porque el launcher sólo corre pip
+cuando cambia `backend/requirements.txt`). Techo `opentelemetry-api<1.46` en
+ese archivo (verificado en un venv limpio: fastapi 0.165.1 + 1.45.3 responde
+200); sacarlo cuando FastAPI publique el arreglo. Si el CI cae de golpe en
+cientos de tests con un traceback adentro de `site-packages`, mirar primero
+qué versiones instaló (`Successfully installed …` del log). Y un test que
+compare contra "hoy" fija la fecha: `test_fondos` medía el atraso de la
+cuotaparte con el reloj real y dejó de pasar a los 6 días (`fondos._hoy`).
+
 ## macOS (Macs del desk con `correr_app.command`)
 
 Invariantes que mantienen la app andando en Mac — CI la corre en

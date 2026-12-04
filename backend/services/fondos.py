@@ -63,6 +63,11 @@ _OBLIGATORIOS = ("vcp",)
 _RECHEQUEO_S = 120.0          # cada cuánto se miran las firmas (stats) con la pestaña en uso
 _REINTENTO_S = 20.0           # tras un error de carga
 _VIEJO_DIAS = 6               # la cuotaparte "atrasada" se avisa a partir de acá
+
+
+def _hoy() -> "np.datetime64":
+    """Hoy (día). Aparte para que los tests fijen la fecha: la suite corre cualquier día."""
+    return np.datetime64("today", "D")
 _SYR_ATRASO_DIAS = 5          # suscripciones / rescates: hasta cuántos días antes del fin de la ventana sirven
 
 TIPOS = {"PF": "Money market", "RF": "Renta fija", "MI": "Renta mixta",
@@ -789,7 +794,7 @@ def estado() -> Dict[str, Any]:
                     "desde": str(d.fechas[0]) if len(d.fechas) else None,
                     "hasta": str(hasta) if hasta is not None else None,
                     "fuentes": d.fuentes, "avisos": d.avisos, "cargado_ts": d.cargado,
-                    "atraso_dias": (int((np.datetime64("today", "D") - hasta).astype(int)) if hasta is not None else None)})
+                    "atraso_dias": (int((_hoy() - hasta).astype(int)) if hasta is not None else None)})
     return out
 
 
