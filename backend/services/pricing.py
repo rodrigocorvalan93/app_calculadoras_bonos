@@ -60,6 +60,9 @@ NAN_METRICS: Dict[str, float] = {
     "tna_raw": float("nan"),
     "tem": float("nan"),
     "duration": float("nan"),
+    "mduration": float("nan"),
+    "convexity": float("nan"),
+    "average_life": float("nan"),
     "paridad": float("nan"),
     "margen_tna": float("nan"),
     "precio_pct": float("nan"),
@@ -633,23 +636,28 @@ _CONV_1816_PARSE: Dict[str, Tuple[int, int, str]] = {
 }
 
 
-def _duration_desde_cashflows(obj, tirea: float) -> float:
-    """Duration de Macaulay con `obj.cashflow_cpn` YA generado (por calcula_tirea
-    o calcula_precio, con el mismo settle): la fórmula de
-    rentafija.Bono.calcula_duration, bit a bit, sin volver a generar los flujos.
-    Deja `obj.duration` como lo dejaba el método."""
+def _sens_desde_cashflows(obj, tirea: float, completo: bool = True) -> tuple:
+    """(Macaulay, modificada, convexidad, average life) con `obj.cashflow_cpn`
+    YA generado (por calcula_tirea o calcula_precio, con el mismo settle): UNA
+    pasada (`rentafija.sensibilidades_de_flujos`), sin volver a generar los
+    flujos. La duration sale bit a bit igual a rentafija.Bono.calcula_duration;
+    MD y convexidad son respecto de la TIREA (ΔP/P ≈ −MD·Δy + ½·C·Δy²). Sólo
+    LEE el frame (lo comparten las copias del memo de flujos). `completo=False`
+    = sólo duration y MD (convexidad y average life en NaN): el camino de las
+    filas de Curvas / Mercado, que no las muestran."""
     import rentafija
 
     cf = obj.cashflow_cpn[obj.cashflow_cpn["Fechas"] > obj.fecha_settlement]
-    totals = cf["Total"].to_numpy(dtype=np.float64)
-    # t hasta la fecha HÁBIL de pago (FechaPago), como la TIR de rentafija
-    fechas = cf["FechaPago"] if "FechaPago" in cf.columns else cf["Fechas"]
-    t_years = rentafija._cf_yearfracs(fechas, obj.fecha_settlement)
-    pv = totals * np.power(1.0 + float(np.real(tirea)), -t_years)
-    precio = float(np.sum(pv))
-    duration = float(np.sum(pv * t_years)) / precio
-    obj.duration = duration
-    return duration
+    d, md, cx, al = rentafija.sensibilidades_de_flujos(cf, obj.fecha_settlement, tirea, completo)
+    obj.duration, obj.modified_duration = d, md
+    if completo:
+        obj.convexity, obj.average_life = cx, al
+    return d, md, cx, al
+
+
+def _duration_desde_cashflows(obj, tirea: float) -> float:
+    """Duration de Macaulay con los flujos ya generados (ver `_sens_desde_cashflows`)."""
+    return _sens_desde_cashflows(obj, tirea, completo=False)[0]
 
 
 def tna_bajo_conv_1816(obj, tirea: float, conv: Optional[str]) -> float:
@@ -1001,8 +1009,15 @@ def compute_metrics(
     include_cashflows: bool = True,
     obj_override: Optional[Any] = None,
     bench_override: Optional[float] = None,
+    sens: bool = False,
 ) -> Dict[str, Any]:
     """Run a YAS calc end-to-end and return numerics + ticket + cashflow.
+
+    `sens=True` (YAS, Comparador): además de `duration` (Macaulay) y
+    `mduration` (modificada = D / (1 + TIREA), siempre presentes) calcula
+    `convexity` y `average_life` en la misma pasada sobre los flujos ya
+    generados. Sin el flag quedan en NaN: las filas de Curvas / Mercado piden
+    una métrica por precio y por tick y no las muestran (~40 µs por cálculo).
 
     `bench_override` (TNA en %): TAMAR / BADLAR aplicable a mano para un
     floater — reemplaza la proyección plana del cupón desde la última
@@ -1157,10 +1172,18 @@ def compute_metrics(
         # Duration con los flujos que calcula_tirea/calcula_precio acaban de
         # generar para este mismo settle: misma fórmula que Bono.calcula_duration
         # sin la 3ª generación de cashflows por cálculo (−27 % del costo frío).
-        duration = _duration_desde_cashflows(obj, tirea) if np.isfinite(tirea) else float("nan")
+        # En la MISMA pasada sale la duration modificada (una división) y, con
+        # `sens`, la convexidad y la average life (04/12): cero flujos nuevos.
+        if np.isfinite(tirea):
+            duration, mduration, convexity, average_life = _sens_desde_cashflows(obj, tirea, sens)
+        else:
+            duration = mduration = convexity = average_life = float("nan")
     except Exception:  # noqa: BLE001 — ficha rara: el camino de siempre
+        mduration = convexity = average_life = float("nan")
         try:
             duration = float(obj.calcula_duration(tirea, canonical_settle)) if np.isfinite(tirea) else float("nan")
+            if np.isfinite(duration):
+                mduration = duration / (1.0 + float(np.real(tirea)))
         except Exception:  # noqa: BLE001
             duration = float("nan")
     paridad = float(getattr(obj, "paridad", np.nan))
@@ -1225,7 +1248,10 @@ def compute_metrics(
             "tna_1816": tna_1816,
             "conv_1816": conv_1816,
             "tem": tem,
-            "duration": duration,
+            "duration": duration,                 # Macaulay (años) — eje de las curvas
+            "mduration": mduration,               # modificada = D / (1 + TIREA)
+            "convexity": convexity,               # (1/P)·d²P/dy², y = TIREA
+            "average_life": average_life,         # vida promedio del capital (años)
             "paridad": paridad,
             "margen_tna": margen_tna,
             "precio_pct": precio_pct,

@@ -53,10 +53,22 @@
             <td>{{ ma.tem | ar_pct(2) if ma else "—" }}</td>
             <td>{{ mb.tem | ar_pct(2) if mb else "—" }}</td>
             <td>{{ deltas.tem | ar_pct(2) if 'tem' in deltas else "—" }}</td></tr>
-        <tr><td>Duration</td>
+        <tr><td title="Duration de Macaulay: plazo promedio de los flujos ponderado por su valor presente (años). Es el eje de las curvas.">Duration <span class="conv">Macaulay</span></td>
             <td>{{ ma.duration | ar_num(2) if ma else "—" }}</td>
             <td>{{ mb.duration | ar_num(2) if mb else "—" }}</td>
             <td>{{ deltas.duration | ar_num(2) if 'duration' in deltas else "—" }}</td></tr>
+        <tr><td title="Duration modificada = Macaulay ÷ (1 + TIREA): cuánto cae el precio (%) por cada 1 % que sube la TIREA.">Mod. Duration <span class="conv">MD</span></td>
+            <td>{{ ma.mduration | ar_num(2) if ma else "—" }}</td>
+            <td>{{ mb.mduration | ar_num(2) if mb else "—" }}</td>
+            <td>{{ deltas.mduration | ar_num(2) if 'mduration' in deltas else "—" }}</td></tr>
+        <tr><td title="Convexidad respecto de la TIREA: ΔP/P ≈ −MD·Δy + ½·Conv·Δy² (Δy en fracción: 100 bps = 0,01). Bloomberg la muestra dividida por 100.">Convexidad</td>
+            <td>{{ ma.convexity | ar_num(2) if ma else "—" }}</td>
+            <td>{{ mb.convexity | ar_num(2) if mb else "—" }}</td>
+            <td>{{ deltas.convexity | ar_num(2) if 'convexity' in deltas else "—" }}</td></tr>
+        <tr><td title="Vida promedio del capital: plazo promedio de las amortizaciones ponderado por su monto (años). No depende de la tasa.">Average life</td>
+            <td>{{ ma.average_life | ar_num(2) if ma else "—" }}</td>
+            <td>{{ mb.average_life | ar_num(2) if mb else "—" }}</td>
+            <td>{{ deltas.average_life | ar_num(2) if 'average_life' in deltas else "—" }}</td></tr>
         <tr><td>Paridad</td>
             <td>{{ (ma.paridad * 100) | ar_pct_pp(1) if (ma and ma.paridad is number) else "—" }}</td>
             <td>{{ (mb.paridad * 100) | ar_pct_pp(1) if (mb and mb.paridad is number) else "—" }}</td>

@@ -22,7 +22,8 @@
     <tr{% if mode == "margen" %} class="in-row"{% elif in_precio %} class="res"{% endif %}><th>Margen TNA</th><td>{{ metrics.margen_tna | ar_pct(2) }}</td></tr>
     <tr><th>{{ metrics.index }} aplicable{% if metrics.get("bench_custom") %} (custom){% endif %}</th><td>{{ metrics.benchmark_pct | ar_pct_pp(4) }}</td></tr>
     {% endif %}
-    <tr><th>Duration</th><td>{{ metrics.duration | ar_num(4) }}</td></tr>
+    <tr><th>Duration <span class="conv">Macaulay</span></th><td>{{ metrics.duration | ar_num(4) }}</td></tr>
+    <tr><th>Mod. Duration <span class="conv">MD</span></th><td>{{ metrics.get("mduration") | ar_num(4) }}</td></tr>
   </tbody>
 </table>
 <details class="ticket-full">
@@ -43,7 +44,10 @@
       <tr><th>TNA · {{ metrics.tna_convention_label }}</th><td>{{ metrics.tna | ar_pct(4) }}</td></tr>
       <tr><th>TEM</th><td>{{ metrics.tem | ar_pct(4) }}</td></tr>
       <tr class="ticket-section"><th colspan="2">Sensibilidad</th></tr>
-      <tr><th>Duration</th><td>{{ metrics.duration | ar_num(4) }}</td></tr>
+      <tr><th>Duration (Macaulay)</th><td>{{ metrics.duration | ar_num(4) }}</td></tr>
+      <tr><th>Mod. Duration (MD)</th><td>{{ metrics.get("mduration") | ar_num(4) }}</td></tr>
+      <tr><th>Convexidad</th><td>{{ metrics.get("convexity") | ar_num(4) }}</td></tr>
+      <tr><th>Average life</th><td>{{ metrics.get("average_life") | ar_num(4) }}</td></tr>
       <tr><th>Paridad</th><td>{{ (metrics.paridad * 100) | ar_pct_pp(2) if metrics.paridad == metrics.paridad else "—" }}</td></tr>
       <tr><th>Val. Técnico</th><td>{{ metrics.valor_tecnico | ar_num(6) }}</td></tr>
       <tr><th>Val. Residual</th><td>{{ metrics.valor_residual | ar_pct_pp(2) }}</td></tr>

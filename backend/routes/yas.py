@@ -175,6 +175,7 @@ async def yas_recompute(
             freq_override=int(parsed_freq) if parsed_freq else None,
             base_override=int(parsed_base) if parsed_base else None,
             bench_override=parsed_bench,
+            sens=True,                    # convexidad y average life: la ficha las muestra
         )
         return m, pricing.ticket_rows(m, nominales=parsed_nom)
 

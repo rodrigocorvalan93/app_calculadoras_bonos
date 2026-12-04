@@ -27,7 +27,8 @@ _cmp_cache = LockedTTLCache(maxsize=512, ttl=5)
 # modo del comparador → modo de compute_metrics (mismos 4 que YAS)
 _MODE = {"precio": "precio", "tir": "tir", "tna": "tna", "margen": "margen"}
 # métricas (decimales) con diferencia B−A comparable
-_DELTA_KEYS = ("tirea", "tna", "tem", "duration", "paridad", "margen_tna")
+_DELTA_KEYS = ("tirea", "tna", "tem", "duration", "mduration", "convexity", "average_life",
+               "paridad", "margen_tna")
 
 
 def _render(request: Request, template: str, **ctx) -> HTMLResponse:
@@ -159,7 +160,8 @@ async def comparador_result(
                 "error": "margen no aplica y sin last de mercado" if margen_na
                 else ("sin last de mercado" if cm_mode == "precio" else "ingresá un valor"),
             }
-        m = pricing.compute_metrics(code, eff_mode, v, settle=settle, include_cashflows=False)
+        m = pricing.compute_metrics(code, eff_mode, v, settle=settle, include_cashflows=False,
+                                    sens=True)        # convexidad y average life en la tabla
         m["code"] = code
         m["nombre"] = meta.get("nombre")
         m["moneda"] = meta.get("moneda")

@@ -52,6 +52,69 @@ fecha de cupón. En bullets (`cupones == 1`) `dias_remanentes` y la TNA
 `holidays` (pineado 0.90) no trae van a `dias_habiles._additional_holidays`
 (09/11/2026: visita papal). Regresión: `tests/test_descuento_fecha_pago.py`.
 
+## Duration de Macaulay, modificada, convexidad y average life (04/12)
+
+Pedido del desk: distinguir Macaulay (Dur) de la modificada (MD), sumar la
+average life y la convexidad en YAS, el Comparador y los tickets de rentafija,
+verificado contra la variación de precio. Con P(y) = Σ CF_i·(1+y)^(−t_i), y =
+TIREA y t en años ACT/365 hasta la fecha hábil de pago (los mismos de la TIR):
+
+| Medida | Fórmula | Clave en `compute_metrics` |
+|---|---|---|
+| Macaulay (eje de las curvas) | D = Σ t·PV / P | `duration` |
+| Modificada | MD = −(1/P)·dP/dy = D / (1 + y) | `mduration` |
+| Convexidad | C = (1/P)·d²P/dy² = Σ t·(t+1)·PV / (P·(1+y)²) | `convexity` |
+| Average life | Σ t·K / Σ K (K = amortización) | `average_life` |
+
+ΔP/P ≈ −MD·Δy + ½·C·Δy² con Δy en fracción (100 bps = 0,01). MD y C son
+respecto de la **TIREA** (no de la TNA de la convención); la convexidad va en
+años², sin dividir por 100 (Bloomberg la muestra ÷ 100). En CER / UVA / DLK y
+floaters los flujos son los proyectados de la ficha, como la duration de
+siempre. **Una sola función**: `rentafija.sensibilidades_de_flujos(cf,
+settle, tasa, completo=True)` (una pasada, la duration bit a bit igual a
+`calcula_duration`); la usan `Bono.calcula_sensibilidades(tasa, settle,
+_flujos_generados=False)` (deja `duration` / `modified_duration` /
+`convexity` / `average_life`) y `pricing._sens_desde_cashflows` (sobre los
+flujos que el cálculo ya generó: sólo LEE el frame, lo comparten las copias
+del memo). `calcula_convexity` tenía otra fórmula (t² en vez de t·(t+1) y
+dividida dos veces por (1+y)²; su comentario decía "parece falso"; nadie la
+consumía): corregida en el lugar.
+
+- **Eficiencia: opt-in.** `compute_metrics(..., sens=True)` (YAS, Comparador)
+  calcula convexidad y average life; sin el flag quedan en NaN y sólo se
+  suma la MD (una división). Las cuatro juntas cuestan ~40 µs más por cálculo
+  que la duration sola (el acceso a la columna de amortización es de pandas):
+  en una curva de 135 bonos con todo en miss eran hasta 20 ms de más para
+  números que las filas de Curvas / Mercado no muestran. Si una pantalla
+  nueva las necesita, pasa `sens=True`; no lo prendas en `metrics_for_market_price`.
+- **Verificado contra el precio exacto** de rentafija en los 564 bonos del
+  universo que valúan (liq. 12/11/2026, TIR plausible por tipo): MD vs
+  −(1/P)·dP/dy a 3e-7 relativo y convexidad vs (1/P)·d²P/dy² a 5e-6. Error
+  máximo de la aproximación: ±100 bps, 57 bps sólo con MD → 2,7 bps con
+  convexidad (peor caso, un CER largo; globales 30 → 1,3); ±200 bps, 240 →
+  23 bps. GD46 a −200 bps: exacto +12,30 %, sólo MD +11,08 %, con convexidad
+  +12,20 %.
+- **YAS**: la tarjeta de arriba dice "Duration · Macaulay" y debajo va la
+  fila `.metrics-sens`: Mod. Duration (MD) · Convexidad · Average life · Δ
+  precio con la TIREA +100 / −100 bps (−MD·Δy + ½·C·Δy², aritmética del
+  template). El
+  ticket compacto suma la MD y el completo las cuatro. **Comparador**: filas
+  Duration (Macaulay) / Mod. Duration / Convexidad / Average life con la
+  diferencia B−A (`_DELTA_KEYS`). **Tickets de rentafija** (`genera_ticket`,
+  `_tir`, `_tna`, `_tna_margen`; los usa `bymaapi`): después de `Duration`
+  van `Modified Duration`, `Convexity` y `Average Life`, con UNA generación
+  de flujos como antes (las filas de siempre no cambian de valor; las que
+  siguen bajan tres lugares).
+- Medido (80 llamadas, ms avg · p50 · p95 · p99): `/yas/recompute` GD46C
+  mismo valor 8,9 · 8,5 · 10,5 · 12,0 (antes 10,6 · 10,5 · 14,3 · 18,6) y
+  valor nuevo 8,9 · 8,7 · 10,4 · 13,3; AL30D 5,4 · 5,0 · 7,2 · 7,9;
+  `/comparador/result` 3,7 · 3,7 · 4,1 · 4,2 y con valor nuevo 6,5 · 6,8 ·
+  7,3 · 7,6; Curvas corp_hdmep por tick 6,3 · 6,4 · 7,3 · 7,8 e Inicio 8,6 ·
+  8,5 · 10,8 · 12,8 (sin cambio: mismas filas, mismos bytes).
+- Regresión: `tests/test_sensibilidades.py` (fórmulas cerradas, derivadas
+  numéricas y error de la aproximación sobre una muestra de cada curva, la
+  duration de siempre bit a bit, tickets, YAS y Comparador por HTTP).
+
 ## Locale and formatting
 
 `es-AR`: comma decimals, period thousands separator, `DD/MM/AAAA` dates.

@@ -1407,9 +1407,16 @@ html, body, .topbar, .card, .fx-rail, .tape, .news-marquee, .footer {
 .yas .metrics-secondary .metric { min-height: 48px; padding: 6px 10px 7px; }
 .yas .metrics-secondary .metric-value { font-size: 14.5px; }
 .metrics-ctx { grid-template-columns: repeat(4, 1fr); }
+/* YAS · sensibilidad (04/12): MD · convexidad · average life · Δ precio ±100 bps */
+.metrics-sens { grid-template-columns: repeat(4, 1fr); }
+.metrics-sens .metric { min-height: 50px; }
+.metrics-sens .metric-value { font-size: var(--fs-lg); }
+.sens-dp .dn { color: var(--down-strong, var(--red)); }
+.sens-dp .up { color: var(--up-strong, var(--green)); }
+.sens-dp .sep { color: var(--text-muted); font-weight: 400; }
 .metrics-ctx .metric { min-height: 50px; }
 .metrics-ctx .metric-value { font-size: var(--fs-lg); }
-@media (max-width: 900px) { .yas .metrics-secondary, .metrics-ctx { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 900px) { .yas .metrics-secondary, .metrics-ctx, .metrics-sens { grid-template-columns: repeat(2, 1fr); } }
 .metric-sub { font-size: var(--fs-xs); color: var(--text-muted); }
 .metric-sub .warn-txt { color: var(--yellow); font-weight: 600; }
 .metric.is-input .metric-value { color: var(--cyan); }                 /* lo que escribiste: sólo la letra */
