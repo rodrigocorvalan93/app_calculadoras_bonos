@@ -10,14 +10,16 @@ import asyncio
 import functools
 import gzip
 import itertools
+import json
 import math
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import Any, Dict, List
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from backend.config import settings
 from backend.locale_ar import fmt_num, fmt_pct, hoy_ba, parse_ar_num
@@ -796,6 +798,118 @@ async def curve_whatif(
 
     rows = await asyncio.get_running_loop().run_in_executor(_row_pool, _calc)
     return JSONResponse({"settle": settle, "rows": rows})
+
+
+# ── Curvas · regresión NSS del gráfico (09/12) ───────────────────────────────
+# La línea de la regresión del gráfico de Curvas es la MISMA NSS de Gráficos
+# (`nss.fit` sobre Duration → TIREA del último de cada bono). El ajuste es
+# scipy `curve_fit`: 2 a 6 ms en una curva de 40-160 bonos y 130 a 250 ms en
+# una de 6 que no converge (globales, TAMAR; medido), así que:
+#   · NO va en el pedido por tick del gráfico (`/graficos/data` con nss=0, que
+#     queda igual). Va aparte, en `/curves/regresion`.
+#   · NINGÚN pedido lo espera: se responde con la última regresión y, si ya
+#     venció, se re-ajusta DE FONDO — el pedido siguiente la encuentra lista.
+#     La primera vez de una curva responde `pendiente` y el cliente reintenta
+#     en menos de un segundo.
+#   · El ajuste de fondo corre "pausado" (`nss.fit(pausado=True)`: cede el GIL
+#     cada 1 ms de cálculo, mismo resultado bit a bit) en el executor default
+#     (no ocupa el pool de filas): los paneles en vivo no lo sienten.
+#   · A lo sumo un ajuste cada `_REG_TTL_S` por (curva, plazo, pata, sólo con
+#     cotización), compartido por todas las pestañas; nunca más de
+#     1/`_REG_CARGA` del tiempo ajustando (uno de 250 ms se repite, como
+#     mucho, cada 25 s) ni más de `_REG_SIMULT` curvas a la vez. Sólo se
+#     ajusta mientras alguien tiene el gráfico en pantalla (el cliente pide
+#     con el gráfico visible).
+# El payload son los 6 parámetros y el rango ajustado (~200 bytes): el cliente
+# evalúa la curva en cada píxel y en la duration de cada bono ("vs curva" del
+# tooltip), sin grilla ni pedido por tick.
+_REG_TTL_S = 10.0
+_REG_CARGA = 100.0
+_REG_SIMULT = 2
+_REG_MAX = 256
+_REG_MEMO: Dict[tuple, tuple] = {}            # key → (vence [monotonic], cuerpo JSON)
+_REG_FONDO: Dict[tuple, "asyncio.Task"] = {}  # ajustes en curso (referencia fuerte a la tarea)
+_REG_PENDIENTE = b'{"ok":false,"pendiente":true,"n":0}'
+
+
+def _regresion_cuerpo(xs: list, ys: list) -> bytes:
+    """JSON de la regresión de una curva: {ok, n, modelo, p[6], x0, x1} o
+    {ok: false, n} si no hay con qué (menos de 4 bonos, una sola duration, el
+    ajuste no converge o da parámetros no finitos). Nunca tira."""
+    out: Dict[str, Any] = {"ok": False, "n": len(xs)}
+    if len(xs) >= 4:
+        try:
+            from backend.services import nss as nss_svc
+
+            f = nss_svc.fit(xs, ys, pausado=True)
+            if f is not None:
+                p = [float(v) for v in f[0]]
+                x0, x1 = float(f[1]), float(f[2])
+                if len(p) == 6 and x1 > x0 and all(math.isfinite(v) for v in (*p, x0, x1)):
+                    out = {"ok": True, "n": len(xs), "modelo": "nss", "p": p, "x0": x0, "x1": x1}
+        except Exception:  # noqa: BLE001 — sin regresión el gráfico sigue con sus puntos
+            pass
+    return json.dumps(out, separators=(",", ":")).encode("utf-8")
+
+
+def _regresion_medida(xs: list, ys: list) -> tuple:
+    """(cuerpo, segundos que tardó el ajuste) — corre en el executor."""
+    t0 = time.perf_counter()
+    cuerpo = _regresion_cuerpo(xs, ys)
+    return cuerpo, time.perf_counter() - t0
+
+
+async def _regresion_ajustar(key: tuple) -> bytes:
+    """Arma los puntos (las filas memoizadas de la tabla), ajusta y deja la
+    regresión en el memo con su vencimiento."""
+    curve, plazo, only_quoting, leg = key
+    pts = _x_unicos(await _graf_pts_for(curve, plazo, only_quoting, leg, "tirea",
+                                        None, None, set(), "byma"))
+    xs, ys = [p[1] for p in pts], [p[2] for p in pts]
+    cuerpo, dt = await asyncio.get_running_loop().run_in_executor(None, _regresion_medida, xs, ys)
+    if key not in _REG_MEMO and len(_REG_MEMO) >= _REG_MAX:
+        _podar_mitad(_REG_MEMO)
+    _REG_MEMO[key] = (time.monotonic() + max(_REG_TTL_S, _REG_CARGA * dt), cuerpo)
+    return cuerpo
+
+
+def _regresion_de_fondo(key: tuple) -> bool:
+    """Lanza el ajuste sin que nadie lo espere: una tarea por key y a lo sumo
+    `_REG_SIMULT` a la vez (si no hay lugar, el próximo pedido lo reintenta)."""
+    if key in _REG_FONDO:
+        return True
+    if len(_REG_FONDO) >= _REG_SIMULT:
+        return False
+
+    async def _run() -> None:
+        try:
+            await _regresion_ajustar(key)
+        except Exception:  # noqa: BLE001 — queda la regresión anterior; el próximo pedido reintenta
+            pass
+
+    tarea = asyncio.get_running_loop().create_task(_run())
+    _REG_FONDO[key] = tarea
+    tarea.add_done_callback(lambda _t, k=key: _REG_FONDO.pop(k, None))
+    return True
+
+
+@router.get("/regresion")
+async def curve_regresion(
+    request: Request,
+    curve: str = "",
+    plazo: str = "24hs",
+    only_quoting: bool = True,
+    leg: str = "native",
+) -> Response:
+    """Regresión NSS (Duration → TIREA %) de la curva, para el gráfico de la
+    pestaña Curvas. Mismos puntos que el gráfico: el último de cada bono.
+    Nunca espera al ajuste: la última que hay, o `pendiente` la primera vez."""
+    plazo = "CI" if str(plazo).upper().startswith("CI") else "24hs"
+    key = (curve, plazo, bool(only_quoting), leg)
+    hit = _REG_MEMO.get(key)
+    if hit is None or hit[0] <= time.monotonic():
+        _regresion_de_fondo(key)
+    return Response(hit[1] if hit is not None else _REG_PENDIENTE, media_type="application/json")
 
 
 # ── Mercado (monitor de book / blotter) ───────────────────────────────────
@@ -2169,7 +2283,8 @@ async def graficos_data(
     o el vector CAFCI (corporativos poco operados), y `curve2` superpone una
     segunda curva (scatter + su propia NSS) en el mismo gráfico. `nss=0` (el
     chart de la pestaña Curvas: sólo puntas y último) saltea el ajuste y la
-    grilla fina: sin scipy y con un payload de sólo los bonos."""
+    grilla fina: sin scipy y con un payload de sólo los bonos — la regresión
+    de ese gráfico sale de `/curves/regresion`, fuera del pedido por tick."""
     import numpy as np
 
     from backend.services import nss as nss_svc

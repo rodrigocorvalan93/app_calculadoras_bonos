@@ -1801,7 +1801,8 @@ Tres pedidos del desk, con la velocidad como condición.
   crea los charts de a 4 por frame y fija un rango de y robusto (cuartiles ±
   2,5 IQR; el título dice "N fuera de escala").
 - **`charts.js` "Curvas en vivo"**: `mk(el)` = scatter genérico sobre uPlot
-  (setData sin recrear, zoom del usuario respetado, etiquetas con
+  (setData sin recrear, zoom del usuario respetado — corregido el 09/12, ver
+  "la regresión NSS en el gráfico" —, etiquetas con
   anti-superposición que se dan vuelta sobre el borde derecho, hover con
   vecinos a ≤ 8 px); `cvChartCfg(j, wi)` y `gmCfg(cv, ylabel)` son PURAS y
   están en `window` para `tests/curvas_chart_harness.cjs`. Nada corre con la
@@ -1817,6 +1818,86 @@ Tres pedidos del desk, con la velocidad como condición.
   CI): `CL_FIJO=1 python backend/tools/dev_ticks.py 8765` y un Playwright que
   edite un Last con ticks cada 1 s (el input conserva el foco, el what-if
   sobrevive a los swaps, "limpiar" vuelve al mercado).
+
+## Curvas · la regresión NSS en el gráfico (09/12)
+
+Pedido del desk: ver en el gráfico de la pestaña Curvas la curva de la
+regresión, que sólo estaba en Gráficos.
+
+- **Qué es**: la MISMA NSS de Gráficos (`nss.fit` sobre Duration → TIREA del
+  último de cada bono, con el plazo / pata / "sólo con cotización" de la
+  página; verificado contra el `nss` de `/graficos/data` a 1e-9). Línea
+  violeta, tilde "regresión NSS" en el título del gráfico (`localStorage
+  cv_reg`; apagado no se pide nada) y, en el tooltip de cada punto (último /
+  bid / offer / what-if), "vs curva X % → ±N bps" = su distancia a la
+  regresión en SU duration (positivo = rinde más que la curva).
+- **El ajuste no va en ningún pedido**. Es scipy `curve_fit`: 2 a 6 ms en una
+  curva de 40-160 bonos y 130 a 250 ms en una de 6 (globales, TAMAR: el NSS
+  de 6 parámetros sobre 6 puntos no converge, agota las 10.000 evaluaciones y
+  cae al NS; medido). `GET /curves/regresion?curve&plazo&leg&only_quoting`
+  responde SIEMPRE al instante: la última regresión, o `{"pendiente": true}`
+  la primera vez de una curva (el cliente reintenta a los 700 ms, hasta 8
+  veces: la línea aparece ~1 s después de abrir). Si la que hay venció,
+  `_regresion_de_fondo` lanza el re-ajuste (una tarea por curva, a lo sumo
+  `_REG_SIMULT` = 2 a la vez; si no hay lugar, el próximo pedido lo
+  reintenta) y el pedido siguiente la encuentra lista. Ventana `_REG_TTL_S`
+  = 10 s por (curva, plazo, pata, sólo con cotización), compartida por todas
+  las pestañas, y nunca más de 1/`_REG_CARGA` (100) del tiempo ajustando: un
+  ajuste de 250 ms se repite, como mucho, cada 25 s. Memo `_REG_MEMO` acotado
+  (`_REG_MAX`, poda por mitades). El cliente pide cada 5 s y sólo con el
+  gráfico en pantalla (IntersectionObserver) y la pestaña visible; una
+  respuesta igual a la anterior no repinta. El pedido por tick del gráfico
+  (`/graficos/data` con `nss=0`) y la tabla NO cambian.
+- **Ajuste "pausado"** (`nss.fit(pausado=True)`, `_modelo_pausado`):
+  `curve_fit` llama al modelo miles de veces desde C y sólo suelta el GIL
+  cuando otro hilo lo reclama (cada 5 ms): con un ajuste de 6 bonos corriendo,
+  la tabla por tick que coincidía pasaba de p95 5 a 34-108 ms (cada salto de
+  hilo esperaba su turno). El modelo pausado duerme 2 ms cada 1 ms de
+  cálculo: mismo resultado **bit a bit** (mismos valores del modelo, comparte
+  el cache con el ajuste sin pausas), sólo tarda más en reloj — y nadie lo
+  espera. Es para los ajustes de FONDO; Gráficos sigue sin pausas porque su
+  pedido sí espera el ajuste. Queda como está y avisado: Gráficos re-ajusta
+  por tick (cache 2 s), así que con una curva de 6 bonos abierta ahí son
+  130-250 ms de GIL por tick.
+- **Payload = 6 parámetros + rango ajustado** (~200 bytes), no una grilla: el
+  cliente evalúa la fórmula (`nssY` en `charts.js`, la misma de `nss.model`;
+  el harness las compara) cada ~3 px y en la duration de cada bono. La línea
+  NO entra a los datos de uPlot (sin puntos de grilla el hover de los bonos
+  queda igual y la escala de la y no depende de la línea): se dibuja en
+  `cfg.before` (hook `drawAxes`: debajo de los puntos), recortada al área del
+  gráfico y al rango ajustado (no extrapola). Si agregás otro modelo de
+  curva, viaja en `modelo` y se evalúa en el cliente.
+- **Dos bugs del gráfico de Curvas que aparecieron al probar** (estaban desde
+  el 19/11): (1) **no seguía los ticks**. `mk.set` hacía `setData(data,
+  !st.zoom)` y `st.zoom` quedaba prendido desde la creación (el hook
+  `setScale` del primer autoscale llega en un microtask, después de apagar el
+  flag); en uPlot `setData(data, false)` NO repinta → el gráfico quedaba en
+  la primera foto hasta que cambiaba el set de series (aparecía un what-if) o
+  se recargaba la página. Ahora "hay zoom" = la escala x no cubre los datos
+  dibujados: sin zoom re-escala; con zoom conserva la ventana del usuario con
+  `setData(data, false)` + `setScale("x", ventana)` (repinta y re-ajusta la
+  y); doble click vuelve al rango completo. Vale también para el cuadro de
+  todas las curvas de Gráficos (mismo `mk`). (2) **el eje de duration no
+  mostraba valores**: un `size: undefined` explícito le pisaba el default a
+  uPlot y el eje quedaba sin alto. El gráfico pasó de 320 a 370 px para que
+  el área no se achique. Además, con zoom, el código de un bono fuera de la
+  ventana ya no se dibuja sobre los ejes.
+- Medido (store sembrado con curvas con forma, tick por pedido, 80 llamadas;
+  avg · p50 · p95 · p99 ms): `/curves/regresion` dentro de la ventana 0,6 ·
+  0,5 · 0,9 · 2,6 (peor curva); vencida, con el re-ajuste de fondo lanzado
+  4,2 · 4,2 · 7,0 · 8,1; primera vez (`pendiente`) 3,7 · 3,4 · 6,4 · 7,5.
+  Camino por tick sin cambio: `/curves/table` globales 1,9 · 1,8 · 3,5 · 4,6
+  y corp_hdmep 8,1 · 7,6 · 12,0 · 14,3; `/graficos/data nss=0` corp_hdmep
+  12,0 · 12,0 · 15,9 · 17,7. La tabla por tick CON un re-ajuste corriendo de
+  fondo en cada pedido (peor caso; en la vida real, uno cada 10 s o más):
+  globales 3,1 · 3,2 · 4,3 · 5,7 y corp_hdmep 11,1 · 10,6 · 18,2 · 23,4.
+- Regresión: `tests/test_curvas_regresion.py` (misma NSS que Gráficos, ningún
+  pedido espera el ajuste, un ajuste por ventana, tope de simultáneos, ajuste
+  pausado bit a bit, fórmula JS = Python) + casos nuevos de
+  `tests/curvas_chart_harness.cjs` (la línea no entra a los datos, trazo,
+  tooltips, `mk` con y sin zoom, eje x). Verificación en navegador (no corre
+  en CI): un server con ticks cada 1 s y un Playwright que mire que el
+  gráfico se repinta, que el zoom se conserva y que el tilde saca la línea.
 
 ## Forwards · Histórico del forward — punto what-if (22/10)
 

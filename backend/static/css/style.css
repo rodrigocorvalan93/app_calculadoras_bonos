@@ -2315,6 +2315,9 @@ button:disabled, .btn:disabled, .btn-primary:disabled, .btn[aria-disabled="true"
 .cv-wi-bar { margin-left: 8px; font-size: var(--fs-sm); color: var(--red); white-space: nowrap; }
 .cv-wi-bar[hidden] { display: none; }
 .cv-chart-box { position: relative; }
+.cv-reg-toggle { cursor: pointer; white-space: nowrap; }
+.cv-reg-toggle input { vertical-align: -2px; margin: 0 3px 0 0; }
+.cv-reg-sw { display: inline-block; width: 16px; height: 0; margin: 0 4px 3px 0; border-top: 2px solid #a78bfa; }
 .cv-tip {
   position: absolute; pointer-events: none; display: none; z-index: 6; white-space: nowrap;
   background: var(--bg); color: var(--text); border: 1px solid var(--border);

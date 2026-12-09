@@ -9,6 +9,7 @@ no re-fitear en cada refresh de 5 s.
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -55,25 +56,51 @@ def _mad_mask(resid: np.ndarray, k: float = 3.0) -> np.ndarray:
     return np.abs(r - med) <= (float(k) * sigma)
 
 
-def _ns_fit(X, y, maxfev: int):
+# Ajuste "pausado" (09/12): `curve_fit` llama a `model` miles de veces desde C
+# sin soltar el GIL más que cuando otro hilo lo reclama (cada 5 ms). Un ajuste
+# que no converge (curva de 6 bonos: 10.000 evaluaciones, 130-250 ms) frenaba
+# así a los pedidos en vivo que coincidían con él: cada salto de hilo de la
+# tabla esperaba hasta 5 ms (medido: /curves/table p95 5 → 100 ms). El modelo
+# pausado duerme `_PAUSA_S` cada `_TRABAJO_S` de cálculo: el GIL queda libre
+# de verdad y el que esperaba entra enseguida. Mismos valores → mismo ajuste,
+# bit a bit; sólo tarda más en reloj. Es para los ajustes que NADIE espera
+# (el re-ajuste de fondo del gráfico de Curvas); Gráficos sigue sin pausas.
+_TRABAJO_S = 0.001
+_PAUSA_S = 0.002
+
+
+def _modelo_pausado():
+    ult = [time.perf_counter()]
+
+    def f(x, b0, b1, b2, b3, t1, t2):
+        if time.perf_counter() - ult[0] > _TRABAJO_S:
+            time.sleep(_PAUSA_S)
+            ult[0] = time.perf_counter()
+        return model(x, b0, b1, b2, b3, t1, t2)
+
+    return f
+
+
+def _ns_fit(X, y, maxfev: int, f=model):
     """Nelson-Siegel simple (4 params) expandido a la forma NSS (β3=0). Mucho más
     estable que el NSS completo: es el fit de 4-5 pts y el FALLBACK cuando el de
     6 params no converge (nube borderline → maxfev agotado)."""
     from scipy.optimize import curve_fit
 
     def _ns(x, b0, b1, b2, t1):
-        return model(x, b0, b1, b2, 0.0, t1, 2.0 * max(t1, 1e-8))
+        return f(x, b0, b1, b2, 0.0, t1, 2.0 * max(t1, 1e-8))
 
     p0 = np.array([float(np.mean(y)), 0.0, 0.0, 1.0])
     b0, b1, b2, t1 = (float(v) for v in curve_fit(_ns, X, y, p0=p0, maxfev=maxfev)[0])
     return np.array([b0, b1, b2, 0.0, t1, 2.0 * t1])
 
 
-def _fit_raw(xs, ys, threshold: float, maxfev: int = 10000):
+def _fit_raw(xs, ys, threshold: float, maxfev: int = 10000, pausado: bool = False):
     import warnings
 
     from scipy.optimize import curve_fit
 
+    f = _modelo_pausado() if pausado else model
     X = np.asarray(xs, dtype=np.float64)
     y = np.asarray(ys, dtype=np.float64)
     m = np.isfinite(X) & np.isfinite(y)
@@ -86,35 +113,37 @@ def _fit_raw(xs, ys, threshold: float, maxfev: int = 10000):
         if n >= 6:
             try:
                 p0 = np.array([float(np.mean(y)), 0.0, 0.0, 0.0, 1.0, 1.0])
-                popt, _ = curve_fit(model, X, y, p0=p0, maxfev=maxfev)
+                popt, _ = curve_fit(f, X, y, p0=p0, maxfev=maxfev)
                 mask = np.ones(n, dtype=bool)
                 for _ in range(3):                   # refit robusto (máx 3 pasadas)
                     nm = _mad_mask(y - model(X, *popt), threshold)
                     if int(nm.sum()) < 6 or np.array_equal(nm, mask):
                         break
                     mask = nm
-                    popt, _ = curve_fit(model, X[mask], y[mask], p0=popt, maxfev=maxfev)
+                    popt, _ = curve_fit(f, X[mask], y[mask], p0=popt, maxfev=maxfev)
             except Exception as exc:  # noqa: BLE001 — NSS no converge → NS estable
                 logger.debug("[nss] NSS no convergió (%d pts: %s) — fallback NS", n, exc)
-                popt = _ns_fit(X, y, maxfev)
+                popt = _ns_fit(X, y, maxfev, f)
         else:                                        # 4-5 pts: NS (4 params) → NSS equiv.
-            popt = _ns_fit(X, y, maxfev)
+            popt = _ns_fit(X, y, maxfev, f)
     except Exception as exc:  # noqa: BLE001
         logger.debug("[nss] fit falló (%d pts): %s", n, exc)
         return None
     return popt, float(np.min(X)), float(np.max(X))
 
 
-def fit(xs: List[float], ys: List[float], threshold: float = 3.0):
+def fit(xs: List[float], ys: List[float], threshold: float = 3.0, pausado: bool = False):
     """Ajuste NSS cacheado por fingerprint de los puntos. (popt, x_min, x_max) o None.
 
     El cómputo se serializa por clave (compute-once): si varios requests piden la
     misma curva fría a la vez, sólo uno corre `curve_fit` y el resto lee el fit.
+    `pausado=True` (ajustes que nadie espera): mismo resultado, cediendo el GIL
+    a los pedidos en vivo — ver `_modelo_pausado`. Comparte el cache.
     """
     key = (round(float(threshold), 2),
            tuple(round(float(x), 4) for x in xs),
            tuple(round(float(y), 4) for y in ys))
-    res = _cache.get_or_compute(key, lambda: _fit_raw(xs, ys, threshold) or _NO_FIT)
+    res = _cache.get_or_compute(key, lambda: _fit_raw(xs, ys, threshold, pausado=pausado) or _NO_FIT)
     return None if res is _NO_FIT else res
 
 

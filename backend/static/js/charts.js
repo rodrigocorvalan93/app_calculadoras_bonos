@@ -1608,6 +1608,11 @@
 //   · Curvas: bid / último / offer de cada bono de la curva elegida y, en ROJO,
 //     los what-if del Last (app.js los manda por el evento `cv-whatif`). Datos
 //     de /graficos/data con nss=0 (sin ajuste ni grilla), cacheado por seq.
+//     La REGRESIÓN NSS (09/12) va aparte: /curves/regresion devuelve los 6
+//     parámetros al instante (el ajuste es scipy: el server lo corre de fondo,
+//     a lo sumo cada 10 s, y no entra en el pedido por tick) y la curva se
+//     dibuja acá, evaluando la fórmula en cada píxel — sin grilla en los
+//     datos, así el hover de los bonos no cambia.
 //   · Gráficos (superuser): un gráfico por curva en un cuadro de 2-3 columnas,
 //     con UN pedido (/graficos/multi) para todas; recién cuando la sección
 //     entra en pantalla y a lo sumo cada 5 s. La línea es una tendencia barata
@@ -1626,9 +1631,10 @@
 
   // Scatter genérico. cfg = { xs, pts: [{label, color, size, hollow, vals, codes,
   //   kind, lbl, lblColor, bold}], lines: [{label, color, dash, width, vals}], h, ylabel,
-  //   legend, compact, tip(code, kind, y, x), after(uu, cfg) }.
+  //   legend, compact, tip(code, kind, y, x), before(uu, cfg), after(uu, cfg) }.
+  //   `before` dibuja DEBAJO de los puntos (después de ejes y grilla), `after` encima.
   function mk(el) {
-    var st = { u: null, cfg: null, sig: "", zoom: false, self: false, tip: null };
+    var st = { u: null, cfg: null, sig: "", tip: null };
     function build() {
       var cfg = st.cfg, MUT = cssVar("--text-muted", "#8a8a8a"), BORD = cssVar("--border-soft", "#2a2a2a");
       var BG = cssVar("--bg", "#0b0e13");
@@ -1642,6 +1648,12 @@
         series.push({ label: l.label, stroke: l.color, width: l.width || 1.6, dash: l.dash || undefined,
                       points: { show: false }, value: function (u, v) { return fPct(v); } });
       });
+      // Eje x. `size` va SÓLO en los gráficos chicos: un `size: undefined`
+      // explícito le pisaba el default a uPlot y el eje quedaba sin alto — el
+      // gráfico de Curvas no mostraba los valores de duration (09/12).
+      var ejeX = { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD } };
+      if (cfg.compact) { ejeX.size = 26; ejeX.labelSize = 0; }
+      else { ejeX.size = 34; ejeX.label = "Duration (años)"; ejeX.labelSize = 24; }
       return {
         width: Math.max(el.clientWidth || 600, 240), height: cfg.h,
         legend: { show: !!cfg.legend, isolate: true },
@@ -1656,8 +1668,7 @@
         cursor: { points: { size: 8 }, focus: { prox: 24 } },
         padding: cfg.compact ? [8, 12, 0, 0] : [12, 30, 0, 0],
         axes: [
-          { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD },
-            label: cfg.compact ? undefined : "Duration (años)", labelSize: cfg.compact ? 0 : 28, size: cfg.compact ? 26 : undefined },
+          ejeX,
           { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD },
             label: cfg.compact ? undefined : cfg.ylabel, size: cfg.compact ? 52 : 56,
             values: function (u, vals) {
@@ -1666,7 +1677,10 @@
         ],
         series: series,
         hooks: {
-          setScale: [function (u, key) { if (key === "x" && !st.self) st.zoom = true; }],
+          drawAxes: [function (uu) {
+            var c = st.cfg;
+            if (c && c.before) { uu.ctx.save(); c.before(uu, c); uu.ctx.restore(); }
+          }],
           draw: [function (uu) {
             var c = st.cfg, ctx = uu.ctx; ctx.save();
             ctx.textBaseline = "bottom"; ctx.textAlign = "left";
@@ -1685,6 +1699,9 @@
                 var yv = arr[i], cd = p.codes[i];
                 if (yv == null || !cd) continue;
                 var X = uu.valToPos(X0[i], "x", true), Y = uu.valToPos(yv, "y", true), ok = true;
+                // con zoom, el código de un bono fuera de la ventana caía sobre los ejes
+                if (uu.bbox && uu.bbox.height && (X < uu.bbox.left || X > uu.bbox.left + uu.bbox.width ||
+                                                 Y < uu.bbox.top || Y > uu.bbox.top + uu.bbox.height)) continue;
                 for (var k = 0; k < drawn.length; k++) {
                   if (Math.abs(drawn[k][0] - X) < 26 && Math.abs(drawn[k][1] - Y) < 11) { ok = false; break; }
                 }
@@ -1754,16 +1771,30 @@
             el.classList.add("cv-chart-box");
             st.tip = document.createElement("div");
             st.tip.className = "cv-tip";
-            el.addEventListener("dblclick", function () { st.zoom = false; });
           }
-          st.self = true;
           st.u = new uPlot(build(), data, el);
-          st.self = false; st.zoom = false;
           el.appendChild(st.tip);
         } else {
-          st.self = true;
-          st.u.setData(data, !st.zoom);
-          st.self = false;
+          // ¿El usuario hizo zoom? = la escala x ya no cubre los datos que
+          // estaban dibujados. Con zoom se conserva SU ventana: datos sin
+          // re-escalar + setScale de esa misma ventana (re-ajusta la y y
+          // repinta). `setData(data, false)` a secas NO repinta en uPlot, y el
+          // flag de zoom de antes quedaba prendido desde la creación (el hook
+          // setScale del primer autoscale llega en un microtask): el gráfico
+          // se pintaba una vez y no seguía los ticks (09/12).
+          var u = st.u, sx = u.scales && u.scales.x, old = u.data && u.data[0], zoom = false, a, b;
+          if (sx && sx.min != null && sx.max != null && old && old.length) {
+            a = old[0]; b = old[old.length - 1];
+            var eps = 1e-9 * Math.max(1, Math.abs(b - a));
+            zoom = (sx.min > a + eps) || (sx.max < b - eps);
+          }
+          if (zoom) {
+            var lo = sx.min, hi = sx.max;
+            u.setData(data, false);
+            u.setScale("x", { min: lo, max: hi });
+          } else {
+            u.setData(data);
+          }
         }
       },
       msg: function (txt) {
@@ -1778,10 +1809,69 @@
   }
 
   // ── Curvas: bid / último / offer + what-if ────────────────────────────────
-  var C_BID = "#22c55e", C_OFF = "#c084fc", C_WI = "#ef4444";
+  var C_BID = "#22c55e", C_OFF = "#c084fc", C_WI = "#ef4444", C_REG = "#a78bfa";
 
-  // (payload de /graficos/data, what-if [{c, d, t, px, tm}]) → cfg del scatter. Pura.
-  function cvChartCfg(j, wi) {
+  // Nelson-Siegel-Svensson: la MISMA fórmula que `model` de backend/services/
+  // nss.py (el harness las compara). p = [b0, b1, b2, b3, t1, t2]; x en años
+  // de duration, y en %.
+  function nssY(p, x) {
+    var t1 = Math.max(+p[4], 1e-8), t2 = Math.max(+p[5], 1e-8);
+    if (x === 0) return p[0] + p[1];
+    var z1 = x / t1, e1 = Math.exp(-z1), z2 = x / t2, e2 = Math.exp(-z2), f1 = (1 - e1) / z1;
+    return p[0] + p[1] * f1 + p[2] * (f1 - e1) + p[3] * ((1 - e2) / z2 - e2);
+  }
+  // Valor de la regresión en x, o null: sin regresión, valor no finito o x
+  // fuera del rango ajustado (no se extrapola). `tol` deja un margen chico: la
+  // regresión se re-ajusta cada 10 s o más y, entre un ajuste y el otro, la
+  // duration del bono de la punta se mueve con el precio.
+  function regEn(reg, x, tol) {
+    if (!reg || !reg.ok || !reg.p || reg.p.length !== 6 || x == null) return null;
+    var m = tol ? (0.01 * (reg.x1 - reg.x0) + 0.005) : 0;
+    if (!(x >= reg.x0 - m && x <= reg.x1 + m)) return null;
+    var y = nssY(reg.p, x);
+    return isFinite(y) ? y : null;
+  }
+  // Puntos [x, y] de la regresión entre xa y xb (recortado al rango ajustado),
+  // en n tramos parejos; un valor no finito corta el trazo (y = null). Pura.
+  function regTramo(reg, xa, xb, n) {
+    var out = [];
+    if (!reg || !reg.ok) return out;
+    var a = Math.max(reg.x0, xa), b = Math.min(reg.x1, xb);
+    if (!(b > a) || !(n >= 1)) return out;
+    for (var k = 0; k <= n; k++) {
+      var x = (k === n) ? b : a + (b - a) * k / n;
+      out.push([x, regEn(reg, x)]);
+    }
+    return out;
+  }
+  function dibujarReg(uu, c) {
+    var reg = c.reg, sx = uu.scales && uu.scales.x, bb = uu.bbox;
+    if (!reg || !sx || sx.min == null || sx.max == null || !bb) return;
+    var n = Math.max(2, Math.min(600, Math.ceil(bb.width / 3)));
+    var tr = regTramo(reg, sx.min, sx.max, n), ctx = uu.ctx, pen = false;
+    if (tr.length < 2) return;
+    ctx.beginPath(); ctx.rect(bb.left, bb.top, bb.width, bb.height); ctx.clip();
+    ctx.strokeStyle = C_REG; ctx.lineWidth = 1.8 * (window.devicePixelRatio || 1); ctx.lineJoin = "round";
+    ctx.setLineDash([]); ctx.beginPath();
+    for (var i = 0; i < tr.length; i++) {
+      if (tr[i][1] == null) { pen = false; continue; }
+      var X = uu.valToPos(tr[i][0], "x", true), Y = uu.valToPos(tr[i][1], "y", true);
+      if (pen) ctx.lineTo(X, Y); else { ctx.moveTo(X, Y); pen = true; }
+    }
+    ctx.stroke();
+  }
+
+  // (payload de /graficos/data, what-if [{c, d, t, px, tm}], regresión de
+  // /curves/regresion {ok, p[6], x0, x1} | null) → cfg del scatter. Pura.
+  function cvChartCfg(j, wi, reg) {
+    reg = (reg && reg.ok && reg.p && reg.p.length === 6 && reg.x1 > reg.x0) ? reg : null;
+    // "vs curva": distancia del punto a la regresión en SU duration.
+    function vsCurva(y, x) {
+      var yc = regEn(reg, x, true);
+      if (yc == null || y == null) return "";
+      var d = (y - yc) * 100;
+      return "<br>vs curva " + fPct(yc) + " → " + (d >= 0 ? "+" : "−") + Math.abs(d).toFixed(0) + " bps";
+    }
     var xs = j.xs.slice(), n0 = xs.length;
     var ars = (j.ars || nulos(n0)).slice(), usd = (j.usd || nulos(n0)).slice();
     var bid = (j.bid || nulos(n0)).slice(), off = (j.off || nulos(n0)).slice();
@@ -1810,7 +1900,8 @@
     if (!vacio(wv)) pts.push({ label: "What-if", color: C_WI, size: 11, vals: wv, codes: wc, kind: "wi",
                                lbl: true, lblColor: C_WI, bold: true });
     return {
-      xs: xs, pts: pts, lines: [], h: 320, ylabel: (j.ylabel || "TIREA") + " (%)", legend: true,
+      xs: xs, pts: pts, lines: [], h: 370, ylabel: (j.ylabel || "TIREA") + " (%)", legend: true,
+      reg: reg, before: reg ? dibujarReg : null,
       tip: function (code, kind, y, x) {
         if (kind === "wi") {
           var w = info[code] || {}, o = "<b>" + code + "</b> · what-if";
@@ -1819,13 +1910,13 @@
             var d = (y - w.tm) * 100;
             o += "<br>vs últ. " + fPct(w.tm) + " → " + (d >= 0 ? "+" : "−") + Math.abs(d).toFixed(0) + " bps";
           }
-          return o;
+          return o + vsCurva(y, x);
         }
         var m = meta[code] || {}, h = "<b>" + code + "</b>" + (m.mon ? " · " + m.mon : "");
-        if (kind === "bid") return h + "<br>bid " + fNum(m.bp) + " · TIR " + fPct(y);
-        if (kind === "off") return h + "<br>offer " + fNum(m.op) + " · TIR " + fPct(y);
+        if (kind === "bid") return h + "<br>bid " + fNum(m.bp) + " · TIR " + fPct(y) + vsCurva(y, x);
+        if (kind === "off") return h + "<br>offer " + fNum(m.op) + " · TIR " + fPct(y) + vsCurva(y, x);
         var l2 = (m.p != null) ? (fNum(m.p) + (m.src ? " " + m.src : "") + (m.dt ? " · " + m.dt : "")) : (m.src || "");
-        return h + (l2 ? "<br>" + l2 : "") + "<br>TIR " + fPct(y) + " · Dur " + fNum(x);
+        return h + (l2 ? "<br>" + l2 : "") + "<br>TIR " + fPct(y) + " · Dur " + fNum(x) + vsCurva(y, x);
       },
       // Punteada del último al what-if del mismo bono + aro del punto rojo.
       after: function (uu, c) {
@@ -1852,6 +1943,10 @@
     };
   }
   window.cvChartCfg = cvChartCfg;
+  window.cvMk = mk;
+  window.cvNssY = nssY;
+  window.cvRegEn = regEn;
+  window.cvRegTramo = regTramo;
 
   // (curva del payload de /graficos/multi, ylabel) → cfg del gráfico chico. Pura.
   function gmCfg(cv, ylabel) {
@@ -1908,31 +2003,80 @@
     if (!el || typeof uPlot === "undefined") return;
     var sc = mk(el), lastJ = null, gen = 0, ctrl = null, lastLive = 0, pend = false;
     var vis = enPantalla(el);
+    // Regresión NSS: pedido APARTE y lento. El server responde al instante
+    // con la última y la re-ajusta de fondo a lo sumo cada 10 s; acá se pide
+    // cada 5 s (así la nueva se ve a lo sumo 5 s después de estar lista) y
+    // sólo con el gráfico en pantalla. `regSel` = selección a la que pertenece
+    // `reg`: al cambiar de curva / plazo / pata la línea vieja se descarta en
+    // el acto. Una respuesta igual a la anterior no repinta nada. La primera
+    // vez de una curva el server contesta `pendiente` (está ajustando): se
+    // reintenta enseguida, unas pocas veces.
+    var REG_MS = 5000, REG_KEY = "cv_reg", reg = null, regTxt = "", regSel = null, regGen = 0, regTs = 0, regBusy = false;
+    var regPend = 0, regPendTm = null;
+    var chk = document.querySelector("[data-cv-reg]");
+    if (chk) {
+      try { if (localStorage.getItem(REG_KEY) === "0") chk.checked = false; } catch (e) { /* sin storage */ }
+      chk.addEventListener("change", function () {
+        try { localStorage.setItem(REG_KEY, chk.checked ? "1" : "0"); } catch (e) { /* sin storage */ }
+        if (chk.checked) loadReg(true);
+        render();
+      });
+    }
+    function regOn() { return !chk || chk.checked; }
     function val(name) {
       var e = document.querySelector('.curves [name="' + name + '"]:not([type=hidden])');
       if (!e) return "";
       return (e.type === "checkbox") ? (e.checked ? "true" : "false") : e.value;
     }
+    function sel() {
+      return "curve=" + encodeURIComponent(val("curve")) + "&plazo=" + encodeURIComponent(val("plazo") || "24hs") +
+             "&leg=" + encodeURIComponent(val("leg") || "native") + "&only_quoting=" + (val("only_quoting") || "true");
+    }
     function render() {
       if (!lastJ) return;
       var wi = window.cvWhatif || [];
       if (!lastJ.n && !wi.length) { sc.msg("Sin bonos con TIR y duration en esta curva (¿hay cotización?)."); return; }
-      sc.set(cvChartCfg(lastJ, wi));
+      sc.set(cvChartCfg(lastJ, wi, (regOn() && regSel === lastSel) ? reg : null));
       if (window.chartCopyInject) window.chartCopyInject(el, "curva-" + (val("curve") || "curva"));
     }
+    var lastSel = null;                                // selección de los puntos dibujados (`lastJ`)
     function load() {
       var mine = ++gen;
       if (ctrl) { try { ctrl.abort(); } catch (e) { /* noop */ } }
       var c = (typeof AbortController !== "undefined") ? new AbortController() : null;
       ctrl = c;
       var tm = c ? setTimeout(function () { try { c.abort(); } catch (e) { /* noop */ } }, 20000) : null;
-      var q = "curve=" + encodeURIComponent(val("curve")) + "&plazo=" + encodeURIComponent(val("plazo") || "24hs") +
-              "&leg=" + encodeURIComponent(val("leg") || "native") + "&only_quoting=" + (val("only_quoting") || "true") + "&nss=0";
-      fetch("/graficos/data?" + q, c ? { signal: c.signal } : undefined)
+      var s = sel();
+      fetch("/graficos/data?" + s + "&nss=0", c ? { signal: c.signal } : undefined)
         .then(function (r) { return r.json(); })
-        .then(function (j) { if (mine !== gen) return; lastJ = j; render(); })
+        .then(function (j) { if (mine !== gen) return; lastJ = j; lastSel = s; render(); })
         .catch(function () { /* sin red / abortado: queda el último */ })
         .then(function () { if (tm) clearTimeout(tm); if (ctrl === c) ctrl = null; });
+    }
+    function loadReg(force) {
+      if (!regOn()) return;
+      var s = sel(), now = Date.now();
+      if (s !== regSel) { reg = null; regTxt = ""; regSel = s; regPend = 0; }   // otra selección: la línea vieja no vale
+      else if (regBusy || (!force && now - regTs < REG_MS)) return;
+      var mine = ++regGen;
+      regBusy = true; regTs = now;
+      var c = (typeof AbortController !== "undefined") ? new AbortController() : null;
+      var tm = c ? setTimeout(function () { try { c.abort(); } catch (e) { /* noop */ } }, 20000) : null;
+      fetch("/curves/regresion?" + s, c ? { signal: c.signal } : undefined)
+        .then(function (r) { return r.text(); })
+        .then(function (txt) {
+          if (mine !== regGen) return;
+          var jr = (txt === regTxt) ? null : JSON.parse(txt);
+          if (jr && jr.pendiente) {                                 // el server está ajustando esta curva
+            if (regPend++ < 8) { clearTimeout(regPendTm); regPendTm = setTimeout(function () { loadReg(true); }, 700); }
+            return;
+          }
+          regPend = 0;
+          if (!jr) return;                                          // la misma de antes: nada que repintar
+          regTxt = txt; reg = jr.ok ? jr : null; render();
+        })
+        .catch(function () { /* sin red / abortado / JSON roto: queda la última */ })
+        .then(function () { if (tm) clearTimeout(tm); if (mine === regGen) regBusy = false; });
     }
     function live() {
       if (document.hidden) return;
@@ -1941,6 +2085,7 @@
       if (now - lastLive < 2000) return;
       lastLive = now; pend = false;
       load();
+      loadReg(false);
     }
     vis.on = function () { if (pend || !lastJ) live(); };
     document.body.addEventListener("md-update", live);
@@ -1949,11 +2094,12 @@
     document.body.addEventListener("change", function (e) {
       var n = e.target && e.target.name;
       if ((n === "curve" || n === "plazo" || n === "leg" || n === "only_quoting") &&
-          e.target.closest && e.target.closest(".curves")) { lastLive = Date.now(); load(); }
+          e.target.closest && e.target.closest(".curves")) { lastLive = Date.now(); load(); loadReg(true); }
     });
     var rz = null;
     window.addEventListener("resize", function () { clearTimeout(rz); rz = setTimeout(sc.size, 120); });
     load();
+    loadReg(true);
   }
 
   function initGrafMulti() {

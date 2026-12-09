@@ -169,14 +169,17 @@
   {# Gráfico de la curva elegida (charts.js, uPlot): bid / último / offer de cada
      bono y, en rojo, los what-if del Last. Vive FUERA de #curve-table (la tabla
      se re-swapea por tick; el chart sólo hace setData). Datos: /graficos/data
-     con nss=0 (sin ajuste ni grilla), cacheado por seq en el server. #}
+     con nss=0 (sin ajuste ni grilla), cacheado por seq en el server. La línea
+     es la regresión NSS de Gráficos (/curves/regresion: responde al instante
+     y re-ajusta de fondo, a lo sumo cada 10 s por curva; el tilde la saca y
+     deja de pedirla). #}
   <div class="card u-mt12" id="curve-chart-card">
     <div class="card-title">
       <span>Curva · bid / último / offer</span>
-      <span class="card-title-aux muted">what-if en rojo · arrastrá para zoom, doble click para volver</span>
+      <span class="card-title-aux muted"><label class="cv-reg-toggle" title="Regresión Nelson-Siegel-Svensson sobre el último de cada bono (Duration → TIREA): la misma curva de Gráficos. Al pasar el mouse por un punto, «vs curva» es su distancia a la regresión en bps (positivo = rinde más que la curva)"><input type="checkbox" data-cv-reg checked> <i class="cv-reg-sw" aria-hidden="true"></i>regresión NSS</label> · what-if en rojo · arrastrá para zoom, doble click para volver</span>
     </div>
     <div class="card-body">
-      <div id="curve-chart" data-curve-chart style="min-height:320px">{{ skeleton(3, "Cargando gráfico…") }}</div>
+      <div id="curve-chart" data-curve-chart style="min-height:370px">{{ skeleton(3, "Cargando gráfico…") }}</div>
     </div>
   </div>
 </section>
