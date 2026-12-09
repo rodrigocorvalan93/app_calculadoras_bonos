@@ -321,6 +321,6 @@ def series_points(key: str, days: Optional[int] = None,
         try:
             cutoff = (date.fromisoformat(pts[-1][0]) - timedelta(days=days)).isoformat()
             pts = [p for p in pts if p[0] >= cutoff]
-        except ValueError:
+        except (ValueError, OverflowError):      # días fuera de escala (?days=1e11): toda la serie
             pass
     return {"label": s["label"], "points": pts}

@@ -821,6 +821,45 @@ el executor default estaba tomado por otra cosa. El add-in cacheado de cada
 Excel toma el `functions.js` nuevo al reabrir Excel (`OMS.PING()` = v27).
 Regresión: `tests/test_excel_calc_reintento.py` + `tests/excel_calc_harness.cjs`.
 
+## Add-in de Excel — ¿llega Excel a la app? (09/12, v28)
+
+Desk: `=OMS.TIREA("AL30D"; …)` "queda pensando" en UNA PC y en otra anda. En
+75 minutos de log de esa PC no había ni un `POST /excel/v1/calc`, ni un
+`[addin …]`, ni un `[tls] …`: Excel no estaba llegando a esa instancia (o
+corría un `functions.js` viejo en caché, sin plazos) y desde el server no
+había forma de saber cuál de las dos. Tres piezas para verlo sin adivinar:
+
+- **Saludos TLS** (`services/tls_bridge.py`): asyncio se TRAGA un handshake
+  fallido (`ssl.SSLError` es `OSError`: ni log ni callback; el handler recién
+  corre con el handshake completo). `ctx.sni_callback = _nota_saludo` anota
+  cada ClientHello (con el nombre pedido) y `_handle` cada conexión que llegó
+  a hablar HTTP; `saludos(ventana_s=600)` → `intentados / completos /
+  fallidos / hosts / ultimo_ok` (un saludo de hace menos de `_EN_CURSO_S` = 5 s
+  no cuenta como fallido) y `cert_info()` → vencimiento y nombres del
+  certificado (memo por mtime). Fallidos sin ninguno completo = Excel no
+  confía en el certificado o pide un nombre que el certificado no cubre.
+- **Actividad** (`routes/excel._ACTIVIDAD`, `actividad()`): último sondeo
+  (`/excel/v1/seq`), versión que manda ese Excel y último cálculo (ítems,
+  ms). `functions.js` v28 manda `X-OMS-Build: OMS_V` en el sondeo / snapshot,
+  en HIST y en el cálculo (se guarda saneado con `_beacon_txt`), y
+  `=OMS.PING()` devuelve además a qué servidor apunta ESE Excel
+  (`window.location`). `OMS_BUILD` sigue siendo un literal que empieza con
+  `vNN ` (los tests de cada versión lo parsean); `OMS_V` sale de ahí y
+  `salud._addin_version()` lo lee del archivo por regex.
+- **`/salud` · «Add-in de Excel»** (`salud._excel`, en `_FUENTES`), en
+  palabras: puente apagado · certificado vencido · «Excel intenta conectarse
+  y falla (N intentos en 10 min)» con el nombre pedido y los que cubre el
+  certificado · «conectado con una versión vieja del complemento» (cerrar
+  TODOS los Excel y reabrir) · «conectado · complemento vNN · último cálculo
+  hace N s» · «ningún Excel conectado desde que arrancó la app» (el Excel de
+  esa PC apunta a otro servidor, o el complemento no cargó).
+
+Cómo leerlo con el desk: `=OMS.PING()` en una celda vacía (versión y, desde
+v28, servidor) → /salud. Una celda en #OCUPADO más de ~31 s con v27+ no puede
+ser el cálculo (plazo 10 s + reintento 20 s): es un JS anterior en caché o
+Excel que no carga el runtime. Regresión: `tests/test_excel_salud.py`
+(handshake TLS real contra `TlsBridge` con certificados de `https_local`).
+
 ## Add-in de Excel — patas calculadas en minúscula (15/10)
 
 Las fichas calculadas llevan sufijo en MINÚSCULA (`…v` = pata TAMAR de los
@@ -1898,6 +1937,155 @@ regresión, que sólo estaba en Gráficos.
   tooltips, `mk` con y sin zoom, eje x). Verificación en navegador (no corre
   en CI): un server con ticks cada 1 s y un Playwright que mire que el
   gráfico se repinta, que el zoom se conserva y que el tilde saca la línea.
+
+## Revisión 09/12 — órdenes, sesión, feed y frontend
+
+Pedido del desk: revisar bugs, robustez y eficiencia. Método: barrido de las
+130 rutas GET (limpio), fuzz de parámetros (95 mil pedidos: tres 500 menores),
+recorrida en navegador de 33 pantallas en oscuro / claro / 390 px,
+`bench_tick` (todo dentro del SLO) y tres revisiones de código independientes
+(órdenes y seguridad, camino en vivo, JavaScript), cada hallazgo reproducido
+antes de tocar nada. Lo que quedó como invariante:
+
+**Órdenes (`services/oms.py`)**
+- **El registro de un DESENLACE nunca tira** (`audit_post`). Con la orden ya
+  aceptada por el broker, un `PermissionError` / `OSError` al escribir
+  `oms_audit.jsonl` (vive en OneDrive) salía como 500: sin fila en el blotter,
+  sin seguimiento, y una multiorden cortada por la mitad con las primeras ya
+  en el mercado. Ahora el registro queda en memoria (`_audit_pend`: el blotter
+  lo muestra vía `audit_tail`), se escribe con el próximo audit que ande o con
+  el reintento de fondo (`_FLUSH_DELAYS`), y `recordar_propia` + seguimiento
+  corren ANTES del write. El audit previo (`live_enviando`) sí tira: sin
+  registro la orden no sale. `place()` = tarea propia + `asyncio.shield` (el
+  request cancelado no corta un envío en vuelo) y `_place_seguro` convierte
+  una excepción inesperada en resultado: ERROR si el pedido no había salido,
+  DESCONOCIDA + reconciliación si ya había salido (`enviada_ts`).
+- **Blotter**: un `live_enviando` sin ningún evento posterior de ese
+  `client_order_id` es `ENVIANDO` (≤ `_SIN_CONFIRMAR_S` = 45 s) o `SIN
+  CONFIRMAR` (la app se cerró en el medio: pudo entrar). Antes no aparecía.
+- **Reconciliación** (`_reconciliar_desconocida`): `_VENTANA_DUDA_S` pasó de
+  5 s a 5 min (la hora de alta es del reloj del broker y `enviada_ts` del de
+  la PC: con la PC adelantada más de 5 s la orden de ESE intento era
+  "claramente anterior" y, con la lista completa respondida, el blotter decía
+  NO ENTRÓ con la orden en el mercado); las órdenes que el registro ya
+  atribuye a otro intento de la app se descartan por su id
+  (`_ordenes_de_otros_intentos`: dos tramos iguales no se bloquean entre sí);
+  y si la conexión al broker cambió desde el envío (`enviada_ctx` ≠
+  `context_version()`) queda `live_desconocida_no_verificable`, nunca NO
+  ENTRÓ.
+- **Moneda del ticket** (`patas._resolver_leg` rama 2b,
+  `routes/ordenes._moneda_orden`): la pata dólar de una ON con la ficha sólo
+  en la especie "…O" (PLC4D / YMCJD ← PLC4O / YMCJO; 9 bonos) no resolvía y
+  `moneda_ticker` la daba por PESOS: USD 51 M pasaban contra el tope en pesos.
+  Ahora resuelve (USB / USD, ficha `…O`) y `curves._leg_symbol` arma el
+  símbolo con la raíz (`YMCJD`, no `YMCJOD`). Un ticker SIN ficha (acción,
+  CEDEAR, ON sin cargar) toma la moneda que informa el broker
+  (`instruments.detail().currency`; "EXT" = cable); sin respuesta, pesos como
+  siempre. No se adivina por sufijo: `YPFD` y `CARC` son acciones en pesos.
+
+**Sesión y usuarios**
+- **La ruta del muro es la del router** (`main._ruta` = `scope["path"]`, también
+  en la key de `cache_seq`): en Starlette ≤ 1.0.0 `request.url` se arma con el
+  Host crudo y `Host: x/static/` hacía que `auth_guard` viera una ruta pública
+  mientras el router servía la privada. Con el Starlette actual no reproduce,
+  pero una instalación vieja no lo actualiza sola. Nunca `request.url.path`
+  para decidir acceso.
+- **Link de reset** (`routes/auth._base_url`): sin `APP_BASE_URL` el Host del
+  pedido vale sólo si es ESTA máquina (loopback o su IP de LAN); si no, se arma
+  con la IP de LAN y `PORT`. Antes un POST a /forgot con `Host: sitio-ajeno`
+  mandaba a la víctima un link válido a ese sitio.
+- **`auth_store.json` compartido** (`services/auth.py`): cada instancia lo leía
+  una vez y la primera mutación local reescribía el archivo con su copia vieja
+  (se perdía un alta, volvía una clave anterior, las sesiones cerradas volvían
+  a valer). Firma (mtime + tamaño) del archivo tal como lo leyó / escribió
+  este proceso: `_mutar` relee SIEMPRE antes de escribir
+  (`_recargar_si_cambio(estricto=True)`; cambiado e ilegible → `AuthError`, no
+  se pisa) y los lectores hacen un `stat` cada `_CHECK_S` (3 s) con la
+  relectura en un thread (`AUTH_STORE_WATCH=0` apaga sólo eso).
+
+**Feed y camino en vivo**
+- **Re-login sobre un cliente candidato** (`PrimaryWS.login`): `_http` /
+  `_cookies` se publican recién con login OK. Antes el cliente REST se
+  reemplazaba ANTES del POST: un re-login que fallaba por un corte corto
+  dejaba el WS verde (cookies viejas) y el REST sin sesión → cada orden salía
+  DESCONOCIDA contra el HTML de login hasta que alguien apretaba Reconectar.
+  El cliente reemplazado se cierra con 15 s de gracia (un pedido en vuelo
+  termina). Un login que el broker RECHAZA conserva la sesión anterior, NO se
+  reintenta solo (bloquearía la cuenta) y queda en `stats()["login_rechazado"]`:
+  /salud lo avisa ("El broker rechazó el último ingreso automático").
+- **`instruments.detail`** (lo espera el libro en cada render): un fallo de
+  transporte / sesión no se reintenta por símbolo durante 45 s, un pedido en
+  vuelo por (contexto, símbolo) y el render espera a lo sumo 0,5 s. Con el
+  REST del broker a 300 ms el libro pasaba de 4 a 305 ms por tick.
+- **`_ROW_MEMO`** se valida además por `historico_byma.ref_5d_version()`, que
+  ahora es la identidad ACTUAL de la referencia (µs) y no la del último mapa
+  armado: el 5D % de Mercado aparece cuando carga la base sin esperar un tick
+  de cada bono. Una fila con precio y sin TIR (el cálculo falló) vence a los
+  ~2 min en vez de quedar así hasta que el bono opere.
+- **Rechazados vencidos** (7 días): quedan en `_vencidos_pendiente` hasta la
+  primera pasada conectada dentro de 7–18 h (se sacaban a medianoche, fuera de
+  ventana, y no se volvían a pedir con el proceso arriba).
+- **`restore()` pone `seq = 0`** por símbolo: con la seq del proceso anterior,
+  `/mercado/rows` reenviaba en cada tick todas las filas restauradas que el
+  broker no volvía a mandar.
+- **Ver un mensaje crudo del broker**: `GET /market/diag?md=<código o
+  símbolo>` espía ESE símbolo y devuelve sus últimos 5 `marketData` tal como
+  llegaron (`PrimaryWS.espiar`; una comparación de strings por mensaje;
+  `?md=-` lo apaga). Es lo que hace falta para decidir lo de la punta vacía.
+- Medido A/B (mismos archivos salvo estos, dos corridas alternadas, ms p50 ·
+  p95): Curvas por tick 5,2-5,4 · 6,8-8,7 → 4,4-5,5 · 4,9-7,6; Mercado todas
+  5,9-6,4 · 8,0-8,6 → 5,6-7,0 · 8,8-9,4; libro 1,6-1,7 · 2,4-2,8 → 1,4-1,7 ·
+  2,0-2,6; delta de 30 filas 6,4-7,9 · 9,9-10,3 → 7,2-8,9 · 10,0-10,7. Dentro
+  del ruido entre corridas iguales.
+
+**Frontend (`charts.js`, `app.js`)**
+- **Gráficos · el gráfico grande tampoco seguía los ticks**: el mismo bug que
+  `mk` (flag de zoom prendido desde la creación + `setData(data, false)` que
+  no repinta). Mismo criterio: hay zoom si la escala x no cubre los datos; sin
+  zoom re-escala, con zoom conserva la ventana y repinta. Un cambio de curva /
+  métrica pisado por el refresh en vivo ya no pierde el "recrear"
+  (`recrearPend`: el eje decía TIREA con datos de TEM).
+- **Mercado · el filtro de la tabla se deshacía con el delta**: `deltaApply`
+  reemplaza la fila y el filtro sólo se re-aplicaba en `htmx:afterSwap`. La
+  fila nueva hereda `display:none` y se dispara `tables:delta`, que el bloque
+  de filtros escucha. El ORDEN no se re-aplica por tick a propósito (movería
+  filas bajo el cursor a 1 Hz).
+- **`parseAr` (orden por columna) y `num` (flashes)** entienden los sufijos de
+  `ar_hum` (k / M / MM / B) y las fechas `DD/MM/AAAA`: antes "1,2M" valía 1,2
+  (debajo de "950,0k"), una fecha ordenaba por día del mes y un volumen que
+  pasaba de 950,0k a 1,0M flasheaba en rojo.
+- **uPlot se destruye** cuando htmx reemplaza su contenedor (`yvCharts.track`
+  / `barrer`, después del swap): en YAS quedaba una instancia viva por
+  recompute (una por tecla). Si agregás un chart adentro de contenido que se
+  swapea, registralo con `yvCharts.track(new uPlot(…), caja)`.
+- **Ejes es-AR** (`yvEje.nums` / `yvEje.pcts`, Intl es-AR fijo): coma decimal en
+  todos los ejes de tasa y de duration y "Fecha" / "Dur" en las leyendas (decía
+  "7.25%" y "Time:"). Un eje nuevo usa `values: yvEje…`.
+- Chico: el placeholder "cargando" de Fondos apunta a `#fondos-detalle` /
+  `#fondos-tablero` con `innerHTML` (con `outerHTML` el panel llegaba sin
+  gráficos); los `.catch` vacíos de Históricos muestran "No se pudo cargar ·
+  Reintentar"; Ctrl+K reintenta `/market/codes` si falló; el tooltip de las ★
+  escapa código y nota; el cartel "Sin curvas con cotización" del cuadro no
+  queda pegado; una pref que el navegador ya tenía y el server no, se sube una
+  vez.
+
+**Chico del barrido**: `/escenario` con una caución absurda ya no da 500
+(`OverflowError`), el nombre de `macro.csv` se sanea, `series_points` tolera un
+rango imposible, el VWAP de la tarjeta de mercado de YAS va × 100 (decía
+0,5677 al lado de un último de 56,77) y `/futuros` / `/tasas` no desbordan a
+390 px (`.dolar-tbl`).
+
+**Queda como está, avisado al desk (decisiones)**: el libro conserva la última
+punta de un lado cuando el broker manda ese lado vacío (`_depth_levels`
+devuelve None a propósito: falta ver un `Md` crudo con un lado vacío antes de
+cambiarlo); "Mi posición" del libro / YAS / Comparador la ve todo rol con
+sesión, limitada sólo por `fondos`; el VWAP del campo de `OMS` en Excel y de
+la partición de cierres sigue en la escala cruda (÷ 100 para bonos): cambiarlo
+altera planillas y series ya guardadas.
+
+Regresión: `tests/test_auditoria_0912_ordenes.py`,
+`tests/test_auditoria_0912_live.py`, `tests/test_auditoria_0912_front.py` +
+`tests/auditoria_0912_front_harness.cjs`, `tests/test_excel_salud.py`.
 
 ## Forwards · Histórico del forward — punto what-if (22/10)
 

@@ -98,7 +98,13 @@ def _cauc_al_plazo(tna: float, dias: int) -> float:
     """Caución 'al plazo' por capitalización diaria de la TNA (roll 1 día)."""
     if dias <= 0:
         return 0.0
-    return (1.0 + tna / 365.0) ** dias - 1.0
+    # Acotada a (−100 %, 10.000 %): una TNA absurda tipeada a mano desbordaba
+    # la potencia (OverflowError → 500 en /escenario/table).
+    tna = min(max(tna, -0.99), 100.0)
+    try:
+        return (1.0 + tna / 365.0) ** dias - 1.0
+    except OverflowError:
+        return float(1e12)
 
 
 def _implied_infl_monthly(settle: str, terminal: str) -> Optional[float]:

@@ -113,7 +113,10 @@ async def codes() -> Dict[str, Any]:
 
 
 @router.get("/diag")
-async def diag() -> Dict[str, Any]:
+async def diag(md: str = Query(""), plazo: str = Query("24hs")) -> Dict[str, Any]:
+    """`?md=<código o símbolo>` espía ESE símbolo: la respuesta suma `md_crudo`
+    con los últimos `marketData` tal como los mandó el broker (pedirlo, esperar
+    a que el bono mueva y volver a pedirlo). `?md=-` lo apaga."""
     from backend.services import equities
     ws = primary_ws.get_ws_client()
     store = mds.get_store()
@@ -121,12 +124,26 @@ async def diag() -> Dict[str, Any]:
         indices = equities.merval_diag()
     except Exception as exc:  # noqa: BLE001 — el diag nunca se cae por el índice
         indices = {"error": str(exc)}
-    return {
+    out = {
         "ws": ws.stats(),
         "store": store.stats(),
         "authenticated": ws.authenticated,
         "indices": indices,
     }
+    pedido = "".join(ch for ch in (md or "") if ch.isprintable()).strip()[:80]
+    if pedido:
+        if pedido == "-":
+            sym = None
+        elif " - " in pedido:
+            sym = pedido
+        else:
+            from backend.services import bond_universe
+            sym = syms.md_symbol(bond_universe.resolve(pedido) or pedido.upper(), plazo if plazo in ("24hs", "CI") else "24hs")
+        try:
+            out["md_crudo"] = ws.espiar(sym)
+        except Exception as exc:  # noqa: BLE001
+            out["md_crudo"] = {"error": str(exc)}
+    return out
 
 
 @router.get("/health")

@@ -2,6 +2,73 @@
  * + curva NSS). El server manda JSON (rápido); uPlot dibuja con zoom (arrastrar),
  * hover y toggle de series por leyenda. Refresh cada 5 s vía setData (preserva
  * el zoom). Se auto-inicializa si está el contenedor de la página. */
+
+// Ejes en es-AR (coma decimal, punto de miles) SIN depender del idioma del
+// navegador: el default de uPlot formatea con `navigator.language` y los ejes
+// de tasa armaban `v + "%"` con el número crudo ("7.25%" al lado de tooltips y
+// tablas con coma). Sólo cambia el texto del tick, nunca el valor.
+var yvEje = (function () {
+  var f = null;
+  try { f = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 6 }); } catch (e) { f = null; }
+  function num(v) {
+    if (v == null || !isFinite(v)) return "";
+    if (Math.abs(v) >= 1e15) return v.toExponential(0).replace(".", ",");
+    return f ? f.format(v) : String(v).replace(".", ",");
+  }
+  function pct(v) {
+    if (v == null || !isFinite(v)) return "";
+    return (Math.abs(v) >= 1e5 ? v.toExponential(0).replace(".", ",") : num(v)) + "%";
+  }
+  return {
+    num: num, pct: pct,
+    nums: function (u, vals) { return vals.map(num); },
+    pcts: function (u, vals) { return vals.map(pct); },
+  };
+})();
+if (typeof window !== "undefined") window.yvEje = yvEje;
+
+// Charts que viven ADENTRO de contenido que htmx reemplaza (ubicación en la
+// curva de YAS / Comparador, Comparar, Proyecciones, Fondos, las pestañas lazy
+// de Históricos). Cada swap trae una caja NUEVA y el `destroy()` de cada init
+// sólo mira la caja actual: la instancia vieja quedaba en el registro global
+// de uPlot con su canvas, sus datos y sus listeners — en YAS, una por
+// recompute (una por tecla). `track(u, caja)` anota el chart y `barrer()`
+// destruye los que quedaron con la caja fuera del documento; corre al crear
+// un chart y después de cada swap. Se barre DESPUÉS del swap (no en
+// beforeSwap): un swap cancelado (data-skip-same, what-if) no pierde su chart.
+var yvCharts = (function () {
+  var vivos = [];
+  function enDoc(n) {
+    try {
+      if (!n) return false;
+      if (typeof n.isConnected === "boolean") return n.isConnected;
+      return !!(document.documentElement && document.documentElement.contains(n));
+    } catch (e) { return false; }
+  }
+  function barrer() {
+    var q = [];
+    for (var i = 0; i < vivos.length; i++) {
+      var e = vivos[i];
+      if (enDoc(e.box)) q.push(e);
+      else { try { e.u.destroy(); } catch (x) { /* ya destruido */ } }
+    }
+    vivos = q;
+    return vivos.length;
+  }
+  function track(u, box) {
+    barrer();
+    // misma caja: el init ya destruyó el anterior antes de crear éste
+    vivos = vivos.filter(function (e) { return e.box !== box; });
+    vivos.push({ u: u, box: box });
+    return u;
+  }
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("htmx:afterSwap", function () { barrer(); });
+  }
+  return { track: track, barrer: barrer, n: function () { return vivos.length; } };
+})();
+if (typeof window !== "undefined") window.yvCharts = yvCharts;
+
 (function () {
   "use strict";
 
@@ -148,10 +215,6 @@
     var MUT = cssVar("--text-muted", "#8a8a8a");
     var BORD = cssVar("--border", "#333");
     var u = null, codes = [], yLabel = "TIREA (%)";
-    // Zoom del usuario: si arrastró para hacer zoom, el auto-refresh NO debe
-    // re-encuadrar (setData con reset pisa el zoom). `selfSet` evita que
-    // nuestro propio setData se confunda con una interacción del usuario.
-    var userZoomed = false, selfSet = false;
 
     box.style.position = "relative";
     var tip = document.createElement("div");
@@ -276,17 +339,19 @@
     // Tooltip chico (≤4 líneas, 11px): código · moneda / precio · tipo · fecha /
     // TIR · TNA / TEM · Dur. Para bid/offer muestra la punta y su TIR.
     function tipHTML(code, m, kind) {
-      var head = "<b>" + code + "</b>";
+      // `code` y la nota de una ★ son texto que el usuario pegó en "nuevas
+      // emisiones" (y viaja a /prefs): van escapados, el tooltip es innerHTML.
+      var head = "<b>" + esc(code) + "</b>";
       if (kind === "emis") {
         var em = emisInfo[code];
         if (!em) return head + " · licitación";
-        var o = head + " · licitación" + (em.note ? " · " + em.note : "");
+        var o = head + " · licitación" + (em.note ? " · " + esc(em.note) : "");
         o += "<br>tasa " + fmtPct(em.t) + " · Dur " + fmtNum(em.d);
         // Las dos distancias; "premio" marca la que se dibuja (según el modo).
         var used = em.ref ? em.ref.kind : null;
         if (em.nss != null) o += "<br>" + (used === "curva" ? "<b>premio</b> " : "") + "vs curva NSS " + fmtPct(em.nss) + " → " + fmtPP(em.t - em.nss);
-        if (em.instr) o += "<br>" + (used === "instr" ? "<b>premio</b> " : "") + "vs " + em.instr.code + " " + em.instr.src + " " + fmtPct(em.instr.y) + " → " + fmtPP(em.instr.dif);
-        if (em.near) o += "<br>vs " + em.near.code + " (dur " + fmtNum(em.near.x) + ") " + fmtPct(em.near.y) + " → " + fmtPP(em.t - em.near.y);
+        if (em.instr) o += "<br>" + (used === "instr" ? "<b>premio</b> " : "") + "vs " + esc(em.instr.code) + " " + em.instr.src + " " + fmtPct(em.instr.y) + " → " + fmtPP(em.instr.dif);
+        if (em.near) o += "<br>vs " + esc(em.near.code) + " (dur " + fmtNum(em.near.x) + ") " + fmtPct(em.near.y) + " → " + fmtPP(em.t - em.near.y);
         return o;
       }
       if (!m) return head;
@@ -316,10 +381,9 @@
         scales: { x: { time: false } },
         axes: [
           { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD },
-            label: "Duration (años)", labelSize: 30 },
+            label: "Duration (años)", labelSize: 30, values: yvEje.nums },
           { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD },
-            label: yLabel, size: 56,
-            values: function (uu, vals) { return vals.map(function (v) { return v + "%"; }); } },
+            label: yLabel, size: 56, values: yvEje.pcts },
         ],
         series: (function () {
           SCAT = [];
@@ -357,10 +421,6 @@
         legend: { isolate: true },
         padding: [12, 34, 0, 0],
         hooks: {
-          setScale: [function (uu, key) {
-            // Un cambio de escala que NO viene de nuestro setData es zoom/pan del usuario.
-            if (key === "x" && !selfSet) userZoomed = true;
-          }],
           draw: [function (uu) {
             // Etiqueta el código de cada bono sobre su punto — de TODAS las curvas
             // (principal + comparaciones), con el color de su curva y anti-super-
@@ -557,21 +617,37 @@
       if (recreate || !u) {
         if (u) u.destroy();
         clear();
-        selfSet = true;                 // la construcción dispara setScale: no es zoom del usuario
         u = new uPlot(opts(), data, box);
         box.uplot = u;                  // instancia a mano (diagnóstico / tests visuales)
-        selfSet = false;
-        userZoomed = false;             // chart nuevo → arranca siguiendo los datos
         if (window.chartCopyInject) {
           var curEl0 = form.querySelector("[name=curve]");
           window.chartCopyInject(box, "grafico-" + ((curEl0 && curEl0.value) || "curva"));
         }
       } else {
-        // Si el usuario hizo zoom, refrescamos los datos SIN re-encuadrar
-        // (resetScales=false) para no pisarle la vista.
-        selfSet = true;
-        u.setData(data, !userZoomed);
-        selfSet = false;
+        // ¿El usuario hizo zoom? = la escala x ya no cubre los datos que
+        // estaban dibujados (mismo criterio que `mk`, 09/12). Antes había un
+        // flag `userZoomed` que prendía el hook setScale: el del primer
+        // autoscale llega en un microtask, DESPUÉS de apagar `selfSet`, así
+        // que quedaba prendido desde la creación y todo refresh caía en
+        // `setData(data, false)`, que en uPlot NO repinta — el gráfico quedaba
+        // en la foto de cuando se eligió la curva (la tabla y los tooltips sí
+        // seguían) y una ★ nueva no se dibujaba. Con zoom se conserva la
+        // ventana del usuario (datos sin re-escalar + setScale de esa misma
+        // ventana: repinta y re-ajusta la y); doble click vuelve al rango
+        // completo (default de uPlot) y de ahí sigue los datos.
+        var sx = u.scales && u.scales.x, old = u.data && u.data[0], zoom = false;
+        if (sx && sx.min != null && sx.max != null && old && old.length) {
+          var xa = old[0], xb = old[old.length - 1];
+          var eps = 1e-9 * Math.max(1, Math.abs(xb - xa));
+          zoom = (sx.min > xa + eps) || (sx.max < xb - eps);
+        }
+        if (zoom) {
+          var lo = sx.min, hi = sx.max;
+          u.setData(data, false);
+          u.setScale("x", { min: lo, max: hi });
+        } else {
+          u.setData(data);
+        }
       }
       renderTabla(j);                 // el cuadro de abajo sigue al mismo payload
     }
@@ -623,8 +699,14 @@
     // Además, UNA petición en vuelo: la anterior se aborta (AbortController)
     // y cada fetch tiene plazo — con red lenta, dos cambios de filtro seguidos
     // acumulaban requests que igual se descartaban al llegar.
-    var loadGen = 0, loadCtrl = null, LOAD_TIMEOUT_MS = 20000;
+    // `recreate` es PEGAJOSO: un cambio de curva / métrica pide recrear; si un
+    // refresh en vivo (load(false)) aborta ese pedido antes de que llegue, la
+    // respuesta que se dibuja es la del refresh y tiene que recrear igual (si
+    // no, quedaba el eje "TIREA (%)" con datos de TEM y el zoom de la curva
+    // anterior).
+    var loadGen = 0, loadCtrl = null, LOAD_TIMEOUT_MS = 20000, recrearPend = false;
     function load(recreate) {
+      if (recreate) recrearPend = true;
       var mine = ++loadGen;
       if (loadCtrl) { try { loadCtrl.abort(); } catch (e) { /* noop */ } }
       var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
@@ -632,7 +714,11 @@
       var tm = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) { /* noop */ } }, LOAD_TIMEOUT_MS) : null;
       fetch("/graficos/data?" + params(), ctrl ? { signal: ctrl.signal } : undefined)
         .then(function (r) { return r.json(); })
-        .then(function (j) { if (mine !== loadGen) return; lastJ = j; render(j, recreate); })
+        .then(function (j) {
+          if (mine !== loadGen) return;
+          var rec = recrearPend; recrearPend = false;
+          lastJ = j; render(j, rec);
+        })
         .catch(function () { /* sin red / abortado → mantiene el último chart */ })
         .then(function () { if (tm) clearTimeout(tm); if (loadCtrl === ctrl) loadCtrl = null; });
     }
@@ -682,9 +768,6 @@
         if (lastJ) render(lastJ, false);
       });
     }
-
-    // Doble-click resetea el zoom (default de uPlot): volvemos a auto-encuadrar.
-    box.addEventListener("dblclick", function () { userZoomed = false; });
 
     // ── Chips de comparación (dropdown #cmp-add → chips removibles) ──────────
     var chipsBox = document.getElementById("cmp-chips");
@@ -741,15 +824,16 @@
     dl.onclick = downloadPNG;
     box.appendChild(dl);
 
+    var lastLive = 0;
     load(true);
     form.querySelectorAll("[name]").forEach(function (el) {
-      el.addEventListener("change", function () { load(true); });
+      // lastLive: el refresh en vivo no pisa el pedido que acaba de salir
+      el.addEventListener("change", function () { lastLive = Date.now(); load(true); });
     });
     // Refresh en vivo siguiendo el motor live (md-update ~1s tras un tick real),
     // no un poll ciego. Throttle a 1×/2s, fallback 30s y pausa con la pestaña
     // oculta. Antes era un setInterval fijo de 8s que redibujaba aunque no
     // hubiera ticks ni la pestaña estuviera visible (~7,5 req/min por cliente).
-    var lastLive = 0;
     function liveRefresh() {
       if (document.hidden || !document.getElementById("grafico-uplot")) return;
       var now = Date.now();
@@ -762,6 +846,19 @@
     window.addEventListener("resize", function () {
       if (u) u.setSize({ width: box.clientWidth || 900, height: 460 });
     });
+  }
+
+  // Un pedido de gráfico que falla (500, corte de red, JSON roto): antes el
+  // `.catch` vacío dejaba el "Cargando gráfico…" para siempre. Cartel fijo
+  // (sin datos del server) + Reintentar.
+  function errorCarga(box, reintentar) {
+    clearBox(box);
+    var d = document.createElement("div"); d.className = "alert alert-error";
+    d.appendChild(document.createTextNode("No se pudo cargar el gráfico. "));
+    var b = document.createElement("button"); b.type = "button"; b.className = "lnk"; b.textContent = "Reintentar";
+    b.addEventListener("click", function () { b.disabled = true; reintentar(); });
+    d.appendChild(b);
+    box.appendChild(d);
   }
 
   function clearBox(box) {
@@ -818,7 +915,7 @@
       // Serie proyectada (13/11): `corte` = última observación. El tramo
       // observado va lleno y el proyectado PUNTEADO, mismo color; el punto
       // del corte está en los dos para que el trazo no se corte.
-      var series = [{ value: function (uu, v) { return v == null ? "" : fmtDia(v); } }];
+      var series = [{ label: "Fecha", value: function (uu, v) { return v == null ? "" : fmtDia(v); } }];
       var data = [j.x];
       if (j.corte != null && !barras) {
         var obs = [], proy = [];
@@ -837,12 +934,12 @@
         tzDate: utcTz,
         scales: { x: { time: true } },
         axes: [{ stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD }, values: ejeFechas },
-               { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD }, size: 60 }],
+               { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD }, size: 60, values: yvEje.nums }],
         series: series,
         cursor: { focus: { prox: 24 } },
       };
       if (u) u.destroy();
-      u = new uPlot(opts, data, box);
+      u = yvCharts.track(new uPlot(opts, data, box), box);
       if (window.chartCopyInject) window.chartCopyInject(box, "macro-" + (j.label || "serie"));
     }
 
@@ -885,12 +982,20 @@
       // `typeof document`: live_engine_harness corre este load() en un VM sin DOM.
       var csvLink = (typeof document !== "undefined") ? document.getElementById("hm-csv") : null;
       if (csvLink) csvLink.href = "/historicos/macro.csv?" + paramsOf(ctrls);
-      fetch("/historicos/data?" + paramsOf(ctrls)).then(function (r) { return r.json(); }).then(function (j) {
+      fetch("/historicos/data?" + paramsOf(ctrls)).then(function (r) {
+        if (r && r.ok === false) throw new Error("http " + r.status);
+        return r.json();
+      }).then(function (j) {
         if (mine !== hmGen) return;
         lastJ = j;
         draw();
         renderDatos();
-      }).catch(function () {});
+      }).catch(function () {
+        // sólo el pedido vigente; `typeof document`: el harness corre esto sin DOM
+        if (mine !== hmGen || typeof document === "undefined") return;
+        if (u) { try { u.destroy(); } catch (e) { /* noop */ } u = null; }
+        errorCarga(box, load);
+      });
     }
     load();
     ctrls.querySelectorAll("[name]").forEach(function (el) { el.addEventListener("change", load); });
@@ -909,7 +1014,10 @@
     var hcGen = 0;                       // sólo se dibuja la respuesta del último pedido
     function draw() {
       var mine = ++hcGen;
-      fetch("/historicos/curva/data?" + paramsOf(ctrls)).then(function (r) { return r.json(); }).then(function (j) {
+      fetch("/historicos/curva/data?" + paramsOf(ctrls)).then(function (r) {
+        if (r && r.ok === false) throw new Error("http " + r.status);
+        return r.json();
+      }).then(function (j) {
         if (mine !== hcGen) return;
         clearBox(box);
         if (!j || !j.loaded || !j.series || !j.series.length) {
@@ -931,7 +1039,7 @@
           scales: { x: { time: true } },
           axes: [{ stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD }, values: ejeFechas },
                  { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD }, size: 56,
-                   values: function (uu, vals) { return vals.map(function (v) { return v + "%"; }); } }],
+                   values: yvEje.pcts }],
           series: series,
           cursor: { focus: { prox: 16 } },
           legend: { isolate: true },
@@ -956,9 +1064,13 @@
           }] },
         };
         if (box._u) box._u.destroy();
-        box._u = new uPlot(opts, data, box);
+        box._u = yvCharts.track(new uPlot(opts, data, box), box);
         if (window.chartCopyInject) window.chartCopyInject(box, "historico-" + (j.curve_label || "curva"));
-      }).catch(function () {});
+      }).catch(function () {
+        if (mine !== hcGen) return;
+        if (box._u) { try { box._u.destroy(); } catch (e) { /* noop */ } box._u = null; }
+        errorCarga(box, draw);
+      });
     }
     if (!ctrls.dataset.bound) {
       ctrls.dataset.bound = "1";
@@ -1224,7 +1336,7 @@
         etiquetasFinales(u, function (s, v) { return s.label + " " + fmtY(v); });
       }] },
     };
-    box._u = new uPlot(opts, data, box);
+    box._u = yvCharts.track(new uPlot(opts, data, box), box);
     if (window.chartCopyInject) window.chartCopyInject(box, "comp-" + j.series.map(function (s) { return s.ticker; }).join("-"));
   }
   // Un solo listener: redimensiona el COMP vigente (el cuerpo se reemplaza en
@@ -1248,7 +1360,7 @@
       if (box.__u) { box.__u.destroy(); box.__u = null; }
       box.innerHTML = "";
       if (!j.x || !j.x.length) { box.innerHTML = '<p class="muted" style="font-size:12px">' + (j.label || "") + ': sin datos.</p>'; return; }
-      var series = [{ value: function (uu, v) { return v == null ? "" : utcDia(v); } }], data = [j.x];
+      var series = [{ label: "Fecha", value: function (uu, v) { return v == null ? "" : utcDia(v); } }], data = [j.x];
       var fmt = function (uu, v) { return fmtNum(v); };
       if (j.barras) {
         series.push({ label: j.label, stroke: ACC, fill: ACC, width: 0, paths: uPlot.paths.bars({ size: [0.6, 100] }), value: fmt });
@@ -1280,13 +1392,13 @@
                       points: { show: false }, value: fmt,
                       paths: j.barras ? uPlot.paths.bars({ size: [0.3, 100] }) : undefined, fill: j.barras ? MUT : undefined });
       }
-      box.__u = new uPlot({
+      box.__u = yvCharts.track(new uPlot({
         width: Math.max(box.clientWidth || 300, 260), height: 220, tzDate: utcTz,
         scales: { x: { time: true } },
         axes: [{ stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD }, values: ejeFechas },
-               { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD }, size: 60 }],
+               { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD }, size: 60, values: yvEje.nums }],
         series: series, cursor: { focus: { prox: 24 } }, legend: { show: true },
-      }, data, box);
+      }, data, box), box);
       if (window.chartCopyInject) window.chartCopyInject(box, "proy-" + (j.serie || "serie"));
     });
   }
@@ -1361,7 +1473,7 @@
                     values: function (uu, vals) { return vals.map(hum); } });
       }
       var ref = j.ref;
-      box.__u = new uPlot({
+      box.__u = yvCharts.track(new uPlot({
         width: Math.max(box.clientWidth || 320, 280), height: 230, tzDate: utcTz,
         scales: scales, axes: axes, series: series, cursor: { focus: { prox: 24 } }, legend: { show: true },
         hooks: { draw: [function (u) {
@@ -1373,7 +1485,7 @@
           ctx.beginPath(); ctx.moveTo(u.bbox.left, yr); ctx.lineTo(u.bbox.left + u.bbox.width, yr); ctx.stroke();
           ctx.restore();
         }] },
-      }, data, box);
+      }, data, box), box);
       if (window.chartCopyInject) window.chartCopyInject(box, "fondo-" + (j.nombre || "serie"));
     });
   }
@@ -1455,7 +1567,7 @@
                  points: { show: true, size: size || 6, fill: color, stroke: color },
                  value: function (u, v) { return fmtPct(v); } };
       };
-      var series = [ {},
+      var series = [ { label: "Dur", value: function (u, v) { return v == null ? "" : v.toFixed(2).replace(".", ","); } },
         sc("ARS", cssVar("--accent", "#ff9f00")),
         sc("USD", cssVar("--cyan", "#4cc9f0")) ];
       if (nss.length) series.push({ label: "NSS", stroke: cssVar("--cyan", "#4cc9f0"), width: 1.5,
@@ -1508,13 +1620,14 @@
         "border-radius:6px;padding:3px 8px;font-size:11px;line-height:1.35;display:none;z-index:6;white-space:nowrap;color:var(--text)";
       var MUT = cssVar("--text-muted", "#8a8a8a");
       var fmtDur = function (v) { return v.toFixed(2).replace(".", ","); };
-      el.__u = new uPlot({
+      el.__u = yvCharts.track(new uPlot({
         width: Math.max(el.clientWidth || 600, 320), height: 240,
         legend: { show: true },
         scales: { x: { time: false } },
         cursor: { points: { size: 9 }, focus: { prox: 24 } },
         axes: [
-          { label: "Duration (años)", stroke: cssVar("--text-muted", "#999"), grid: { stroke: cssVar("--border-soft", "#222") } },
+          { label: "Duration (años)", stroke: cssVar("--text-muted", "#999"), grid: { stroke: cssVar("--border-soft", "#222") },
+            values: yvEje.nums },
           { label: "TIREA %", stroke: cssVar("--text-muted", "#999"), grid: { stroke: cssVar("--border-soft", "#222") },
             values: function (u, vals) { return vals.map(fmtPct); } },
         ],
@@ -1576,7 +1689,7 @@
             tip.style.left = left + "px"; tip.style.top = top + "px";
           }],
         },
-      }, data, el);
+      }, data, el), el);
       el.appendChild(tip);
       if (window.chartCopyInject) window.chartCopyInject(el, "curva-" + curve);
     }).catch(function () { /* red caída: sin chart, sin ruido */ });
@@ -1651,7 +1764,7 @@
       // Eje x. `size` va SÓLO en los gráficos chicos: un `size: undefined`
       // explícito le pisaba el default a uPlot y el eje quedaba sin alto — el
       // gráfico de Curvas no mostraba los valores de duration (09/12).
-      var ejeX = { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD } };
+      var ejeX = { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD }, values: yvEje.nums };
       if (cfg.compact) { ejeX.size = 26; ejeX.labelSize = 0; }
       else { ejeX.size = 34; ejeX.label = "Duration (años)"; ejeX.labelSize = 24; }
       return {
@@ -1671,9 +1784,7 @@
           ejeX,
           { stroke: MUT, grid: { stroke: BORD, width: 1 }, ticks: { stroke: BORD },
             label: cfg.compact ? undefined : cfg.ylabel, size: cfg.compact ? 52 : 56,
-            values: function (u, vals) {
-              return vals.map(function (v) { return (Math.abs(v) >= 1e5 ? v.toExponential(0) : v) + "%"; });
-            } },
+            values: yvEje.pcts },
         ],
         series: series,
         hooks: {
@@ -1804,6 +1915,7 @@
         el.appendChild(d);
       },
       size: function () { if (st.u && st.cfg) st.u.setSize({ width: Math.max(el.clientWidth || 600, 240), height: st.cfg.h }); },
+      destroy: function () { if (st.u) { st.u.destroy(); st.u = null; st.sig = ""; } },
       uplot: function () { return st.u; },
     };
   }
@@ -2155,10 +2267,27 @@
         cola.push([c, cfg]);
       });
       Object.keys(cells).forEach(function (k) {
-        if (!vistos[k]) { if (cells[k].div.parentNode) cells[k].div.parentNode.removeChild(cells[k].div); delete cells[k]; }
+        if (!vistos[k]) {
+          cells[k].sc.destroy();                       // su uPlot no queda en el registro global
+          if (cells[k].div.parentNode) cells[k].div.parentNode.removeChild(cells[k].div);
+          delete cells[k];
+        }
       });
       if (nEl) nEl.textContent = cola.length ? (cola.length + " curvas · " + bonos + " bonos · ") : "";
-      if (!cola.length) { grid.textContent = "Sin curvas con cotización."; return; }
+      // El cartel es un nodo PROPIO que se saca cuando vuelven las curvas
+      // (antes `grid.textContent = …` dejaba un texto suelto que nadie quitaba
+      // y quedaba como primera celda al lado de los gráficos).
+      var vacioEl = grid.querySelector ? grid.querySelector(".gm-vacio") : null;
+      if (!cola.length) {
+        if (!vacioEl) {
+          vacioEl = document.createElement("div"); vacioEl.className = "gm-vacio muted";
+          vacioEl.style.gridColumn = "1 / -1";
+          vacioEl.textContent = "Sin curvas con cotización.";
+          grid.appendChild(vacioEl);
+        }
+        return;
+      }
+      if (vacioEl && vacioEl.parentNode) vacioEl.parentNode.removeChild(vacioEl);
       // De a 4 por frame: crear ~20 charts de una frenaba el primer paint.
       var raf = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
       (function paso() {

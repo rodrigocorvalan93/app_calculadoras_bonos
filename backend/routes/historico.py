@@ -749,7 +749,10 @@ def _macro_csv_bytes(serie: str, days: Optional[int], desde: Optional[str], hast
     from backend.services import proyecciones
     data = historico.series_points(serie, days, desde, hasta)
     label = data.get("label") or serie
-    return proyecciones.csv_serie(data["points"], data.get("corte"), label, dec=6), f"macro_{serie}.csv"
+    # El nombre va a un header (latin-1): sólo [A-Za-z0-9_-] de la serie pedida
+    # (un "€" en ?serie= reventaba el Content-Disposition → 500).
+    limpio = re.sub(r"[^A-Za-z0-9_-]+", "", serie or "")[:40] or "serie"
+    return proyecciones.csv_serie(data["points"], data.get("corte"), label, dec=6), f"macro_{limpio}.csv"
 
 
 _MACRO_XLSX_MEMO: Dict[tuple, bytes] = {}

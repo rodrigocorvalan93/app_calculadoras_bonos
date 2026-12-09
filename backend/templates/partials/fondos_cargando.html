@@ -1,15 +1,28 @@
 {% from "partials/_estados.html" import empty, skeleton %}
 {# Mientras el thread lee los archivos (≈1 s la primera vez) o si la carga
-   falló: se reintenta solo. `destino` = tablero | detalle. #}
-{% set url = "/fondos/tablero" if destino == "tablero" else "/fondos/detalle?f=" ~ (f or 0) %}
+   falló: se reintenta solo. `destino` = tablero | detalle.
+   El reintento apunta al CONTENEDOR (#fondos-tablero / #fondos-detalle,
+   innerHTML), no a sí mismo con outerHTML: en htmx 2 el afterSwap de un
+   outerHTML se dispara sobre el nodo nuevo, cuyo id no es el del contenedor,
+   y ni charts.js dibujaba los gráficos del panel ni la página marcaba la fila
+   / aplicaba el filtro. Y repite la query del pedido original (vs / ver /
+   clase / rango): antes volvía con la referencia default. #}
+{%- set qs = request.url.query if request is defined and request else "" -%}
+{%- if destino == "tablero" -%}
+  {%- set url = "/fondos/tablero" ~ (("?" ~ qs) if qs else "") -%}
+  {%- set tgt = "#fondos-tablero" -%}
+{%- else -%}
+  {%- set url = "/fondos/detalle?" ~ (qs if qs else ("f=" ~ (f or 0))) -%}
+  {%- set tgt = "#fondos-detalle" -%}
+{%- endif %}
 {% if estado.error and not estado.cargando %}
-<div hx-get="{{ url }}" hx-trigger="load delay:20s" hx-target="this" hx-swap="outerHTML">
+<div hx-get="{{ url }}" hx-trigger="load delay:20s" hx-target="{{ tgt }}" hx-swap="innerHTML">
   {{ empty("No pude cargar los datos de fondos", estado.error,
            '<button type="button" class="btn" hx-post="/fondos/releer" hx-swap="none">Reintentar ahora</button>',
            "warning", "error") }}
 </div>
 {% else %}
-<div hx-get="{{ url }}" hx-trigger="load delay:700ms" hx-target="this" hx-swap="outerHTML">
+<div hx-get="{{ url }}" hx-trigger="load delay:700ms" hx-target="{{ tgt }}" hx-swap="innerHTML">
   {{ skeleton(6 if destino == "tablero" else 4, "Leyendo cuotapartes y benchmarks…") }}
 </div>
 {% endif %}

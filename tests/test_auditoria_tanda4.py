@@ -301,7 +301,10 @@ def test_r01_parseo_de_transact_time() -> None:
     rec = {**_payload(), "enviada_ts": t}
     o = _orden_broker(transactTime="20260916-14:03:22.123-0300")
     assert _es_nuestra(o, rec) is True                             # misma hora (dentro del margen)
-    assert _es_nuestra(_orden_broker(transactTime="20260916-14:03:10.000-0300"), rec) is False
+    # 12 s antes según ESTE reloj: desde el 09/12 es candidata (la PC puede estar
+    # adelantada: ventana de duda de 5 min), no "otra orden"; 10 min antes sí lo es
+    assert _es_nuestra(_orden_broker(transactTime="20260916-14:03:10.000-0300"), rec) is None
+    assert _es_nuestra(_orden_broker(transactTime="20260916-13:53:10.000-0300"), rec) is False
     assert _es_nuestra(_orden_broker(), rec) is None                 # sin hora: ambiguo
     assert _es_nuestra(_orden_broker(price=900.0), rec) is False     # otros términos: no es
 

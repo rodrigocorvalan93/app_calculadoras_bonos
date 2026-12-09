@@ -299,10 +299,16 @@ async def yas_market_card(
         v, _ = _valor_efectivo(value, value_raw)
         nat = pricing.market_last_native(code, plazo) if v is not None else None
         en_uso = nat is not None and abs(round(nat, 4) - round(v, 4)) < 1e-9
+    snap_d = snap.to_dict() if snap else None
+    if snap_d and snap_d.get("vwap") is not None:
+        # Efectivo / nominales es precio por 1 VN: ×100 para la escala del
+        # Last (igual que la columna VWAP de Mercado y el libro). Sin esto la
+        # tarjeta mostraba 0,5677 al lado de un último de 56,77.
+        snap_d["vwap"] = snap_d["vwap"] * 100.0
     return _render(
         request,
         "partials/yas_market_card.html",
-        snap=snap.to_dict() if snap else None,
+        snap=snap_d,
         symbol=symbol,
         code=code,
         plazo=plazo,

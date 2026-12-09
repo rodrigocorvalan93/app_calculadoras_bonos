@@ -32,9 +32,32 @@ from backend.services import auth as auth_svc, bond_universe, curves, fx as fx_s
 _row_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="curve-rows")
 _bg_tasks: set = set()      # refs vivas de tasks fire-and-forget (create_task guarda débil)
 # (código, plazo, fuente, settle, ts MAE, versión 5D | pata + símbolo, libro,
-# huella del índice) → (seq del símbolo, fila, FX usado o None). Ver _rows_for.
+# huella del índice) → (seq del símbolo, fila, FX usado o None, vence). Ver
+# _rows_for. `vence` (monotonic) sólo en una fila SIN métricas, ver
+# `_fila_sin_metricas`; None = vale mientras no cambie la seq.
 _ROW_MEMO: Dict[tuple, tuple] = {}
 _ROW_MEMO_MAX = 4096
+# Una fila con precio pero sin TIR salió de un cálculo que falló (el cache de
+# errores de pricing vence a los 120 s): se re-arma pasado este lapso aunque
+# el bono no tickee. Con un margen por código para no re-armar todas juntas.
+_ROW_SIN_METRICAS_S = 125.0
+_ROW_SIN_METRICAS_JITTER = 40
+
+
+def _fila_sin_metricas(r: dict | None) -> bool:
+    """Fila con precio de referencia valuable pero sin TIREA (o, con libro, una
+    punta con precio y sin su TIR): `compute_metrics` falló. No es un estado
+    del bono — un fallo transitorio (índices a mitad de un refresh) quedaba
+    memoizado hasta el próximo tick de ESE bono: TIR / TNA / Duration en "—"
+    el resto del día para uno valuado a cierre (auditoría 09/12)."""
+    if not r or r.get("px_calc") is None:
+        return False
+    if r.get("tirea") is None:
+        return True
+    if "tirea_bid" in r:                                   # filas con libro
+        return ((r.get("bid") is not None and r.get("tirea_bid") is None)
+                or (r.get("offer") is not None and r.get("tirea_offer") is None))
+    return False
 
 
 def _podar_row_memo() -> None:
@@ -204,7 +227,16 @@ def _leg_symbol(code: str, plazo: str, leg: str, store) -> tuple[str, str]:
     leg = _leg_modo(leg)[0]                 # 'USB.dir' busca el mismo ticker que 'USB'
     base = code[:-1] if code[-1:] in ("C", "D") else code
     if leg in _LEG_SUFFIX:
-        return syms.md_symbol(base + _LEG_SUFFIX[leg], plazo), leg
+        raiz = base
+        # ON con la ficha cargada SÓLO en la especie "…O" (PLC4O, YMCJO; 9 en
+        # el universo): su pata dólar es raíz + D / C (YMCJD), no "YMCJOD" —
+        # con el sufijo pegado a la O el libro y la vista por pata pedían un
+        # símbolo que no existe (revisión 09/12).
+        if raiz is code and len(code) > 3 and code.endswith("O") \
+                and _pesos_de_dolar(code, pricing.bond_meta(code)) \
+                and bond_universe.get(code[:-1] + "D") is None and bond_universe.get(code[:-1] + "C") is None:
+            raiz = code[:-1]
+        return syms.md_symbol(raiz + _LEG_SUFFIX[leg], plazo), leg
     if leg == "ARS":
         sib = pricing.pesos_sibling_code(code)
         if sib and sib != code:
@@ -590,6 +622,7 @@ async def _rows_for(
 
     def _build_all() -> list[dict]:
         out: list[dict] = []
+        ahora = time.monotonic()
         for c in codes:
             meta_c = pricing.bond_meta(c)
             sym = fx_fila = None
@@ -610,15 +643,24 @@ async def _rows_for(
                 snap = store.get(sym)
                 sseq = int(getattr(snap, "seq", 0) or 0) if snap is not None else -1
                 ent = _ROW_MEMO.get(key)
-                if ent is not None and ent[0] == sseq and ent[2] == fx_fila:
+                if (ent is not None and ent[0] == sseq and ent[2] == fx_fila
+                        and (ent[3] is None or ahora < ent[3])):
                     r = dict(ent[1]) if ent[1] is not None else None
+                    vence = ent[3]
                 else:
                     r = _row_for_code(c, plazo, leg, fx, book, fuente, settle)
+                    # sin métricas: vale un rato y se re-arma (no hasta el próximo tick)
+                    vence = (ahora + _ROW_SIN_METRICAS_S + (hash(c) % _ROW_SIN_METRICAS_JITTER)
+                             if _fila_sin_metricas(r) else None)
                     if len(_ROW_MEMO) >= _ROW_MEMO_MAX:
                         _podar_row_memo()
-                    _ROW_MEMO[key] = (sseq, dict(r) if r is not None else None, fx_fila)
+                    _ROW_MEMO[key] = (sseq, dict(r) if r is not None else None, fx_fila, vence)
                 if r is not None:
                     r["_rk"] = (key, sseq) if fx_fila is None else (key, sseq, fx_fila)
+                    if vence is not None:
+                        # identidad propia por intento: el HTML memoizado de la
+                        # fila sin métricas no puede servir a la re-armada
+                        r["_rk"] = r["_rk"] + (("sin_metricas", vence),)
             else:
                 r = _row_for_code(c, plazo, leg, fx, book, fuente, settle)
             if r is not None:
@@ -1001,9 +1043,18 @@ async def mercado_page(
 # y compartidas entre la tabla completa (/mercado/table, cada 30 s) y el delta
 # (/mercado/rows, cada tick, N clientes): single-flight por key.
 _ROWS_CACHE: Dict[tuple, tuple] = {}          # key → (seq, rows, meta, order_hash)
-_ROWS_IDX: Dict[tuple, tuple] = {}            # key → pricing.indices_token() con el que se armó
+_ROWS_IDX: Dict[tuple, tuple] = {}            # key → _rows_token() con el que se armó
 _ROWS_LOCKS: Dict[tuple, tuple] = {}          # key → (loop, asyncio.Lock)
 _ROWS_MAX = 64
+
+
+def _rows_token() -> tuple:
+    """Lo que cambia las filas SIN un tick del feed: índices / proyecciones
+    (`pricing.indices_token()`) y la referencia del 5D % (base cargada, día,
+    cierres). El 5D entró el 09/12: las filas armadas antes de que el warmup
+    cargara la base quedaban sin 5D con el mercado quieto (pre-apertura, fin
+    de semana, broker sin login). µs: se pide en cada request."""
+    return (pricing.indices_token(), historico_byma.ref_5d_version())
 
 
 def _order_hash(codes, idx: Any = None) -> str:
@@ -1028,12 +1079,13 @@ async def _rows_en_seq(curve: str, plazo: str, only_quoting: bool, leg: str, fue
     key = (curve, plazo, bool(only_quoting), leg, fuente, (q or "").strip(), int(mas or 0))
     store = marketdata_store.get_store()
     seq = store.seq()
-    # Validez = seq del feed Y huella de índices/proyecciones: un refresh de
+    # Validez = seq del feed Y huella de índices/proyecciones (+ versión del
+    # 5D, `_rows_token`): un refresh de
     # índices sin tick (rollover, ventana de la tarde del A3500) cambiaba la
     # TIR en el cache de métricas pero estas filas seguían viejas hasta el
     # próximo tick BYMA (auditoría R05). `_ROW_MEMO` ya lleva la huella por
     # bono: sólo se re-arman las filas cuyo índice cambió.
-    idx = pricing.indices_token()
+    idx = _rows_token()
     ent = _ROWS_CACHE.get(key)
     if ent is not None and ent[0] == seq and _ROWS_IDX.get(key) == idx:
         return ent
@@ -1052,7 +1104,7 @@ async def _rows_en_seq(curve: str, plazo: str, only_quoting: bool, leg: str, fue
         if ent is not None and ent[0] >= seq and _ROWS_IDX.get(key) == idx:
             return ent
         seq = store.seq()
-        idx = pricing.indices_token()
+        idx = _rows_token()
         rows, meta = await _rows_for(curve, plazo, only_quoting, leg, book=True, fuente=fuente)
         if _es_corp(curve):
             rows, meta = _vista_corp(rows, meta, q, mas)

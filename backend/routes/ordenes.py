@@ -49,6 +49,32 @@ def _moneda(code: str) -> str:
     return patas.moneda_ticker(code)
 
 
+_MONEDAS_PESOS = ("", "ARS", "ARP", "$", "PESOS", "PESO")
+
+
+async def _moneda_orden(code: str, plazo: str) -> str:
+    """Moneda del ticket y del tope. Manda el resolver de patas (fichas del
+    universo). Para un ticker que NO resuelve (acción, CEDEAR, una ON sin
+    cargar) se le pregunta al broker en qué moneda cotiza el instrumento:
+    antes todo lo desconocido era PESOS, así que `AAPLD` o una ON en dólares
+    sin ficha se validaba contra el tope en pesos (revisión 09/12). Sin
+    respuesta del broker queda en pesos, como siempre (paper / sin sesión).
+    No se adivina por el sufijo: `YPFD` y `CARC` son acciones en pesos."""
+    if patas.leg_de(code) is not None:
+        return _moneda(code)
+    try:
+        from backend.services import instruments
+        det = await asyncio.wait_for(instruments.detail(syms.md_symbol(code, plazo)), 3.0)
+    except Exception:  # noqa: BLE001 — sin dato del broker: pesos, como siempre
+        det = None
+    cur = str((det or {}).get("currency") or "").strip().upper()
+    if cur in _MONEDAS_PESOS:
+        return "ARS"
+    # "EXT" es el dólar cable en el feed de BYMA; cualquier otra moneda que no
+    # sea pesos va contra el tope en dólares (el más chico).
+    return "USD" if (cur == "EXT" or code.upper().endswith("C")) else "USB"
+
+
 def _num_qty(s: Any) -> Optional[float]:
     """Cantidad (VN): parser es-AR único (`parse_ar_num`), no negativa."""
     return parse_ar_num(s, allow_negative=False)
@@ -201,7 +227,7 @@ async def ordenes_ticket(request: Request, code: str = Form(""), side: str = For
     if fqty is None or (ordtype != "market" and fpx is None):
         return _render(request, "partials/orden_confirm.html",
                        error="Cantidad/precio inválidos.", **_base_ctx())
-    moneda = _moneda(code)
+    moneda = await _moneda_orden(code, plazo)
     ref = _last_ref(code, plazo)
     if ref is None:                             # ON ilíquido sin dato en el store:
         ref = await oms.market_ref_rest(syms.md_symbol(code, plazo))  # ref del broker
@@ -270,7 +296,7 @@ async def ordenes_multi(request: Request, code: str = Form(""), side: str = Form
     if ordtype != "market" and fpx is None:
         return _render(request, "partials/orden_confirm.html",
                        error="Precio inválido (Limit).", **_base_ctx())
-    moneda = _moneda(code)
+    moneda = await _moneda_orden(code, plazo)
     ref = _last_ref(code, plazo)
     if ref is None:                             # ON ilíquido sin dato en el store:
         ref = await oms.market_ref_rest(syms.md_symbol(code, plazo))  # ref del broker

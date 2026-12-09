@@ -11,7 +11,11 @@
 // Sello de build: OMS.PING() lo devuelve. Sirve para confirmar que Excel cargó
 // el functions.js ACTUAL y no una copia vieja cacheada (la causa #1 del #¡VALOR!
 // que no se va con los reinstalar). Subir esta fecha en cada cambio del add-in.
-var OMS_BUILD = "v27 · 2026-11-18 (las funciones de cálculo — OMS.TIREA / PRECIO / TNA / MARGEN / DURATION / TR / CASHFLOW — ya no pueden quedar en #OCUPADO: cada pedido tiene plazo, se reintenta solo una vez y si tampoco responde la celda muestra el motivo; un pedido colgado ya no deja trabada la misma fórmula hasta recargar el complemento. Antes v26: OMS.CASHFLOW: cuadro de flujos de la ficha en spill — fecha de cupón y de pago hábil, intereses, amortización, ajuste y total; 'cpn' / 'pmt' elige qué fecha va primero, 'pendientes' (por cobrar, default) / 'todos' (cronograma completo), plazo o fecha de liquidación, fechas como texto o serial de Excel, nominales opcionales para la columna Monto. Antes v25: OMS.MACRO EN VIVO: la celda se actualiza sola cuando la app refresca el dato del BCRA — a3500 / badlar / tamar / cer / uva / inflamom / tamar5 / badlar5 viajan en la sección 'macro' del snapshot, como OMS.FX('a3500'); ya no hace falta tocar la celda ni Ctrl+Alt+F9; fila MACRO|<serie> en la hoja OMS_DATA del modo cruda. Antes: OMS.TABLA('rofex_min') / ('futuros_min') = futuros minoristas, canal 'minorista'/'mayorista' en OMS.ROFEX; ayuda completa en el panel + botón Recalcular puntuales; OMS.FX('a3500') = A3500 OFICIAL con 'a3500_fecha' / 'a3500_ant' / 'a3500_var', 'cierre' = cierre anterior del mayorista del feed; OMS.DURATION; OMS.VENCIMIENTO; OMS.MARGEN; poller con timeout hasta el cuerpo, un sondeo en vuelo con backoff, refresco cada 30 s)";
+// Versión corta: viaja en el header X-OMS-Build de cada pedido, así el server
+// (pantalla Salud de la app) sabe QUÉ versión del complemento tiene cada Excel
+// conectado y avisa cuando quedó una vieja en caché.
+var OMS_BUILD = "v28 · 2026-12-09 (diagnóstico: cada pedido lleva la versión del complemento y la pantalla Salud de la app dice si hay un Excel conectado, con qué versión y cuándo fue el último cálculo; OMS.PING() muestra además a qué servidor apunta este Excel. Antes v27: las funciones de cálculo — OMS.TIREA / PRECIO / TNA / MARGEN / DURATION / TR / CASHFLOW — ya no pueden quedar en #OCUPADO: cada pedido tiene plazo, se reintenta solo una vez y si tampoco responde la celda muestra el motivo; un pedido colgado ya no deja trabada la misma fórmula hasta recargar el complemento. Antes v26: OMS.CASHFLOW: cuadro de flujos de la ficha en spill — fecha de cupón y de pago hábil, intereses, amortización, ajuste y total; 'cpn' / 'pmt' elige qué fecha va primero, 'pendientes' (por cobrar, default) / 'todos' (cronograma completo), plazo o fecha de liquidación, fechas como texto o serial de Excel, nominales opcionales para la columna Monto. Antes v25: OMS.MACRO EN VIVO: la celda se actualiza sola cuando la app refresca el dato del BCRA — a3500 / badlar / tamar / cer / uva / inflamom / tamar5 / badlar5 viajan en la sección 'macro' del snapshot, como OMS.FX('a3500'); ya no hace falta tocar la celda ni Ctrl+Alt+F9; fila MACRO|<serie> en la hoja OMS_DATA del modo cruda. Antes: OMS.TABLA('rofex_min') / ('futuros_min') = futuros minoristas, canal 'minorista'/'mayorista' en OMS.ROFEX; ayuda completa en el panel + botón Recalcular puntuales; OMS.FX('a3500') = A3500 OFICIAL con 'a3500_fecha' / 'a3500_ant' / 'a3500_var', 'cierre' = cierre anterior del mayorista del feed; OMS.DURATION; OMS.VENCIMIENTO; OMS.MARGEN; poller con timeout hasta el cuerpo, un sondeo en vuelo con backoff, refresco cada 30 s)";
+var OMS_V = OMS_BUILD.split(" ")[0];
 
 // Telemetría al log del server — activa donde window.OMS_BEACON esté definida:
 // functions.html (runtime clásico headless, p=functions) y taskpane.html
@@ -135,7 +139,7 @@ var OMSFeed = (function () {
     tick();
   }
 
-  function headers() { return { "X-OMS-Token": token }; }
+  function headers() { return { "X-OMS-Token": token, "X-OMS-Build": OMS_V }; }
 
   function notify() {
     // La PRIMERA vez que el feed pisa cada estado lo reporta al server (live/
@@ -571,7 +575,7 @@ function histFn(serie, dias) {
     }, HIST_TIMEOUT_MS);
   });
   var work = OMSFeed.loadToken().then(function (t) {
-    var opts = { headers: { "X-OMS-Token": t }, cache: "no-store" };
+    var opts = { headers: { "X-OMS-Token": t, "X-OMS-Build": OMS_V }, cache: "no-store" };
     if (ctrl) opts.signal = ctrl.signal;
     return fetch("/excel/v1/hist/" + encodeURIComponent(String(serie || "").trim()) + qs, opts);
   }).then(function (r) {
@@ -705,7 +709,7 @@ var OMSCalc = (function () {
     var work = OMSFeed.loadToken().then(function (t) {
       var opts = {
         method: "POST",
-        headers: { "X-OMS-Token": t, "Content-Type": "application/json" },
+        headers: { "X-OMS-Token": t, "X-OMS-Build": OMS_V, "Content-Type": "application/json" },
         body: JSON.stringify({ items: items }),
         cache: "no-store"
       };
@@ -1135,7 +1139,13 @@ function cashflowFn(especie, tabla, alcance, plazo, formato, nominales) {
 // PING: función SÍNCRONA, sin server, sin async → si esto no devuelve el texto,
 // el problema es de carga/registro del add-in (metadata o JS cacheados), NO del
 // cálculo. Confirma además QUÉ build cargó Excel.
-function pingFn() { return "YieldVertex " + OMS_BUILD; }
+// Lleva también el SERVIDOR al que apunta este Excel: si no es la app de esta
+// PC (un manifest viejo o de otra máquina), las celdas no llegan nunca acá.
+function pingFn() {
+  var srv = "";
+  try { if (typeof window !== "undefined" && window.location && window.location.host) { srv = " · servidor " + window.location.protocol + "//" + window.location.host; } } catch (e) { /* runtime sin window */ }
+  return "YieldVertex " + OMS_V + srv + " — " + OMS_BUILD;
+}
 
 // DIAG: mismo camino de cálculo que TIREA pero devuelve TEXTO (nunca #¡VALOR!):
 // el resultado, o el motivo del error, visible en la celda. Async "clásica"

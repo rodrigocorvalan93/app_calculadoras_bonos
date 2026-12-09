@@ -45,6 +45,9 @@ const ctx = {
   window: win,
 };
 vm.createContext(ctx);
+// Cabecera compartida del archivo (yvEje: ejes es-AR · yvCharts: registro de
+// charts que htmx reemplaza): va antes del bloque, como en el navegador.
+vm.runInContext(js.slice(0, js.indexOf("\n(function () {")), ctx);
 vm.runInContext(js.slice(a), ctx);
 
 const eq = (x, y) => (JSON.stringify(x) === JSON.stringify(y) ? true : { got: x, want: y });
