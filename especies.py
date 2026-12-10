@@ -26787,53 +26787,6 @@ SNSDP = {
     "Aviso Resultados": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864%2FMPMAE%2DRES%2DON%20PYME%20CNV%20SION%20SERIE%2012%2DAviso%20de%20Resultado%2001%2D11%2D23%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864&p=true&ga=1""",
     "Suplemento Prospecto": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864%2FMPMAE%2DANU%2DON%20PYME%20CNV%20SION%20SERIE%2012%2DAviso%20de%20Suscripcion%2025%2D10%2D23%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864&p=true&ga=1"""
 }
-SNSEP = {
-    "Nombre Security": "ON Pyme Sion S.A. Serie XIII Vto 18 01 2027",
-    "Código": "SNSEP",
-    "ISIN": "PENDIENTE",  # completar con ISIN de CVSA/ByMA
-    "Calificación": "BBB+.ar",
-    "País": "Argentina",
-    "Clasificación": "Corporativo UVA",
-    "Industria": "Communications",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1.,
-    "Emisión": "18/01/2024",
-    "Vencimiento": "18/01/2027",
-    "Fecha Primer Cupón": None,
-    "Cupón / Spread": 0.,  # no devenga intereses (cupón cero; precio de emisión 114,40%)
-    "Step-up": False,
-    "Frecuencia de pago de cupón anual": 4.,  # trimestral
-    "Convención fechas de pago": "Regular",
-    "Convención de devengamiento": "Actual",
-    "Convención Base": 365.,
-    "Tipo de Amortización": "AMORTIZABLE",
-    "Tipo Tasa Interés": "FIJA",
-    "Index": None,
-    "Días Lag índice desde inc": 0,
-    "Días Lag índice hasta inc": 0,
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "UVA",
-    "Factor Capitalización": 1.,
-    "Días lag Ajuste base": -5,
-    "Días lag Ajuste": -5,
-    "Fechas de cupón": [
-        "18/04/2024", "18/07/2024", "18/10/2024", "18/01/2025",
-        "18/04/2025", "18/07/2025", "18/10/2025", "18/01/2026",
-        "18/04/2026", "18/07/2026", "18/10/2026", "18/01/2027"
-    ],
-    "Amortización": [
-        0, 0, 0, 0,
-        0, 0, 0, 33,
-        0, 33, 0, 34
-    ],
-    "Callable": False,
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None,
-    "Comentarios": "UVA -5. Tasa Cupón 0% (no devenga intereses). ON PyME CNV. Valor UVA Inicial $485,52. Precio de emisión 114,40%",
-    "Aviso Resultados": """https://www.valo.ar/wp-content/uploads/Aviso-de-Resultado-SION-ON-Serie-XIII.pdf""",
-    "Suplemento Prospecto": """https://www.byma.com.ar/byma-primarias/3587-on-pyme-cnv-sion-serie-xiii/"""
-}
 FTM1O = {
     "Nombre Security": "ON FCA Compañía Financiera S.A. Clase 21 Serie I Vto 30 05 2027",
     "Código": "FTM1O",
@@ -27761,53 +27714,6 @@ SNSDPj = {
     "Comentarios": "UVA -5. Tasa Cupón 0%. ON PyME CNV. Valor UVA Inicial $373,71",
     "Aviso Resultados": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864%2FMPMAE%2DRES%2DON%20PYME%20CNV%20SION%20SERIE%2012%2DAviso%20de%20Resultado%2001%2D11%2D23%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864&p=true&ga=1""",
     "Suplemento Prospecto": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864%2FMPMAE%2DANU%2DON%20PYME%20CNV%20SION%20SERIE%2012%2DAviso%20de%20Suscripcion%2025%2D10%2D23%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864&p=true&ga=1"""
-}
-SNSEPj = {
-    "Nombre Security": "ON Pyme Sion S.A. Serie XIII Vto 18 01 2027",
-    "Código": "SNSEP",
-    "ISIN": "PENDIENTE",  # completar con ISIN de CVSA/ByMA
-    "Calificación": "BBB+.ar",
-    "País": "Argentina",
-    "Clasificación": "Corporativo UVA",
-    "Industria": "Communications",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1.,
-    "Emisión": "18/01/2024",
-    "Vencimiento": "18/01/2027",
-    "Fecha Primer Cupón": None,
-    "Cupón / Spread": 0.,  # no devenga intereses (cupón cero; precio de emisión 114,40%)
-    "Step-up": False,
-    "Frecuencia de pago de cupón anual": 4.,  # trimestral
-    "Convención fechas de pago": "Regular",
-    "Convención de devengamiento": "Actual",
-    "Convención Base": 365.,
-    "Tipo de Amortización": "AMORTIZABLE",
-    "Tipo Tasa Interés": "FIJA",
-    "Index": None,
-    "Días Lag índice desde inc": 0,
-    "Días Lag índice hasta inc": 0,
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "UVA PROYECTADO",
-    "Factor Capitalización": 1.,
-    "Días lag Ajuste base": -5,
-    "Días lag Ajuste": -5,
-    "Fechas de cupón": [
-        "18/04/2024", "18/07/2024", "18/10/2024", "18/01/2025",
-        "18/04/2025", "18/07/2025", "18/10/2025", "18/01/2026",
-        "18/04/2026", "18/07/2026", "18/10/2026", "18/01/2027"
-    ],
-    "Amortización": [
-        0, 0, 0, 0,
-        0, 0, 0, 33,
-        0, 33, 0, 34
-    ],
-    "Callable": False,
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None,
-    "Comentarios": "UVA -5. Tasa Cupón 0% (no devenga intereses). ON PyME CNV. Valor UVA Inicial $485,52. Precio de emisión 114,40%",
-    "Aviso Resultados": """https://www.valo.ar/wp-content/uploads/Aviso-de-Resultado-SION-ON-Serie-XIII.pdf""",
-    "Suplemento Prospecto": """https://www.byma.com.ar/byma-primarias/3587-on-pyme-cnv-sion-serie-xiii/"""
 }
 PSSXOj = {
     "Nombre Security": "ON PSA Finance Argentina Cia Financiera Serie 31 Vto  28 02 2027",
@@ -29654,8 +29560,6 @@ BCIUP = rentafija.Bono(BCIUP)
 BCIUPj = rentafija.Bono(BCIUPj)
 SNSDP = rentafija.Bono(SNSDP)
 SNSDPj = rentafija.Bono(SNSDPj)
-SNSEP = rentafija.Bono(SNSEP)
-SNSEPj = rentafija.Bono(SNSEPj)
 TY41O = rentafija.Bono(TY41O)
 TY41Oj = rentafija.Bono(TY41Oj)
 
@@ -30273,7 +30177,7 @@ todos_los_bonos = [
     TLCJO, FTL1O, FTM1O, BVCWO,
     RB60O, PSSXO, PS34O, RB66O,
     VWCFO, ZPC4O, FTN1O, BCIUO, COC5O,
-    BCIUP, SNSDP, SNSEP, TY41O, NZC6O, NZC3O,
+    BCIUP, SNSDP, TY41O, NZC6O, NZC3O,
 
     # CORPORATIVOS DÓLAR LINKED
 
