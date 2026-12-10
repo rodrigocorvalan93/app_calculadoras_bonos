@@ -59,37 +59,46 @@ def test_el_bloque_de_anchos_mira_las_columnas_sin_medir_y_el_settle() -> None:
     assert "tbl.__clsAlCongelar === tbl.className" in bloque                    # y sólo si las clases cambiaron
 
 
+def _variable(code: str) -> bool:
+    from backend.services import pricing
+    m = pricing.bond_meta(code) or {}
+    return bool(m.get("index")) and (m.get("tipo_tasa_interes") or "").upper() in ("VARIABLE", "VARIABLE_CAP")
+
+
 @pytest.mark.asyncio
 async def test_el_server_no_oculta_margen_en_ninguna_curva_de_tasa_variable() -> None:
+    """La columna se oculta por las filas que la tabla MUESTRA. Con la curva
+    completa (`only_quoting=false`: no depende de qué precios haya en el
+    store) ninguna curva con bonos de tasa variable con índice la oculta."""
     from backend.main import app
-    from backend.services import bond_universe, curves, pricing
+    from backend.services import bond_universe, curves
     bond_universe.ensure_loaded()
     cc = curves.build_curve_codes()
-    con, sin = [], []
-    for k, codigos in sorted(cc.items()):
-        if not codigos:
-            continue
-        variable = any((pricing.bond_meta(c) or {}).get("index")
-                       and ((pricing.bond_meta(c) or {}).get("tipo_tasa_interes") or "").upper() in ("VARIABLE", "VARIABLE_CAP")
-                       for c in codigos)
-        (con if variable else sin).append(k)
+    con = sorted(k for k, cods in cc.items() if any(_variable(c) for c in cods or []))
     # las que el desk nombró están entre las de tasa variable
     assert {"tamar", "dualtamar", "corp_tamar"} <= set(con), con
-    assert {"lecap", "globales"} <= set(sin), sin
+    assert not any(_variable(c) for c in cc["lecap"]) and not any(_variable(c) for c in cc["globales"])
+    vistas = 0
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as ac:
-        for k in con + sin:
-            r = await ac.get("/curves/table", params={"curve": k, "plazo": "24hs"})
+        for k in sorted(cc) + ["mix:lecap,tamar", "mix:lecap,cer"]:
+            r = await ac.get("/curves/table", params={"curve": k, "plazo": "24hs", "only_quoting": "false"})
             assert r.status_code == 200, k
             m = re.search(r'<table id="curve-tbl"[^>]*>', r.text)
             if m is None:                       # curva sin filas para mostrar: nada que ocultar
                 continue
+            vistas += 1
             tabla = m.group(0)
-            oculta = "oc-16" in tabla
-            assert oculta == (k in sin), (k, tabla)
-            assert ('data-oc="16:Margen"' in tabla) == oculta, (k, tabla)
+            mostrados = re.findall(r'<tr[^>]*data-code="([^"]+)"', r.text)
+            assert mostrados, k
+            esperado_oculta = not any(_variable(c) for c in mostrados)
+            assert ("oc-16" in tabla) == esperado_oculta, (k, tabla)
+            assert ('data-oc="16:Margen"' in tabla) == esperado_oculta, (k, tabla)
+            assert ("Margen oculta" in r.text) == esperado_oculta, k          # el pie lo avisa
             # la columna 16 de la cabecera ES Margen (el número va a mano en la plantilla)
             ths = re.findall(r"<th[^>]*>(.*?)</th>", r.text, re.S)
             assert re.sub(r"<[^>]+>", "", ths[15]).strip() == "Margen", (k, ths[15])
-        # una combinada con una pata TAMAR también la muestra
-        r = await ac.get("/curves/table", params={"curve": "mix:lecap,tamar", "plazo": "24hs"})
-        assert r.status_code == 200 and "oc-16" not in re.search(r'<table id="curve-tbl"[^>]*>', r.text).group(0)
+            if k in con or k == "mix:lecap,tamar":
+                assert not esperado_oculta, (k, "una curva con bonos de tasa variable muestra Margen")
+            if k in ("lecap", "globales", "mix:lecap,cer"):
+                assert esperado_oculta, k
+    assert vistas >= 15
