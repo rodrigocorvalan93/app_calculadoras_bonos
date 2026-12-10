@@ -1326,7 +1326,9 @@ pizarra; `FONDOS_PREFS_PATH`).
 
 ## Inicio y orden de pestañas (07/10)
 
-`auth.TABS` manda el orden de la nav: **Inicio** (`home`, `/inicio`),
+`auth.TABS` manda el orden de las pestañas (en /admin, en Ctrl+K y adentro de
+cada grupo de la barra; cómo se AGRUPAN en la barra: "Barra superior", más
+abajo): **Inicio** (`home`, `/inicio`),
 Mercado, Curvas, YAS, Futuros, Dólares, Históricos, Gráficos, Posiciones,
 **Matriz Tenencias** (`matriz`, antes "Matriz") y recién ahí el resto.
 `auth.ALWAYS_TABS = ("home",)`: la ve TODO rol aunque no esté en su
@@ -1507,8 +1509,8 @@ pide 1×/min por pestaña), las 11 curvas de Inicio en UNA tarea del pool, y
 pre-gzip + ETag del memo de la pizarra.
 
 **Autonomía visible (glow-up C, 06/11)**: el dot + texto del feed de la topbar
-es un LINK (`#live-link`): a `/salud` normalmente y, con «⚠ Feed caído» / «⚠
-Precios viejos», a `/conexion` para reconectar ahí mismo (`app.js liveLink`).
+es un LINK (`#live-link`): a `/salud` normalmente y, con «Feed caído» /
+«Precios viejos», a `/conexion` para reconectar ahí mismo (`app.js liveLink`).
 **`/salud`** (`routes/salud.py`, `services/salud.py`, `salud.html` +
 `partials/salud_body.html`, cada 30 s): salud en lenguaje llano para TODOS los
 roles — feed del broker, cierre histórico (`estado_cierre`), archivos de
@@ -1548,8 +1550,8 @@ server completan las que ESTE navegador no tiene (PC nueva = misma app) y
 aplica el tema; después manda sólo las que cambiaron (cada 30 s, al ocultar
 la pestaña y en `pagehide` con `sendBeacon`). **Impresión** (`@media print`):
 sin topbar / riel / tape / noticias / botones, fondo blanco, tablas enteras.
-**Topbar compacta** ≤ 1100 px (sin relojes ni rol) y ≤ 820 px (sin selector
-de tema —queda en Ctrl+K— ni texto del feed). Medido warm: `/prefs` GET p95
+**Topbar compacta**: los anchos de hoy están en "Barra superior" (10/12).
+Medido warm: `/prefs` GET p95
 1,6 ms · POST 3,6 · `/inicio` (con la línea «hoy») p50 7,5 · p95 12,1 ·
 `/inicio/hoy` p95 3,7. Regresión: `tests/test_glowup_productividad.py`.
 
@@ -1561,6 +1563,60 @@ de rueda de `watchdog._rueda`, `estado_cierre`) → `partials/inicio_hoy.html`
 fecha liquida CI y 24 hs, próximo feriado entre semana (`proximo_feriado`,
 180 días) y el estado del cierre histórico con link a `/salud`. La próxima
 LICITACIÓN del Tesoro no tiene fuente dentro de la app y no se inventa.
+
+**Barra superior: navegación por grupos y menú de usuario (10/12)**. La nav
+pintaba las 24 pestañas en fila: entraban 8 y el resto quedaba detrás de un
+"···" sin texto (priority+, retirado entero de `app.js` y del CSS). Ahora
+Inicio va suelto y el resto en desplegables con nombre: Mercado, Análisis,
+Historia, Cartera, Operar.
+- **Grupos en el server** (`services/auth.py`): `NAV_SUELTAS`, `NAV_GROUPS`
+  (grupo → pestañas en el orden en que se listan adentro), `NAV_RESTO` ("Más")
+  y `TAB_GROUP` (derivado). `nav_groups_for(rol)`: sólo las pestañas del rol,
+  un grupo con UNA pestaña sale como link directo con el nombre de la pestaña,
+  uno vacío no sale, y una pestaña que nadie agrupó cae en "Más" (nunca
+  desaparece). Cache por rol validado por IDENTIDAD de la lista de `nav_for`:
+  no hay otro punto que limpiar. **Una pestaña nueva se agrupa sumando su key
+  a `NAV_GROUPS`.** `auth.TABS` y `nav_for` no cambiaron.
+- **Render**: el middleware deja `request.state.nav_groups` y `base.html` pega
+  `nav_html(grupos, activa)` (global de Jinja en `main.py`): renderiza
+  `partials/_nav.html` UNA vez por (grupos del rol, pestaña activa), memo por
+  identidad con tope 256. En ese partial no puede entrar nada del usuario ni
+  del request (el string se comparte entre usuarios del mismo rol). Los
+  atributos extra van ANTES de `class` y `href` queda último: hay tests que
+  leen `class="tab active" href="…">Label<`. `data-ord` = posición en
+  `auth.TABS` (Ctrl+K lista las pestañas en ese orden).
+- **Desplegables** (`app.js`, "Menús desplegables de la barra",
+  `window.yvMenus`): `[data-dd]` > `[data-dd-btn]` + `.dd-menu` con items
+  `[role^="menuitem"]`; `data-dd-close` cierra al activarse. Uno abierto a la
+  vez; click afuera / Esc cierran (Esc devuelve el foco); Enter / Espacio / ↓
+  abren con el foco en el primer item, ↑ ↓ con vuelta, Inicio / Fin, ← → pasan
+  al grupo vecino; al abrir se corre lo necesario para no salirse de la
+  pantalla. Delegación en `document`: nada por menú ni por tick. Un resize de
+  sólo ALTO no cierra (la barra de direcciones del celular).
+- **Barra**: buscador a la vista (`.tb-search`, abre Ctrl+K; es lo único que
+  cede ancho antes de que la nav baje de renglón), estado del feed EN PALABRAS
+  (`meta()`: "En vivo · HH:MM", "Mercado quieto", "Conectando…", "Feed caído",
+  "Precios viejos", "Sin conexión"; los ticks por minuto van al `title`; la
+  lógica del dot, `renderEstado`, no cambió; `feedAlive` + `armedAt` evitan
+  anunciar "Mercado quieto" un segundo en cada navegación en rueda) y UN menú
+  de usuario (`#user-menu-btn` / `#user-menu`): Administración (superuser),
+  Conexión al broker, Salud, Novedades, Tema, Panel del dólar (`#um-rail`),
+  Atajos y Salir. Tema y panel siguen en Alpine con las claves `yas_theme` /
+  `fx_rail`: `themeSwitcher()` sigue al atributo `data-theme` con un
+  MutationObserver (Ctrl+K y la sincronización de prefs sólo escriben el
+  atributo) y el panel se cambia con el evento `yv-rail` en `window`
+  (`yvRail().toggleRail()`). Nunca hacer click en un botón por su `title`.
+- **Anchos**: ≤ 980 px el buscador es sólo la lupa y los targets miden 36 px;
+  ≤ 900 el menú de usuario muestra sólo las iniciales; ≤ 820 el texto del feed
+  se oculta SALVO las dos alarmas; ≤ 720 la nav va en su propio renglón; ≤ 400
+  compacto. `.tabs::after` es un colchón (sin él una fracción de píxel mandaba
+  el último grupo al segundo renglón). En Delta `--panel-3` es igual a
+  `--accent-soft`: el menú usa `--panel` salvo en oscuro.
+- Medido (A/B alternado, mediana de 5 rondas × 150 llamadas, warm; avg · p50 ·
+  p95 · p99 ms): `/inicio` 8,6 · 8,1 · 16,4 · 17,4 → 8,2 · 8,0 · 13,3 · 16,6;
+  `/curves` 4,4 · 3,7 · 8,5 · 10,8 → 4,4 · 3,9 · 7,3 · 11,4 (dentro del ruido).
+  Cada página lleva +4,7 KB de HTML (+0,8 KB gzip), por carga, no por tick.
+- Regresión: `tests/test_ui_shell_1012.py` + `tests/ui_shell_harness.cjs`.
 
 ## Live engine (paneles de mercado)
 
@@ -2587,6 +2643,43 @@ cientos de tests con un traceback adentro de `site-packages`, mirar primero
 qué versiones instaló (`Successfully installed …` del log). Y un test que
 compare contra "hoy" fija la fecha: `test_fondos` medía el atraso de la
 cuotaparte con el reloj real y dejó de pasar a los 6 días (`fondos._hoy`).
+
+**La suite no sale a la red (10/12)**. Sin acceso a `api.bcra.gob.ar` fallaban
+23 tests (y otros 4 se salteaban solos) por UNA causa: `bcra_data_backup.json`
+envejece y un bono CER necesita el CER observado de (liquidación − 10 ruedas)
+→ `KeyError: datetime.date(…)` en `rentafija.generate_cashflows`. En el CI
+pasaban porque el runner llegaba al BCRA. Ahora, en `tests/conftest.py` y sin
+tocar `indices.py` ni `rentafija.py`:
+- `completar_series_observadas(data, hoy)` deja CER y UVA observados hasta hoy
+  sobre lo que devuelve `indices.main()` (CER = las filas de `cer_proyectado`,
+  error relativo ≤ 1,2e-13 contra el dato real; UVA = último publicado llevado
+  con el CER a 2 decimales, la fórmula de `rentafija.uva_sin_publicar`). Con
+  las series al día no hace nada. A3500 / TAMAR / BADLAR / inflación y las
+  proyectadas quedan como el backup (el A3500 "publicado" tiene que seguir
+  saliendo de ahí). `indices.main._original` es el `main()` sin completar.
+- Sin pedidos salientes: `indices.fetch_variable_data_api_v4` y
+  `ust._fetch_treasury` responden "sin red" y httpx sólo conecta a hosts
+  locales (`_parche_httpx`, `_HOSTS_LOCALES`): `test_conexion` le mandaba un
+  login inventado al broker REAL en cada corrida con red. `TESTS_CON_RED=1`
+  deja pasar los pedidos. El CI corre igual que una PC sin red.
+- Los parches se aplican cuando el módulo se IMPORTA (`_PARCHES_AL_IMPORTAR`,
+  finder `_ParcheAlImportar` en `sys.meta_path`): conftest no importa
+  `indices` ni pandas (un test lo vigila; eran ~1,7 s por corrida). Un parche
+  nuevo a un módulo pesado va en ese dict. Un test que necesite hablar por
+  httpx usa `MockTransport` o un servidor en 127.0.0.1.
+- Suite local: 23 fallan · 1353 pasan · 5 salteados → 0 · 1386 · 1.
+  Regresión: `tests/test_suite_sin_red.py`.
+- **Avisado, sin arreglar (es de la APP, no de los tests)**: si el BCRA no
+  responde más de 10 ruedas (o una PC arranca después de dos semanas apagada
+  con el BCRA caído), los CER base no valúan (`KeyError`), el guardado diario
+  los deja afuera (`dropna(_REQUIRED)`) y `/salud` · Índices BCRA no avisa del
+  atraso. Las patas `j` y los UVA sí valúan. El arreglo es de `rentafija.py`
+  (caer a `cer_proyectado` cuando la fecha no está en el observado, como el
+  UVA desde el 19/11) y pide el OK del desk: cambia con qué se valúa.
+  `test_suite_sin_red` fija el comportamiento de hoy con un `pytest.raises`.
+- Quedan dos tests que dependen del ORDEN de los archivos
+  (`test_yas_market_card_empty_store`, `test_tape_merval_usd_aparece`: estado
+  del store que dejan otros tests); en el orden normal pasan.
 
 ## Latido del servidor (10/12)
 
