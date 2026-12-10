@@ -33,6 +33,8 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend.services import latido
+
 logger = logging.getLogger(__name__)
 
 # (fuente, URLs alternativas — la primera que responda queda fija —, máx ítems).
@@ -242,6 +244,7 @@ def _refresh() -> None:
 
 def _loop() -> None:
     while True:
+        latido.marcar("news", _INTERVAL)
         try:
             _refresh()
         except Exception:  # noqa: BLE001

@@ -38,6 +38,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend.services import latido
 from backend.tools import onedrive
 
 logger = logging.getLogger("backend.datos_nube")
@@ -152,8 +153,16 @@ def onedrive_remedio() -> str:
 
 
 def _vigilar() -> None:
+    try:
+        _vigilar_hasta_que_baje()
+    finally:                                 # terminó (todo bajó / 8 h): no es un atraso
+        latido.apagar("datos_nube", "terminó de vigilar")
+
+
+def _vigilar_hasta_que_baje() -> None:
     inicio = time.monotonic()
     while time.monotonic() - inicio < _MAX_S:
+        latido.marcar("datos_nube", _CADA_S)
         time.sleep(_CADA_S)
         try:
             st = escanear()

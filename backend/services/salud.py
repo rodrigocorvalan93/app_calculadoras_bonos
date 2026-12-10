@@ -5,7 +5,9 @@
 seq-cache, ring de errores con los mensajes). Acá va lo que cualquier usuario
 del desk puede entender y, cuando hay, QUÉ puede hacer: feed del broker
 (reconectar), cierre histórico, archivos de OneDrive, carteras, índices BCRA,
-MAE, CAFCI, noticias y cuántos avisos hubo en la última hora. Cada ítem:
+MAE, CAFCI, noticias, el add-in de Excel, el latido del servidor (¿se trabó
+unos segundos?, ¿alguna tarea de fondo dejó de dar señales? — `latido`) y
+cuántos avisos hubo en la última hora. Cada ítem:
 
     {key, titulo, estado: ok | warn | err | off, texto, detalle,
      accion: {href, label} | None, tab: pestaña que la acción necesita | None}
@@ -301,6 +303,63 @@ def _excel() -> Dict[str, Any]:
                  + _EXCEL_PASOS)
 
 
+_SERVIDOR_REPETIDAS = 3       # esperas de más de 250 ms en 10 min para avisar (una de más de 1 s, siempre)
+
+
+def _servidor() -> Optional[Dict[str, Any]]:
+    """Latido del servidor (10/12): ¿el proceso se trabó unos segundos? (demora
+    del event loop, medida 10 veces por segundo) y ¿alguna tarea de fondo dejó
+    de dar señales? Es el dato que faltaba cuando alguien dice "a veces anda
+    lento". Sin el medidor corriendo (herramientas / tests sin lifespan, o
+    `LATIDO=0`) no hay ítem."""
+    from backend.services import latido
+
+    e = latido.estado()
+    if e["medidor"] not in ("activo", "caido"):
+        return None
+    t = "Servidor"
+    acc = {"href": "/admin", "label": "Ver el detalle"}
+    tareas = e.get("tareas") or []
+    atras = [x for x in tareas if x["estado"] == "atrasada"]
+    vivas = sum(1 for x in tareas if x["estado"] == "ok")
+    n, n1 = int(e.get("esperas") or 0), int(e.get("esperas_1s") or 0)
+    peor, hora = latido.ms_txt(e.get("max_ms") or 0.0), str(e.get("max_hora") or "")[:5]
+    textos: List[str] = []
+    detalles: List[str] = []
+    if e["medidor"] == "caido":
+        textos.append("Se dejó de medir la demora del servidor")
+        detalles.append("El medidor se detuvo solo (no debería): los datos de demora de abajo quedaron viejos. "
+                        "Se arregla reiniciando la app; avisale al administrador.")
+    if n >= _SERVIDOR_REPETIDAS or n1 >= 1:
+        textos.append(f"Hubo {n} momentos de espera; el peor de {peor} a las {hora}" if n != 1
+                      else f"Hubo 1 momento de espera de {peor} a las {hora}")
+        detalles.append(f"En los últimos 10 minutos el servidor tardó más de {e['umbral_ms']} ms en atender "
+                        f"{n} {'vez' if n == 1 else 'veces'}"
+                        + (f" ({n1} de más de 1 segundo)" if n1 else "")
+                        + ": mientras dura, las pantallas y el Excel quedan esperando. Si se repite, "
+                        "pasale la hora al administrador: el registro de la app dice cuánto duró cada una.")
+    if atras:
+        nombres = [x["titulo"] for x in atras]
+        textos.append("Sin actividad: " + ", ".join(nombres[:3])
+                      + (f" y {len(nombres) - 3} más" if len(nombres) > 3 else ""))
+        detalles.append("Tareas de fondo que dejaron de dar señales — "
+                        + " · ".join(f"{x['titulo']}: sin actividad hace {latido.duracion(x['hace_s'])} "
+                                     f"(lo normal: cada {latido.duracion(x['periodo_s'])})" for x in atras)
+                        + ". Lo que esa tarea actualiza puede estar viejo; reiniciar la app la vuelve a arrancar.")
+    fondo = f"{vivas} tarea{'s' if vivas != 1 else ''} de fondo al día" if vivas else ""
+    if textos:
+        if not (n >= _SERVIDOR_REPETIDAS or n1 >= 1) and e.get("muestras"):
+            detalles.append(f"El servidor responde normal (peor demora de los últimos 10 minutos: {peor}).")
+        return _item("servidor", t, "warn", " · ".join(textos), " ".join(detalles), acc, "admin")
+    if not e.get("muestras"):
+        return _item("servidor", t, "ok", "Responde normal",
+                     "Midiendo la demora del servidor…" + (f" {fondo[:1].upper()}{fondo[1:]}." if fondo else ""))
+    det = f"Peor demora de los últimos 10 minutos: {peor}"
+    if n:                                           # alguna espera suelta: se dice, sin alarmar
+        det += f" a las {hora} ({n} momento{'s' if n != 1 else ''} de más de {e['umbral_ms']} ms)"
+    return _item("servidor", t, "ok", "Responde normal", det + (f" · {fondo}." if fondo else "."))
+
+
 def _errores() -> Dict[str, Any]:
     from backend.services import errores
     corte = time.time() - 3600.0
@@ -319,7 +378,7 @@ def _errores() -> Dict[str, Any]:
 
 
 _FUENTES = ("_feed", "_cierre", "_datos", "_carteras", "_fondos", "_macro", "_mae", "_cafci", "_noticias",
-            "_excel", "_errores")
+            "_excel", "_servidor", "_errores")
 
 
 def resumen() -> List[Dict[str, Any]]:

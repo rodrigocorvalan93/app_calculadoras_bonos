@@ -400,7 +400,7 @@ async def admin_salud(request: Request) -> HTMLResponse:
 
         from backend import cache_seq
         from backend.services import (bond_universe, cafci_api, errores, historico,
-                                      historico_writer, mae as mae_svc,
+                                      historico_writer, latido, mae as mae_svc,
                                       marketdata_store, oms)
         from backend.services.primary_ws import get_ws_client
         from backend.services.warmup import get_daemon
@@ -475,6 +475,9 @@ async def admin_salud(request: Request) -> HTMLResponse:
                                                 **(get_daemon().stats() or {})})),
             ("OMS", _sec(_oms)),
             ("Noticias (RSS)", _sec(_news)),
+            # Latido (10/12): demora del event loop y último "sigo vivo" de cada tarea de fondo
+            ("Servidor (demora del event loop)", _sec(latido.pills_loop)),
+            ("Tareas de fondo (último latido)", _sec(latido.pills_tareas)),
         ]
         return secs, errores.ultimos(40)
 

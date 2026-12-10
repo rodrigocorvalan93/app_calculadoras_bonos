@@ -25,6 +25,8 @@ import time
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend.services import latido
+
 logger = logging.getLogger("backend.cafci_api")
 
 _API_BASE = "https://cloud.cafci.org.ar/api"
@@ -294,6 +296,7 @@ class _Poller:
 
     async def _loop(self) -> None:
         while not self._stop.is_set():
+            latido.marcar("cafci", self.interval)
             try:
                 await asyncio.to_thread(refresh)
             except Exception:  # noqa: BLE001
@@ -308,6 +311,7 @@ class _Poller:
             return                               # ya corriendo (start doble)
         if not enabled():
             logger.info("[cafci_api] CAFCI_TOKEN ausente; panel VCP deshabilitado (la pestaña usa el Excel)")
+            latido.apagar("cafci", "sin CAFCI_TOKEN")
             return
         self._stop.clear()
         self._task = asyncio.create_task(self._loop())

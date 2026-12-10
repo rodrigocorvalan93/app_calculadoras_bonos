@@ -34,6 +34,7 @@ from zoneinfo import ZoneInfo
 from backend.services import (
     bond_universe,
     curves,
+    latido,
     marketdata_store,
     pricing,
     symbols as syms,
@@ -298,6 +299,7 @@ class WarmupDaemon:
             await self._maybe_refresh_a3500_oficial()    # 16-19 h: A3500 del día apenas el BCRA lo publica
             has_data = marketdata_store.get_store().stats().get("symbols", 0) > 0
             wait = self.interval if has_data else self.interval * 4
+            latido.marcar("warmup", wait)
             if has_data:
                 t0 = time.perf_counter()
                 try:

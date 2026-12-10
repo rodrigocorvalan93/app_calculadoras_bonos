@@ -36,7 +36,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from backend.services import estado_local
+from backend.services import estado_local, latido
 
 logger = logging.getLogger("backend.bna_fx")
 
@@ -233,6 +233,7 @@ def refresh() -> bool:
 
 def _loop() -> None:
     while not _stop.is_set():
+        latido.marcar("bna", _REFRESH_OK_S)
         refresh()
         with _lock:
             ok = _state["error"] is None and (_state["billete"] or _state["divisa"])
@@ -245,6 +246,7 @@ def start() -> None:
     global _thread
     if not habilitado():
         logger.info("[bna_fx] deshabilitado (BNA_FX=0): se sirve el último dato guardado")
+        latido.apagar("bna", "BNA_FX=0")
         return
     with _lock:
         if _thread is not None and _thread.is_alive():

@@ -37,7 +37,7 @@ from zoneinfo import ZoneInfo
 _TZ_BA = ZoneInfo("America/Argentina/Buenos_Aires")
 
 from backend.cache import LockedTTLCache
-from backend.services import fx as fx_svc, historico, marketdata_store, symbols as syms
+from backend.services import fx as fx_svc, historico, latido, marketdata_store, symbols as syms
 
 logger = logging.getLogger("backend.dolares")
 
@@ -475,6 +475,7 @@ class _MaePoller:
 
     async def _loop(self) -> None:
         while not self._stop.is_set():
+            latido.marcar("siopel", self.interval)
             try:
                 await asyncio.to_thread(refresh_mae)
             except Exception:  # noqa: BLE001
@@ -489,6 +490,7 @@ class _MaePoller:
             return                               # ya corriendo (start doble)
         if not _mae_enabled():
             logger.info("[dolares] MAE_API_KEY ausente; SIOPEL deshabilitado (uso A3500)")
+            latido.apagar("siopel", "sin MAE_API_KEY")
             return
         self._stop.clear()
         self._task = asyncio.create_task(self._loop())
