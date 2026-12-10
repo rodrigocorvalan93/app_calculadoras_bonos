@@ -154,14 +154,68 @@ def _fondos() -> Optional[Dict[str, Any]]:
     return _item("fondos", t, "ok", texto, fuentes, acc, "fondos", "superuser")
 
 
+# Un bono CER valúa con el CER OBSERVADO de (liquidación − 10 ruedas): el lag
+# de los soberanos. `indices.main()` corta la serie en hoy, así que el margen
+# normal son 10 ruedas; cada rueda que el BCRA no responde lo achica y en 0
+# `rentafija.generate_cashflows` tira KeyError para TODOS los CER base (10/12:
+# reproducido con el backup al 13/11; nada lo avisaba).
+_CER_LAG_RUEDAS = 10
+_CER_MARGEN_AVISO = 5         # ruedas de margen por debajo de las cuales se avisa
+
+
+def _cer_margen(hoy: Any = None) -> Optional[Dict[str, Any]]:
+    """{ultimo, margen, corta}: último CER observado que usa la valuación,
+    cuántas ruedas (contando la de hoy) siguen valuando los CER a 24 hs sin un
+    dato nuevo, y la primera rueda en que dejarían de valuar. None si los
+    índices no están cargados (NO dispara la carga) o no hay serie. Lecturas de
+    memoria + el calendario memoizado de `dias_habiles` (µs)."""
+    import rentafija
+    inp = rentafija.inputs
+    if not getattr(inp, "_loaded", False):
+        return None
+    cer = dict.get(inp, "CER")                 # sin `_ensure_loaded`
+    if cer is None or not len(cer):
+        return None
+    from dias_habiles import n_dias_laborales, siguiente_dia_habil_ar
+    from backend.locale_ar import hoy_ba
+    ultimo = cer.index[-1]
+    rueda = siguiente_dia_habil_ar(hoy or hoy_ba())      # hoy, o la próxima rueda
+    tope = _CER_LAG_RUEDAS + 2
+    for k in range(tope):
+        dia = n_dias_laborales(rueda, k) if k else rueda
+        liq = n_dias_laborales(dia, 1)                    # liquidación 24 hs de esa rueda
+        if n_dias_laborales(liq, -_CER_LAG_RUEDAS) > ultimo:
+            return {"ultimo": ultimo, "margen": k, "corta": dia}
+    return {"ultimo": ultimo, "margen": tope, "corta": None}
+
+
 def _macro() -> Dict[str, Any]:
     from backend.services import historico
     h = historico.status()
     t = "Índices BCRA"
-    if h.get("loaded"):
-        return _item("macro", t, "ok", f"{h.get('n', 0)} series en memoria",
-                     "A3500, CER, UVA, TAMAR, BADLAR…: backup local que se refresca a las 11:00 y 15:30.")
-    return _item("macro", t, "err", "Índices sin cargar", str(h.get("error") or "sin detalle"))
+    if not h.get("loaded"):
+        return _item("macro", t, "err", "Índices sin cargar", str(h.get("error") or "sin detalle"))
+    base = "A3500, CER, UVA, TAMAR, BADLAR…: backup local que se refresca a las 11:00 y 15:30."
+    try:
+        m = _cer_margen()
+    except Exception:  # noqa: BLE001 — el aviso de atraso no puede voltear el ítem
+        m = None
+    if m is None:
+        return _item("macro", t, "ok", f"{h.get('n', 0)} series en memoria", base)
+    al = f"{m['ultimo']:%d/%m}"
+    if m["margen"] <= 0:
+        return _item("macro", t, "err", f"Los bonos CER no valúan · CER al {al}",
+                     f"El último CER que tiene la app es del {m['ultimo']:%d/%m/%Y} y una liquidación de hoy "
+                     f"necesita uno más nuevo ({_CER_LAG_RUEDAS} ruedas antes de la liquidación): el BCRA no "
+                     "responde hace varios días. Se reintenta solo (11:00, 15:30 y al cambiar el día); las "
+                     "patas proyectadas (j) y los UVA siguen valuando.")
+    if m["margen"] <= _CER_MARGEN_AVISO:
+        hasta = f" (el {m['corta']:%d/%m})" if m.get("corta") else ""
+        return _item("macro", t, "warn", f"CER atrasado · al {al}",
+                     f"El BCRA no responde hace varias ruedas: el último CER es del {m['ultimo']:%d/%m/%Y}. "
+                     f"Si sigue así, en {m['margen']} rueda(s){hasta} los bonos CER dejan de valuar. "
+                     "Se reintenta solo (11:00, 15:30 y al cambiar el día).")
+    return _item("macro", t, "ok", f"{h.get('n', 0)} series en memoria · CER al {al}", base)
 
 
 def _mae() -> Dict[str, Any]:

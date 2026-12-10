@@ -2735,11 +2735,17 @@ tocar `indices.py` ni `rentafija.py`:
 - **Avisado, sin arreglar (es de la APP, no de los tests)**: si el BCRA no
   responde más de 10 ruedas (o una PC arranca después de dos semanas apagada
   con el BCRA caído), los CER base no valúan (`KeyError`), el guardado diario
-  los deja afuera (`dropna(_REQUIRED)`) y `/salud` · Índices BCRA no avisa del
-  atraso. Las patas `j` y los UVA sí valúan. El arreglo es de `rentafija.py`
-  (caer a `cer_proyectado` cuando la fecha no está en el observado, como el
-  UVA desde el 19/11) y pide el OK del desk: cambia con qué se valúa.
-  `test_suite_sin_red` fija el comportamiento de hoy con un `pytest.raises`.
+  los deja afuera (`dropna(_REQUIRED)`). Las patas `j` y los UVA sí valúan. El
+  arreglo es de `rentafija.py` (caer a `cer_proyectado` cuando la fecha no
+  está en el observado, como el UVA desde el 19/11) y pide el OK del desk:
+  cambia con qué se valúa. `test_suite_sin_red` fija el comportamiento de hoy
+  con un `pytest.raises`. Lo que SÍ se hizo: **`/salud` · Índices BCRA avisa
+  el atraso** (`salud._cer_margen`: ruedas que los CER siguen valuando a 24 hs
+  sin un dato nuevo; lo normal son 10 = el lag). Con 5 o menos, warn "CER
+  atrasado · al DD/MM … en N rueda(s) (el DD/MM) los bonos CER dejan de
+  valuar"; con 0, err "Los bonos CER no valúan"; al día, "N series en memoria
+  · CER al DD/MM". Lee `rentafija.inputs` sin disparar la carga
+  (`dict.get`). Regresión: `tests/test_salud_cer_atraso.py`.
 - Quedan dos tests que dependen del ORDEN de los archivos
   (`test_yas_market_card_empty_store`, `test_tape_merval_usd_aparece`: estado
   del store que dejan otros tests); en el orden normal pasan.
