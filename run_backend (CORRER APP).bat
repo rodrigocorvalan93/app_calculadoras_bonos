@@ -6,7 +6,8 @@ REM    1) busca Python (py launcher o python del PATH);
 REM    2) crea/usa un venv POR MAQUINA en %%LOCALAPPDATA%%\venvs\bonos
 REM       (fuera de OneDrive: un venv adentro de la carpeta sincronizada
 REM       se corrompe y ensucia el sync de todo el equipo);
-REM    3) instala/actualiza dependencias solo si requirements.txt cambio.
+REM    3) instala/actualiza dependencias solo si requirements.txt o
+REM       constraints.txt (las versiones fijas probadas) cambiaron.
 REM  Navegador:       http://127.0.0.1:8000
 REM  Add-in de Excel: https://localhost:8443  (puente TLS: Office
 REM                   exige HTTPS para las funciones =OMS.*)
@@ -181,15 +182,36 @@ if errorlevel 4 if not errorlevel 5 (
   echo.
 )
 
-REM --- 3) dependencias: instalar solo si backend\requirements.txt cambio ---
+REM --- 3) dependencias: instalar solo si backend\requirements.txt o las
+REM     versiones fijas (backend\constraints.txt) cambiaron ---
+REM constraints.txt = las versiones EXACTAS con las que pasa la suite, para todo
+REM el cierre de dependencias (04/12: una version nueva de una dependencia
+REM indirecta rompio toda instalacion nueva y cada PC quedaba con versiones
+REM distintas segun el dia en que instalo). Con -c se instalan esas; si pip no
+REM puede (este Python no tiene paquete compilado para alguna version fijada)
+REM se reintenta SIN el archivo, como siempre, y se avisa: la app arranca igual.
+REM Regenerarlo a proposito: python -m backend.tools.fijar_versiones
+set "REINSTALAR="
 fc /b "backend\requirements.txt" "%VENVDIR%\requirements.instalado" >nul 2>&1
-if errorlevel 1 (
+if errorlevel 1 set "REINSTALAR=1"
+fc /b "backend\constraints.txt" "%VENVDIR%\constraints.instalado" >nul 2>&1
+if errorlevel 1 set "REINSTALAR=1"
+if defined REINSTALAR (
   echo Instalando/actualizando dependencias ^(1-3 min la primera vez^)...
   "%PY%" -m pip install --upgrade pip >nul 2>&1
+  del "%VENVDIR%\versiones.sin_fijar" >nul 2>&1
   REM --only-binary: nunca compilar C en la PC del desk (no hay MSVC). Si una
   REM dependencia no tiene wheel para este Python, pip corta con "No matching
   REM distribution" y abajo se explica: es un Python demasiado nuevo.
-  "%PY%" -m pip install -r "backend\requirements.txt" --only-binary=:all:
+  "%PY%" -m pip install -r "backend\requirements.txt" -c "backend\constraints.txt" --only-binary=:all:
+  if errorlevel 1 (
+    echo.
+    echo [AVISO] pip no pudo instalar las versiones fijas de backend\constraints.txt ^(ver arriba^).
+    echo         Reintento SIN versiones fijas: la app arranca igual, con las ultimas publicadas.
+    echo sin versiones fijas> "%VENVDIR%\versiones.sin_fijar"
+    REM el pip del reintento va ULTIMO en este bloque: su errorlevel es el que mira el if de abajo
+    "%PY%" -m pip install -r "backend\requirements.txt" --only-binary=:all:
+  )
   if errorlevel 1 (
     for /f "delims=" %%v in ('"%PY%" --version') do set "PYVER=%%v"
     echo.
@@ -207,10 +229,12 @@ if errorlevel 1 (
     exit /b 1
   )
   copy /y "backend\requirements.txt" "%VENVDIR%\requirements.instalado" >nul
+  copy /y "backend\constraints.txt" "%VENVDIR%\constraints.instalado" >nul
 )
 
 for /f "delims=" %%v in ('"%PY%" --version') do set "PYVER=%%v"
 echo   Python  : %PYVER%  ^(entorno %VENVDIR%^)
+if exist "%VENVDIR%\versiones.sin_fijar" echo   [AVISO] : dependencias SIN versiones fijas ^(pip no pudo con las de constraints.txt; estan probadas con Python 3.12^)
 
 REM --- Modo de ejecucion ---
 REM Default: ESTABLE, sin auto-reload. Con la carpeta compartida por OneDrive,

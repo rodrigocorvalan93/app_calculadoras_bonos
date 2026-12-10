@@ -1,5 +1,12 @@
 # Backend FastAPI + Jinja2 + HTMX (una sola fuente de verdad de dependencias:
 # el .bat, correr_app.command y el deploy del server instalan ESTE archivo).
+# Las versiones EXACTAS con las que pasa la suite (todo el cierre, indirectas
+# incluidas) van en backend/constraints.txt y se instalan juntas:
+#     pip install -r backend/requirements.txt -c backend/constraints.txt
+# Al cambiar un piso / techo o sumar una dependencia: instalar, correr la suite
+# y regenerar con `python -m backend.tools.fijar_versiones` (un test lo exige).
+# Los techos de este archivo siguen valiendo: protegen la instalación SIN
+# constraints (el reintento de los lanzadores en un Python sin wheels fijados).
 fastapi>=0.115,<1.0
 # FastAPI trae telemetría desde 0.16x y pide opentelemetry-api>=1.44 SIN techo.
 # opentelemetry-api 1.46.0 (dic. 2026) pasó `_logs.get_logger` a argumentos

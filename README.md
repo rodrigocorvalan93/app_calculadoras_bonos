@@ -41,7 +41,7 @@ Muro de login con roles **superuser / premium / básico**. El superuser gestiona
 ### Correr
 
 ```bash
-pip install -r backend/requirements.txt
+pip install -r backend/requirements.txt -c backend/constraints.txt   # -c: las versiones fijas probadas
 uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 # abrir http://127.0.0.1:8000  (redirige a /login)
 ```
@@ -189,7 +189,8 @@ python -m venv venv
 .\venv\Scripts\activate          # Windows
 # source venv/bin/activate       # Linux/Mac
 
-pip install -r backend/requirements.txt   # la app FastAPI (requirements.txt de la raíz = Streamlit legacy)
+pip install -r backend/requirements.txt -c backend/constraints.txt   # la app FastAPI, con las versiones fijas
+                                          # probadas (requirements.txt de la raíz = Streamlit legacy)
 ```
 
 **macOS**: doble click en `correr_app.command` (o en Terminal `zsh correr_app.command`;

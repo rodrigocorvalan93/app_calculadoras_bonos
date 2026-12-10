@@ -6,7 +6,8 @@
 #    2) crea/usa un venv POR MAQUINA en ~/.venvs/bonos
 #       (FUERA de OneDrive: un venv adentro de la carpeta sincronizada
 #       se corrompe y ensucia el sync de todo el equipo);
-#    3) instala/actualiza dependencias solo si requirements.txt cambio.
+#    3) instala/actualiza dependencias solo si requirements.txt o
+#       constraints.txt (las versiones fijas probadas) cambiaron.
 #  Navegador: http://127.0.0.1:8000  (se abre solo cuando levanta)
 #  Modo DEV (auto-reload al editar .py):   ./correr_app.command dev
 #  Si el doble click no abre (Gatekeeper/permisos):
@@ -80,22 +81,42 @@ if [ -d .venv ]; then
   echo " conviene borrarlo con:  rm -rf .venv )"
 fi
 
-# --- 3) dependencias: instalar solo si backend/requirements.txt cambio ---
-if ! cmp -s backend/requirements.txt "$VENVDIR/requirements.instalado"; then
+# --- 3) dependencias: instalar solo si backend/requirements.txt o las
+#     versiones fijas (backend/constraints.txt) cambiaron ---
+# constraints.txt = las versiones EXACTAS con las que pasa la suite, para todo
+# el cierre de dependencias (04/12: una version nueva de una dependencia
+# indirecta rompio toda instalacion nueva). Con -c se instalan esas; si pip no
+# puede (este Python no tiene paquete compilado para alguna version fijada: un
+# Python mas nuevo o mas viejo que los probados) se reintenta SIN el archivo,
+# como siempre, y se avisa: la app arranca igual. --only-binary en el intento
+# con versiones fijas: que falle en segundos en vez de ponerse a compilar.
+if ! cmp -s backend/requirements.txt "$VENVDIR/requirements.instalado" || \
+   ! cmp -s backend/constraints.txt "$VENVDIR/constraints.instalado"; then
   echo "Instalando/actualizando dependencias (1-3 min la primera vez)..."
   "$PY" -m pip install --upgrade pip >/dev/null 2>&1
-  "$PY" -m pip install -r backend/requirements.txt || {
-    echo "[ERROR] La instalacion de dependencias fallo. Revisar la salida de pip."
-    read -r -s -k 1 "?Presiona una tecla para cerrar..." || true
-    exit 1
-  }
+  rm -f "$VENVDIR/versiones.sin_fijar"
+  if ! "$PY" -m pip install -r backend/requirements.txt -c backend/constraints.txt --only-binary=:all:; then
+    echo
+    echo "[AVISO] pip no pudo instalar las versiones fijas de backend/constraints.txt (ver arriba)."
+    echo "        Reintento SIN versiones fijas: la app arranca igual, con las ultimas publicadas."
+    "$PY" -m pip install -r backend/requirements.txt || {
+      echo "[ERROR] La instalacion de dependencias fallo. Revisar la salida de pip."
+      read -r -s -k 1 "?Presiona una tecla para cerrar..." || true
+      exit 1
+    }
+    echo "sin versiones fijas" > "$VENVDIR/versiones.sin_fijar"
+  fi
   cp backend/requirements.txt "$VENVDIR/requirements.instalado"
+  cp backend/constraints.txt "$VENVDIR/constraints.instalado"
 fi
 echo "============================================================"
 echo "  YieldVertex  -  arranque local (macOS)"
 echo "============================================================"
 echo "  Carpeta : $(pwd)"
 echo "  Python  : $("$PY" --version)  (entorno $VENVDIR)"
+if [ -f "$VENVDIR/versiones.sin_fijar" ]; then
+  echo "  [AVISO] : dependencias SIN versiones fijas (pip no pudo con las de constraints.txt; estan probadas con Python 3.12)"
+fi
 # --- Certificado HTTPS local para el add-in de Excel (puente TLS :8443) ---
 # Mismo generador que en Windows (cryptography puro). La primera vez pide la
 # clave del usuario para confiar la CA en el keychain de login (Safari,

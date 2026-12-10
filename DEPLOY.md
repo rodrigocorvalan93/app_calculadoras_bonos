@@ -55,9 +55,10 @@ Si algún día hiciera falta más capacidad: máquina más grande, no más proce
 git clone <url-del-repo> C:\apps\yieldvertex
 cd C:\apps\yieldvertex
 
-# 2. Entorno e instalación de dependencias (única fuente: backend\requirements.txt)
+# 2. Entorno e instalación de dependencias (única fuente: backend\requirements.txt;
+#    -c backend\constraints.txt = las versiones exactas con las que pasa la suite)
 python -m venv .venv
-.venv\Scripts\pip install -r backend\requirements.txt
+.venv\Scripts\pip install -r backend\requirements.txt -c backend\constraints.txt
 
 # 3. Credenciales y config (sección 5) → crear C:\apps\yieldvertex\.env
 #    (o secrets.txt, mismo formato KEY=VALUE). Restringir permisos NTFS del archivo.
@@ -127,7 +128,8 @@ Actualizar el server = **`deploy\deploy.ps1`**, que hace:
 
 1. `git fetch` + verifica working tree limpio (aborta si alguien tocó archivos a mano).
 2. `git merge --ff-only origin/main` (histórico lineal, sin sorpresas).
-3. `pip install -r backend\requirements.txt` (por si cambiaron dependencias).
+3. `pip install -r backend\requirements.txt -c backend\constraints.txt` (las versiones fijas
+   probadas; si pip no puede con ellas reintenta sin el archivo y avisa).
 4. Renueva cert/CRL del add-in si está por vencer (idempotente).
 5. `nssm restart` + espera `/healthz` hasta 45 s; si no responde, muestra el
    log y deja impreso el comando de **rollback**:

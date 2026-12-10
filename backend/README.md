@@ -9,8 +9,9 @@ server-side warm en todo endpoint de cara al usuario** (medido con sweeps de
 ## Cómo correr
 
 ```bash
-# Desde la raíz del repo
-pip install -r backend/requirements.txt
+# Desde la raíz del repo (-c: las versiones exactas con las que pasa la suite;
+# subirlas a propósito: python -m backend.tools.fijar_versiones)
+pip install -r backend/requirements.txt -c backend/constraints.txt
 uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 # abrir http://127.0.0.1:8000  (redirige a /login)
 ```
