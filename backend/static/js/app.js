@@ -364,9 +364,9 @@ window.lsSet = function (k, v) {
   // Los `hx-trigger="every Ns"` (fallbacks de los paneles live, tape, riel,
   // blotter) seguían pidiendo al server con la pestaña OCULTA: 16 pestañas
   // de fondo eran ~1,7 requests/s sin nadie mirando. Se cancela SÓLO el
-  // request que dispara el poll de htmx (hx:poll:trigger) y el que dispara
-  // un md-update (un tick que entró en la carrera con el visibilitychange);
-  // load / change / click siguen igual. Al volver, el md-update del primer
+  // request que dispara el poll de htmx (`esSondeo`, más abajo) y el que
+  // dispara un md-update (un tick que entró en la carrera con el
+  // visibilitychange); load / change / click siguen igual. Al volver, el md-update del primer
   // seq refresca los paneles live y cada `every` sigue con su intervalo.
   // Barra de progreso global (2 px, arriba): sólo los requests que dispara el
   // USUARIO (change / click / submit / search / reveal / tecleo); los polls
@@ -397,11 +397,65 @@ window.lsSet = function (k, v) {
     });
   })();
 
+  // ¿El pedido es el sondeo `every Ns` de htmx? htmx 2.0.4 lo dispara SIN
+  // evento (triggeringEvent undefined: el `hx:poll:trigger` sólo se usa para
+  // evaluar el filtro del trigger) y el `load` inicial TAMBIÉN, así que mirar
+  // el tipo del evento no alcanza: hasta el 10/12 el guard de abajo no veía
+  // ningún sondeo y una pestaña oculta seguía pidiendo /inicio/body, el riel,
+  // el tape y el chip de cierre (medido: 6 pedidos en 65 s por pestaña).
+  // Se decide por el ELEMENTO: con `every` en su hx-trigger, un pedido sin
+  // evento es el sondeo, salvo el PRIMERO de un elemento que además tiene
+  // `load` (ése es la carga inicial: una pestaña abierta en segundo plano
+  // tiene que cargar igual). El resto de los pedidos sin evento (load a secas,
+  // htmx.ajax) no se toca.
+  var yaCargo = (typeof WeakSet === 'function') ? new WeakSet() : null;
+  function esSondeo(elt, ev) {
+    if (ev) return ev.type === 'hx:poll:trigger';
+    if (!elt || !elt.getAttribute) return false;
+    var trg = elt.getAttribute('hx-trigger') || elt.getAttribute('data-hx-trigger') || '';
+    if (trg.indexOf('every ') < 0) return false;
+    if (/(^|,)\s*load\b/.test(trg)) {
+      if (!yaCargo) return false;                 // sin WeakSet no se distinguen: no se cancela
+      if (!yaCargo.has(elt)) { yaCargo.add(elt); return false; }
+    }
+    return true;
+  }
+  // Los paneles a los que se les canceló un sondeo con la pestaña oculta se
+  // piden UNA vez al volver (htmx.ajax con `source`: mismo hx-get, target,
+  // swap e include que el sondeo): si no, un panel que sólo tiene `every`
+  // (blotter, tasas, chip de cierre) quedaba viejo hasta su próximo intervalo.
+  var pendOcultos = (typeof Set === 'function') ? new Set() : null;
+  function reponerSondeos() {
+    if (!pendOcultos || !pendOcultos.size) return;
+    var els = [];
+    pendOcultos.forEach(function (el) { els.push(el); });
+    pendOcultos.clear();
+    if (!window.htmx || !window.htmx.ajax) return;
+    els.forEach(function (el) {
+      var url = el && el.isConnected && el.getAttribute ? el.getAttribute('hx-get') : null;
+      if (!url) return;
+      try {
+        var pr = window.htmx.ajax('GET', url, { source: el });
+        if (pr && pr.catch) pr.catch(function () { /* el próximo sondeo reintenta */ });
+      } catch (err) { /* noop */ }
+    });
+  }
   document.addEventListener('htmx:beforeRequest', function (e) {
-    if (!document.hidden) return;
     var d = e.detail || {}, cfg = d.requestConfig || {};
     var ev = cfg.triggeringEvent;
-    if (ev && (ev.type === 'hx:poll:trigger' || ev.type === 'md-update')) e.preventDefault();
+    var sondeo = esSondeo(d.elt, ev);             // siempre: anota la carga inicial aunque esté visible
+    if (sondeo && document.hidden && pendOcultos && d.elt) pendOcultos.add(d.elt);
+    if (!document.hidden) {
+      // Paneles por tarjetas (Inicio): el md-update se atiende con el pedido
+      // chico de las tarjetas que cambiaron (sección 5, más abajo).
+      cardsAntesDePedir(e, ev);
+      return;
+    }
+    // Pestaña oculta: no salen los sondeos ni un md-update que entró en la
+    // carrera con el visibilitychange. En un panel por tarjetas los demás
+    // triggers (md-update, refresh) traen evento: un pedido sin evento es su
+    // respaldo de 30 s.
+    if (sondeo || (ev && ev.type === 'md-update') || (!ev && cardsEsScope(d.elt))) e.preventDefault();
   });
   function armPoll() {
     if (timer) clearInterval(timer);
@@ -480,7 +534,7 @@ window.lsSet = function (k, v) {
     if (!startSSE()) armPoll();
   }
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) arm(); // al volver: reconexión inmediata + baseline fresco
+    if (!document.hidden) { arm(); reponerSondeos(); } // al volver: reconexión inmediata + baseline fresco
     else stopAll();              // oculto: ni SSE abierto ni polls (batería)
   });
   if (document.readyState === 'loading') {
@@ -575,24 +629,11 @@ window.lsSet = function (k, v) {
     flashQ = [];
   }
 
-  var pre = {};
-  document.body.addEventListener('htmx:beforeSwap', function (evt) {
-    if (evt.detail.shouldSwap === false) return;   // swap cancelado (HTML idéntico)
-    var t = evt.detail.target;
-    if (t && t.hasAttribute && t.hasAttribute('data-flash-scope')) {
-      pre[t.id || 'x'] = snapshot(t);
-    }
-  });
-  document.body.addEventListener('htmx:afterSwap', function (evt) {
-    // Swap outerHTML sobre sí mismo (el libro: hx-target="this"): con htmx 2
-    // detail.target es el nodo VIEJO, ya fuera del DOM, y el evento se dispara
-    // sobre el NUEVO (evt.target). Diffear contra el viejo = nunca flashea.
-    var t = evt.detail.target;
-    if (t && !t.isConnected && evt.target && evt.target.hasAttribute) t = evt.target;
-    if (!t || !t.hasAttribute || !t.hasAttribute('data-flash-scope')) return;
-    var old = pre[t.id || 'x'];
-    delete pre[t.id || 'x'];
-    if (!old) return;
+  // Diff de `t` (contenido NUEVO) contra el snapshot `old` de lo que había:
+  // encola el flash de cada celda cuyo número cambió. No hace el flush: lo
+  // comparten el swap completo de htmx (abajo) y el reemplazo de una tarjeta
+  // (sección 5), que flashea varias tarjetas con UN solo reflow.
+  function flashDiff(t, old) {
     var tables = t.querySelectorAll('table');
     var n = 0;
     for (var ti = 0; ti < tables.length; ti++) {
@@ -603,7 +644,7 @@ window.lsSet = function (k, v) {
         var key = ti + '|' + (cells[0].textContent || '').trim();
         if (key === ti + '|') continue;
         for (var j = 1; j < cells.length; j++) {
-          if (++n > MAX_CELLS) { flashFlush(); return; }
+          if (++n > MAX_CELLS) return;
           // data-noflash: celdas derivadas que cambian en cada tick (el Acum
           // del libro corre con cada nivel nuevo) — flashearlas es ruido.
           if (cells[j].hasAttribute('data-noflash')) continue;
@@ -631,6 +672,33 @@ window.lsSet = function (k, v) {
       if (was3 === null || now3 === null || was3 === now3) continue;
       flash(fls[q], now3 > was3 ? 'tick-up' : 'tick-down');
     }
+  }
+
+  // Paneles por tarjetas (sección 5): el cuerpo entero que trae htmx (respaldo
+  // cada 30 s, `refresh`) se aplica tarjeta por tarjeta y el swap se cancela.
+  // Registrado ANTES que el snapshot de flashes y el de scroll: un swap que no
+  // va a ocurrir no paga el snapshot de todas las celdas del panel.
+  document.body.addEventListener('htmx:beforeSwap', cardsAntesDelSwap);
+
+  var pre = {};
+  document.body.addEventListener('htmx:beforeSwap', function (evt) {
+    if (evt.detail.shouldSwap === false) return;   // swap cancelado (HTML idéntico)
+    var t = evt.detail.target;
+    if (t && t.hasAttribute && t.hasAttribute('data-flash-scope')) {
+      pre[t.id || 'x'] = snapshot(t);
+    }
+  });
+  document.body.addEventListener('htmx:afterSwap', function (evt) {
+    // Swap outerHTML sobre sí mismo (el libro: hx-target="this"): con htmx 2
+    // detail.target es el nodo VIEJO, ya fuera del DOM, y el evento se dispara
+    // sobre el NUEVO (evt.target). Diffear contra el viejo = nunca flashea.
+    var t = evt.detail.target;
+    if (t && !t.isConnected && evt.target && evt.target.hasAttribute) t = evt.target;
+    if (!t || !t.hasAttribute || !t.hasAttribute('data-flash-scope')) return;
+    var old = pre[t.id || 'x'];
+    delete pre[t.id || 'x'];
+    if (!old) return;
+    flashDiff(t, old);
     flashFlush();
   });
 
@@ -725,6 +793,173 @@ window.lsSet = function (k, v) {
     for (var i = 0; i < scopes.length; i++) deltaTick(scopes[i]);
   });
   window.__mercadoDelta = { tick: deltaTick, apply: deltaApply };   // tests visuales
+
+  // ── 5: paneles live por TARJETAS ───────────────────────────────────────
+  // Un contenedor [data-cards-scope] (Inicio) está hecho de tarjetas con
+  // identidad (`data-card`) y la huella de su contenido (`data-h`, la calcula
+  // el server sobre el HTML de la tarjeta). En cada md-update NO se pide ni se
+  // swapea el cuerpo entero: se mandan las huellas que hay en pantalla a la
+  // ruta de `data-cards` y el server contesta sólo las tarjetas distintas
+  // (204 = ninguna: el DOM no se toca). Cada tarjeta que llega reemplaza a la
+  // suya en el lugar y recibe lo mismo que le daba el swap de htmx, pero sólo
+  // ella: flashes (snapshot de la vieja → diff de la nueva), scroll
+  // horizontal, botón ⧉ y anchos de columna congelados.
+  //   - `X-Full: 1` (el conjunto / orden de tarjetas no es el del server), un
+  //     error, el plazo vencido o una tarjeta desconocida → `refresh` = el
+  //     pedido completo de htmx.
+  //   - El cuerpo entero (ese `refresh`, el respaldo `every 30s`) TAMBIÉN se
+  //     aplica por tarjeta: mismas tarjetas en el mismo orden → se reemplazan
+  //     las de huella distinta y el swap se cancela; conjunto distinto → swap
+  //     completo de htmx, la red de seguridad de siempre.
+  //   - Sin `data-cards` en el contenedor, el md-update sigue pidiendo el
+  //     cuerpo entero (que se aplica por tarjeta igual).
+  //   - Un pedido a la vez por contenedor (tarjetas o cuerpo entero): las
+  //     respuestas se aplican en el orden en que se pidieron, así una vieja no
+  //     pisa a una nueva. El tick que llega con un pedido en vuelo queda
+  //     anotado y se pide al terminar: el último tick siempre llega a pantalla.
+  // El trigger del contenedor sigue siendo `md-update from:body, every 30s`
+  // (+ `refresh`): con un app.js viejo en caché la página anda como antes.
+  var CARDS_TIMEOUT_MS = 8000;      // plazo total del pedido de tarjetas (como el delta)
+  var CARDS_FULL_MAX_MS = 40000;    // un pedido completo "en vuelo" más viejo que esto se da por perdido
+  var cardsSt = {};                 // por id de contenedor: { busy, full, pend }
+  function cardsEstado(scope) {
+    var k = scope.id || 'x';
+    return cardsSt[k] || (cardsSt[k] = { busy: false, full: 0, pend: false });
+  }
+  function cardsEsScope(el) { return !!(el && el.hasAttribute && el.hasAttribute('data-cards-scope')); }
+  function cardsHuellas(scope) {
+    var cs = scope.querySelectorAll('[data-card]'), out = [];
+    for (var i = 0; i < cs.length; i++) out.push(cs[i].getAttribute('data-card') + ':' + (cs[i].getAttribute('data-h') || ''));
+    return out.join(',');
+  }
+  function cardsFull(scope) {
+    if (window.htmx) window.htmx.trigger(scope, 'refresh');
+  }
+  // Aplica `html` (tarjetas) sobre el contenedor. `parcial` = la respuesta trae
+  // sólo algunas tarjetas (cada una tiene que existir en pantalla); si no, es
+  // el cuerpo entero (mismo conjunto y orden que en pantalla). Devuelve false
+  // sin tocar nada cuando no se puede aplicar por tarjeta → swap completo.
+  function cardsAplicar(scope, html, parcial) {
+    var viejas = scope.querySelectorAll('[data-card]'), porId = {}, i, k;
+    if (!viejas.length) return false;
+    for (i = 0; i < viejas.length; i++) porId[viejas[i].getAttribute('data-card')] = viejas[i];
+    var tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    var nuevas = tpl.content.querySelectorAll('[data-card]');
+    if (!nuevas.length) return false;                 // sin tarjetas (un error renderizado, otro formato)
+    if (parcial) {
+      for (i = 0; i < nuevas.length; i++) { if (!porId[nuevas[i].getAttribute('data-card')]) return false; }
+    } else {
+      if (nuevas.length !== viejas.length) return false;
+      for (i = 0; i < nuevas.length; i++) {
+        if (nuevas[i].getAttribute('data-card') !== viejas[i].getAttribute('data-card')) return false;
+      }
+      // misma armazón alrededor de las tarjetas (las grillas del contenedor)
+      var tc = tpl.content.children, sc = scope.children;
+      if (tc && sc && tc.length !== sc.length) return false;
+    }
+    // 1) qué cambió + lecturas de lo viejo (celdas para el flash, scroll
+    //    horizontal) ANTES de escribir nada: una sola pasada de layout.
+    var camb = [];
+    for (i = 0; i < nuevas.length; i++) {
+      var nu = nuevas[i], old = porId[nu.getAttribute('data-card')], h = nu.getAttribute('data-h');
+      if (h && h === old.getAttribute('data-h')) continue;
+      var os = old.querySelectorAll('.table-scroll'), sl = [];
+      for (k = 0; k < os.length; k++) sl.push(os[k].scrollLeft || 0);
+      camb.push({ old: old, nu: nu, snap: snapshot(old), sl: sl });
+    }
+    if (!camb.length) return true;                    // todo igual: el DOM no se toca
+    // 2) reemplazo en el lugar + diff de flashes de cada tarjeta nueva
+    var ids = [];
+    for (i = 0; i < camb.length; i++) {
+      camb[i].old.replaceWith(camb[i].nu);
+      flashDiff(camb[i].nu, camb[i].snap);
+      ids.push(camb[i].nu.getAttribute('data-card'));
+    }
+    // 3) lo que el swap de htmx le daba al contenido nuevo, sólo en estas
+    //    tarjetas y antes del primer paint: ⧉ de copiar tabla, hx-* (si
+    //    alguna los tuviera), anchos congelados (ratchet por id de tabla, todas
+    //    las tablas en una pasada) y el scroll horizontal que tenía.
+    var conEv = typeof CustomEvent === 'function', vivas = [];
+    for (i = 0; i < camb.length; i++) {
+      var c = camb[i].nu;
+      vivas.push(c);
+      if (conEv) {
+        try { document.body.dispatchEvent(new CustomEvent('tables:injected', { detail: { root: c } })); } catch (e) { /* noop */ }
+      }
+      if (window.htmx && window.htmx.process) window.htmx.process(c);
+    }
+    if (window.__anchosCol) window.__anchosCol.todas(vivas);
+    for (i = 0; i < camb.length; i++) {
+      var ns = camb[i].nu.querySelectorAll('.table-scroll'), sl2 = camb[i].sl;
+      for (k = 0; k < ns.length && k < sl2.length; k++) { if (sl2[k]) ns[k].scrollLeft = sl2[k]; }
+    }
+    flashFlush();
+    // El skip de swaps idénticos compara contra el último cuerpo ENTERO que
+    // vio: después de un cambio parcial ya no describe lo que hay en pantalla.
+    if (parcial) scope.__lastHtml = null;
+    if (conEv) {
+      try { document.body.dispatchEvent(new CustomEvent('cards:aplicadas', { detail: { scope: scope, ids: ids } })); } catch (e) { /* noop */ }
+    }
+    return true;
+  }
+  function cardsTick(scope) {
+    var url = scope.getAttribute('data-cards'), st = cardsEstado(scope);
+    if (!url) { cardsFull(scope); return; }
+    if (st.busy || (st.full > 0 && Date.now() - st.full < CARDS_FULL_MAX_MS)) { st.pend = true; return; }
+    st.busy = true;
+    st.pend = false;
+    fetchTexto(url + (url.indexOf('?') >= 0 ? '&' : '?') + 'h=' + encodeURIComponent(cardsHuellas(scope)),
+               { credentials: 'same-origin', headers: { 'X-Cards': '1' } }, CARDS_TIMEOUT_MS)
+      .then(function (x) {
+        st.busy = false;                               // antes del `refresh`: ese pedido no es "con tarjetas en vuelo"
+        if (!x.r.ok || x.r.headers.get('X-Full') === '1') { cardsFull(scope); return; }
+        if (x.r.status === 204 || !x.txt || !x.txt.trim()) return;     // nada cambió: no se toca el DOM
+        if (!cardsAplicar(scope, x.txt, true)) cardsFull(scope);
+      })
+      .catch(function () { st.busy = false; cardsFull(scope); })
+      .then(function () {
+        // llegó un tick mientras tanto: se pide ahora (si salió un pedido
+        // completo, lo hace su afterRequest)
+        if (st.pend && !st.full && !document.hidden) cardsTick(scope);
+      });
+  }
+  // htmx:beforeRequest del contenedor (lo llama el guard de pestaña oculta,
+  // más arriba, sólo con la pestaña visible).
+  function cardsAntesDePedir(e, ev) {
+    var scope = e.detail && e.detail.elt;
+    if (!cardsEsScope(scope)) return;
+    var tipo = ev && ev.type;
+    if (tipo === 'md-update') {
+      if (!scope.getAttribute('data-cards')) return;   // sin ruta de tarjetas: sigue el pedido del cuerpo entero
+      e.preventDefault();
+      cardsTick(scope);
+    } else if ((!ev || tipo === 'hx:poll:trigger') && cardsEstado(scope).busy) {
+      // El respaldo `every 30s` (htmx lo dispara sin evento) con un pedido de
+      // tarjetas en vuelo: no hace falta, vuelve en su próxima vuelta.
+      e.preventDefault();
+    }
+  }
+  function cardsAntesDelSwap(evt) {
+    var d = evt.detail;
+    if (!d || d.shouldSwap === false || d.isError) return;     // idéntico al último / error
+    if (!cardsEsScope(d.target) || typeof d.serverResponse !== 'string') return;
+    var ok = false;
+    try { ok = cardsAplicar(d.target, d.serverResponse, false); } catch (e) { ok = false; }   // ante la duda, swap completo
+    if (ok) d.shouldSwap = false;
+  }
+  document.body.addEventListener('htmx:beforeSend', function (e) {
+    var scope = e.detail && e.detail.elt;
+    if (cardsEsScope(scope)) cardsEstado(scope).full = Date.now();
+  });
+  document.body.addEventListener('htmx:afterRequest', function (e) {
+    var scope = e.detail && e.detail.elt;
+    if (!cardsEsScope(scope)) return;
+    var st = cardsEstado(scope);
+    st.full = 0;
+    if (st.pend && !document.hidden) cardsTick(scope);
+  });
+  window.__tarjetas = { tick: cardsTick, aplicar: cardsAplicar, huellas: cardsHuellas, estado: cardsEstado };   // tests
 })();
 
 // ── Anchos de columna estables en las tablas live (ratchet) ───────────────
@@ -820,11 +1055,53 @@ window.lsSet = function (k, v) {
       aplicar(tbl, cab, memo[k]);
     }
   }
+  // Varias tablas de una pasada, por FASES: primero todo lo que escribe
+  // (anchos memorizados + data-cols-fijas), después todo lo que lee (¿alguna
+  // celda desborda?). Con `congelar` tabla por tabla cada una forzaba su
+  // pasada de layout (escribir sus anchos → leer si desborda → escribir los
+  // de la siguiente…): en Inicio, una por cada una de sus 9 tablas en cada
+  // swap; así es UNA en total, sea el swap completo o las tarjetas que
+  // cambiaron en un tick. Sólo la tabla sin anchos memorizados (primer render
+  // de ese juego de columnas) necesita estar visible y medirse; una que
+  // desborda se re-mide al final (ratchet), como siempre.
+  function congelarVarias(ts) {
+    var pend = [], i, p;
+    for (i = 0; i < ts.length; i++) {
+      var tbl = ts[i], cab = ths(tbl);
+      if (!cab.length) continue;
+      var k = clave(tbl, cab), ws = memo[k];
+      if (!ws) {
+        if (!visible(tbl)) continue;
+        ws = medir(tbl, cab);
+        if (!ws.some(function (w) { return w > 0; })) continue;   // sin layout (pestaña oculta): no tocar
+        memo[k] = ws;
+      }
+      pend.push({ tbl: tbl, cab: cab, k: k, ws: ws, desb: false });
+    }
+    for (i = 0; i < pend.length; i++) aplicar(pend[i].tbl, pend[i].cab, pend[i].ws);
+    for (i = 0; i < pend.length; i++) {
+      p = pend[i];
+      p.desb = desborda(p.tbl.tBodies[0] ? p.tbl.tBodies[0].rows : []);
+    }
+    for (i = 0; i < pend.length; i++) {
+      p = pend[i];
+      if (!p.desb) continue;
+      memo[p.k] = maximo(p.ws, medir(p.tbl, p.cab));
+      aplicar(p.tbl, p.cab, memo[p.k]);
+    }
+  }
+  // `root`: un elemento o una lista de elementos (las tarjetas que cambiaron).
   function todas(root) {
-    if (!root || !root.querySelectorAll) return;
-    var ts = root.querySelectorAll(SEL);
-    for (var i = 0; i < ts.length; i++) congelar(ts[i]);
-    if (root.matches && root.matches(SEL)) congelar(root);
+    var roots = (root && typeof root.length === 'number' && !root.querySelectorAll) ? root : [root];
+    var ts = [];
+    for (var r = 0; r < roots.length; r++) {
+      var el = roots[r];
+      if (!el || !el.querySelectorAll) continue;
+      var q = el.querySelectorAll(SEL);
+      for (var i = 0; i < q.length; i++) ts.push(q[i]);
+      if (el.matches && el.matches(SEL)) ts.push(el);
+    }
+    if (ts.length) congelarVarias(ts);
   }
   // Nodo vivo del swap: detail.target, salvo en un outerHTML sobre sí mismo
   // (el libro), donde ese nodo ya no está en el DOM y el nuevo es evt.target.
@@ -1706,7 +1983,8 @@ document.addEventListener('change', function (e) {
 (function () {
   if (typeof fetch !== "function" || !document.body) return;
   var KEYS = ["yas_theme", "fx_rail", "book-y", "pos_fondo", "graf_tabla_open", "graf_emis", "graf_emis_open",
-              "graf_emis_ref", "hc_labels", "curvas_combos", "ck_recent", "qp_excl"];
+              "graf_emis_ref", "hc_labels", "curvas_combos", "ck_recent", "qp_excl",
+              "tbl_densidad"];
   var visto = {}, listo = false;
   function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -2104,10 +2382,15 @@ document.addEventListener('change', function (e) {
   function tsvOf(tables) {
     var out = [];
     tables.forEach(function (table) {
+      // Columnas que no se ven (ocultas por vacías o con los tildes OCLH / MAE):
+      // se copia lo que se ve, igual que el CSV. La regla vive en el bloque
+      // "Encabezado en una línea + tablas densas" (window.yvColsOcultas).
+      var oc = window.yvColsOcultas ? window.yvColsOcultas(table) : null;
       table.querySelectorAll('tr').forEach(function (tr) {
         if (tr.style && tr.style.display === 'none') return;
         var row = [];
         tr.querySelectorAll('th,td').forEach(function (c) {
+          if (oc && tr.cells.length === oc.n && oc.idx[c.cellIndex]) return;
           var t = c.innerText;
           if (!t) t = c.textContent || '';
           row.push(t.replace(/\s+/g, ' ').trim());
@@ -2908,5 +3191,172 @@ document.addEventListener('change', function (e) {
     if ((n === 'curve' || n === 'plazo' || n === 'leg') && e.target.closest && e.target.closest('.curves') &&
         document.getElementById('curve-table') && Object.keys(wi).length) pedir();
   });
+})();
+
+// ── Encabezado en una línea + tablas densas (10/12) ─────────────────────────
+// El HTML de cada <tr> de Curvas / Mercado está memoizado por fila en el
+// server y Mercado lo reemplaza por delta: nada de esto toca la fila. La
+// plantilla de la TABLA pone clases (`tbl-dens`, `oc-N`, data-conv, data-oc),
+// el CSS hace el resto y acá queda lo que necesita al usuario o a una fila
+// que cambió:
+//  1. «? Cómo se usa» (partials/_page_head.html, un <details>): Esc lo cierra
+//     y devuelve el foco al botón.
+//  2. Compacta / Cómoda: <html data-densidad="comoda"> (compacta = sin
+//     atributo). Un script del encabezado lo pone ANTES de dibujar la tabla;
+//     acá van el click, el guardado (localStorage `tbl_densidad`, que viaja a
+//     /prefs con el resto) y la re-medida de los anchos congelados, porque el
+//     padding horizontal cambia con la densidad.
+//  3. Convención de la TNA como tooltip de la celda: el <span class="conv">
+//     sigue en la fila, oculto por CSS; el `title` se pone recién al pasar el
+//     mouse (cero trabajo por swap).
+//  4. Columnas que la tabla ocultó por vacías: si una fila trae dato (delta
+//     de Mercado, what-if de Curvas) la columna vuelve con `ver-N` en el PADRE
+//     de la tabla — sin id, htmx no le repone los atributos al asentar el
+//     swap — y el aviso del pie se actualiza.
+//  5. `yvColsOcultas(table)`: las columnas que no se ven, para que ⧉ copie lo
+//     mismo que baja el CSV.
+// Funciones en `window.yvTablas` para tests/ui_pages_harness.cjs.
+(function () {
+  var KEY = 'tbl_densidad';
+  var root = document.documentElement;
+
+  // 1 ─ ayuda de la pantalla
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || !e.target || !e.target.closest) return;
+    var d = e.target.closest('details.ph-help');
+    if (!d || !d.open) return;
+    d.open = false;
+    var s = d.querySelector('summary');
+    if (s && s.focus) s.focus();
+  });
+
+  // 2 ─ densidad de las tablas
+  function leer() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  function actual() { return root.getAttribute('data-densidad') === 'comoda' ? 'comoda' : 'compacta'; }
+  function marcar() {
+    var v = actual(), bs = document.querySelectorAll('[data-dens-set]');
+    for (var i = 0; i < bs.length; i++) {
+      bs[i].setAttribute('aria-pressed', bs[i].getAttribute('data-dens-set') === v ? 'true' : 'false');
+    }
+  }
+  // Los anchos de columna congelados se midieron con el padding de la otra
+  // densidad: se olvidan y se miden de nuevo (una vez, al cambiar).
+  function remedir() {
+    var a = window.__anchosCol;
+    if (!a) return;
+    for (var k in a._memo) { if (Object.prototype.hasOwnProperty.call(a._memo, k)) delete a._memo[k]; }
+    a.todas(document);
+  }
+  function poner(v, guardar) {
+    v = v === 'comoda' ? 'comoda' : 'compacta';
+    var cambia = actual() !== v;
+    if (v === 'comoda') root.setAttribute('data-densidad', 'comoda'); else root.removeAttribute('data-densidad');
+    if (guardar) {
+      try { localStorage.setItem(KEY, v); } catch (e) { /* storage bloqueado: vale para esta página */ }
+      if (window.yvPrefsPush) window.yvPrefsPush();
+    }
+    marcar();
+    if (cambia) remedir();
+    return cambia;
+  }
+  // Lo guardado manda sobre lo que hay: otra pestaña, o una PC nueva donde
+  // /prefs completa el localStorage un rato después de cargar la página.
+  function sincronizar() {
+    var v = leer();
+    if (v && v !== actual()) poner(v, false); else marcar();
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('[data-dens-set]');
+    if (b) poner(b.getAttribute('data-dens-set'), true);
+  });
+  sincronizar();
+  setTimeout(sincronizar, 1500);
+  setTimeout(sincronizar, 6000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) sincronizar(); });
+
+  // 3 ─ convención de la TNA de cada bono, como tooltip
+  document.addEventListener('mouseover', function (e) {
+    var td = e.target && e.target.closest && e.target.closest('td.c-tna');
+    if (!td || td.getAttribute('title')) return;
+    var sp = td.querySelector('.conv');
+    var t = sp ? (sp.textContent || '').trim() : '';
+    if (t) td.setAttribute('title', 'Convención de la TNA: ' + t);
+  });
+
+  // 4 ─ columnas ocultas por vacías que reciben dato
+  function vacio(t) {
+    t = (t == null ? '' : String(t)).replace(/\s+/g, '');
+    return t === '' || t === '—' || t === '·' || t === '-';
+  }
+  // data-oc = "10:5D %;21,22,23,24:MAE" → [{ cols: [10], nombre: '5D %' }, …].
+  // La primera columna de cada grupo es la que se vigila; las demás vuelven con ella.
+  function grupos(spec) {
+    var out = [], ps = String(spec || '').split(';');
+    for (var i = 0; i < ps.length; i++) {
+      var k = ps[i].indexOf(':');
+      if (k < 0) continue;
+      var cs = ps[i].slice(0, k).split(','), ns = [];
+      for (var j = 0; j < cs.length; j++) { var n = parseInt(cs[j], 10); if (n > 0) ns.push(n); }
+      if (ns.length) out.push({ cols: ns, nombre: ps[i].slice(k + 1).trim() });
+    }
+    return out;
+  }
+  function nota(tbl, quedan) {
+    var card = tbl.closest ? tbl.closest('.card') : null;
+    var n = card && card.querySelector ? card.querySelector('[data-oc-nota]') : null;
+    if (!n) return;
+    if (!quedan.length) { n.hidden = true; return; }
+    n.textContent = quedan.join(' y ') + (quedan.length > 1 ? ' ocultas: ' : ' oculta: ') + (n.getAttribute('data-oc-suf') || '');
+  }
+  function revisar(tbl) {
+    if (!tbl || !tbl.getAttribute) return false;
+    var spec = tbl.getAttribute('data-oc');
+    if (!spec) return false;
+    var p = tbl.parentNode, body = tbl.tBodies && tbl.tBodies[0];
+    if (!p || !p.classList || !body) return false;
+    var gs = grupos(spec), rows = body.rows, quedan = [], cambio = false;
+    for (var g = 0; g < gs.length; g++) {
+      var c0 = gs[g].cols[0];
+      if (!tbl.classList.contains('oc-' + c0) || p.classList.contains('ver-' + c0)) continue;   // no está oculta
+      var hay = false;
+      for (var r = 0; r < rows.length && !hay; r++) {
+        var c = rows[r].cells[c0 - 1];
+        if (c && !vacio(c.textContent)) hay = true;
+      }
+      if (!hay) { quedan.push(gs[g].nombre); continue; }
+      for (var j = 0; j < gs[g].cols.length; j++) p.classList.add('ver-' + gs[g].cols[j]);
+      cambio = true;
+    }
+    if (!cambio) return false;
+    nota(tbl, quedan);
+    // La columna que vuelve entra a los anchos congelados (su ancho guardado
+    // era 0: la celda desborda y el ratchet la mide una vez).
+    if (window.__anchosCol) window.__anchosCol.congelar(tbl);
+    return true;
+  }
+  if (document.body) {
+    document.body.addEventListener('tables:delta', function (e) { revisar(e.detail && e.detail.table); });
+    // el what-if de Curvas pinta sobre la fila después de cada swap y avisa con este evento
+    document.body.addEventListener('cv-whatif', function () { revisar(document.getElementById('curve-tbl')); });
+  }
+
+  // 5 ─ columnas que no se ven, para «copiar tabla» (⧉)
+  // { n: columnas de la cabecera, idx: { índice: true } } o null si se ven
+  // todas. Sólo con una cabecera de UNA fila sin colspan (si no, el índice de
+  // la celda no es el de la columna y se copia todo, como siempre).
+  window.yvColsOcultas = function (table) {
+    var head = (table && table.tHead && table.tHead.rows.length === 1) ? table.tHead.rows[0] : null;
+    if (!head || !window.getComputedStyle) return null;
+    var idx = {}, alguna = false;
+    for (var i = 0; i < head.cells.length; i++) {
+      var c = head.cells[i], d = '';
+      if (c.colSpan > 1) return null;
+      try { d = window.getComputedStyle(c).display; } catch (e) { d = ''; }
+      if (d === 'none') { idx[i] = true; alguna = true; }
+    }
+    return alguna ? { n: head.cells.length, idx: idx } : null;
+  };
+
+  window.yvTablas = { vacio: vacio, grupos: grupos, revisar: revisar, densidad: poner, actual: actual, sincronizar: sincronizar };
 })();
 

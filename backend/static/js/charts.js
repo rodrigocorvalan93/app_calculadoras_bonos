@@ -704,9 +704,41 @@ if (typeof window !== "undefined") window.yvCharts = yvCharts;
     // respuesta que se dibuja es la del refresh y tiene que recrear igual (si
     // no, quedaba el eje "TIREA (%)" con datos de TEM y el zoom de la curva
     // anterior).
+    //
+    // La curva NSS llega "cuando está" (10/12): el server ya no la ajusta en
+    // el pedido (scipy: hasta 250 ms con el GIL tomado en una curva de 6
+    // bonos, por tick) — manda la última que tiene y la re-ajusta de fondo.
+    // La PRIMERA vez de una selección puede no tenerla todavía: responde con
+    // los puntos y `nss_pend`. El gráfico y la tabla se dibujan igual (la
+    // línea va vacía y las ★ miden contra el bono, no contra la curva), un
+    // cartelito dice «Ajustando la curva…» y se vuelve a pedir: a los 300 ms
+    // (un ajuste que converge ya está) y después cada 700, a lo sumo
+    // NSS_PEND_MAX veces seguidas por selección (no hay loop: después sigue
+    // el refresh en vivo de siempre, que la trae cuando esté). Nunca con la
+    // pestaña oculta.
     var loadGen = 0, loadCtrl = null, LOAD_TIMEOUT_MS = 20000, recrearPend = false;
+    var NSS_PEND_MS = [300, 700], NSS_PEND_MAX = 8, nssPendN = 0, nssPendT = null;
+    var nssNota = document.createElement("div");
+    nssNota.className = "graf-nss-pend";
+    nssNota.textContent = "Ajustando la curva…";
+    nssNota.style.cssText = "position:absolute;left:64px;top:14px;pointer-events:none;background:var(--bg);" +
+      "border:1px solid var(--border);border-radius:6px;padding:2px 8px;font-size:var(--fs-sm,11px);display:none;z-index:5;color:var(--text-muted)";
+    box.appendChild(nssNota);
+    function nssPendiente(j) {
+      var pend = !!(j && j.nss_pend && j.n);
+      nssNota.style.display = pend ? "block" : "none";
+      if (!pend) { nssPendN = 0; return; }
+      if (nssPendN >= NSS_PEND_MAX) return;        // ya insistió: sigue el refresh en vivo
+      nssPendT = setTimeout(function () {
+        nssPendT = null;
+        if (document.hidden || !document.getElementById("grafico-uplot")) return;
+        load(false);
+      }, NSS_PEND_MS[nssPendN ? 1 : 0]);
+      nssPendN++;
+    }
     function load(recreate) {
-      if (recreate) recrearPend = true;
+      if (recreate) { recrearPend = true; nssPendN = 0; }
+      if (nssPendT) { clearTimeout(nssPendT); nssPendT = null; }   // este pedido ya la trae (o la vuelve a agendar)
       var mine = ++loadGen;
       if (loadCtrl) { try { loadCtrl.abort(); } catch (e) { /* noop */ } }
       var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
@@ -718,6 +750,7 @@ if (typeof window !== "undefined") window.yvCharts = yvCharts;
           if (mine !== loadGen) return;
           var rec = recrearPend; recrearPend = false;
           lastJ = j; render(j, rec);
+          nssPendiente(j);
         })
         .catch(function () { /* sin red / abortado → mantiene el último chart */ })
         .then(function () { if (tm) clearTimeout(tm); if (loadCtrl === ctrl) loadCtrl = null; });
@@ -1532,10 +1565,15 @@ if (typeof window !== "undefined") window.yvCharts = yvCharts;
     if (fuente && fuente !== "byma") url += "&fuente=" + encodeURIComponent(fuente);
     return fetch(url)
       .then(function (r) { return r.json(); })
-      .then(function (d) { cache[key] = { t: Date.now(), data: d }; return d; });
+      .then(function (d) {
+        // `nss_pend`: la curva todavía se está ajustando de fondo (10/12) —
+        // esa respuesta no se guarda, así el re-dibujo la vuelve a pedir.
+        if (d && d.nss_pend) delete cache[key]; else cache[key] = { t: Date.now(), data: d };
+        return d;
+      });
   }
 
-  function draw(el) {
+  function draw(el, intento) {
     if (typeof uPlot === "undefined") return;
     var curve = el.dataset.curve, plazo = el.dataset.plazo || "24hs";
     var pts;
@@ -1543,6 +1581,14 @@ if (typeof window !== "undefined") window.yvCharts = yvCharts;
     if (!curve || !pts.length) return;
     var fuente = el.dataset.fuente || "byma";
     getData(curve, plazo, fuente).then(function (d) {
+      // Sin curva todavía: se dibujan los puntos y se vuelve a pedir en un
+      // rato (a lo sumo 4 veces por caja; una caja que htmx ya reemplazó no).
+      if (d && d.nss_pend && (intento || 0) < 4) {
+        setTimeout(function () {
+          if (el.isConnected === false || el.dataset.curve !== curve || (el.dataset.fuente || "byma") !== fuente) return;
+          draw(el, (intento || 0) + 1);
+        }, intento ? 700 : 300);
+      }
       if (!d || !d.n) { el.innerHTML = '<p class="muted" style="font-size:12px">Sin puntos con cotización en la curva.</p>'; return; }
       // Merge: eje x = xs de la curva + las durations de los bonos resaltados.
       var xs = d.xs.slice();

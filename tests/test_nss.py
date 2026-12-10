@@ -84,8 +84,13 @@ async def test_graficos_estimate_endpoint() -> None:
         store.update_from_md(syms.md_symbol(c, "24hs"),
                              {"LA": {"price": 95.0 + i * 0.7}, "CL": {"price": 94.9 + i * 0.7},
                               "EV": 2e7, "NV": 2e5})
+    from backend.routes import curves as rc
+    rc._REG_MEMO.clear()            # sin la regresión que haya dejado otro test para esta curva
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         svg = await ac.get("/graficos/svg?curve=cer&only_quoting=false")
+        # La regresión se ajusta de fondo (10/12): la primera vez de una curva
+        # ningún pedido la espera. Se deja terminar y se pide la estimación.
+        await rc.regresiones_en_curso()
         est = await ac.get("/graficos/estimate?curve=cer&only_quoting=false&duration=1,5")
     assert svg.status_code == 200
     assert est.status_code == 200

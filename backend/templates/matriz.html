@@ -1,13 +1,17 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Matriz{% endblock %}
 {% block tab_matriz %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Matriz de tenencias</h1>
-    <p class="muted">Especies × fondos. Por defecto en VN (nominales); podés cambiar a % sobre PN o ver las dos cosas en cada celda (VN y %).</p>
-  </header>
+  {% call page_head("Matriz de tenencias", "Qué fondo tiene cada especie: una fila por especie, una columna por fondo.") %}
+    <ul>
+      <li><b>Ver</b>: nominales (VN), % sobre el patrimonio del fondo, o las dos cosas en cada celda (VN y %).</li>
+      <li><b>Buscar especie</b> filtra al instante por ticker o por nombre. Debajo aparece el detalle fondo por fondo, listo para copiar y pegar en Excel.</li>
+      <li>«↻ Actualizar» vuelve a leer las carteras.</li>
+    </ul>
+  {% endcall %}
 
   {% if status and not status.loaded %}
     <div class="alert">No se cargaron las posiciones: {{ status.error or "archivo no encontrado" }}</div>

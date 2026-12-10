@@ -1,19 +1,22 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_icons.html" import icon %}
 {% block title %}Escenario{% endblock %}
 {% block tab_escenario %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Escenario — retorno esperado en pesos</h1>
-    <p class="muted">Comparador multi-activo a un horizonte. Por categoría, el
-      <b>total return en pesos</b> = <b>Carry</b> (cupón/rolldown + proyección CER/UVA/deva A3500 +
-      apreciación CCL/MEP) + <b>Ganancia de capital</b> (compresión/ampliación de TIR). Los hard-dollar
-      llevan overlay de deva propia (CCL en globales, MEP en bonares). La TIR de salida se fija por
-      categoría (plana) con pendiente opcional por duration, y se edita por bono. <b>On-demand</b> —
-      apretá <b>Calcular</b>.</p>
-  </header>
+  {% call page_head("Escenario — retorno esperado en pesos", "Cuánto rendiría cada tipo de activo, en pesos, hasta una fecha y con tus supuestos.") %}
+    <p>Compara categorías de activos a un horizonte. El retorno total en pesos se separa en <b>carry</b> (cupón y paso del tiempo, más inflación, devaluación del oficial o suba del dólar según el activo) y <b>ganancia de capital</b> (si la TIR comprime o amplía). Los bonos en dólares suman la suba de su dólar: CCL en los globales, MEP en los bonares.</p>
+    <ul>
+      <li>Elegí plazo, <b>fecha terminal</b> y la tasa de caución (el costo de fondeo).</li>
+      <li><b>Senderos mensuales</b>: inflación, devaluación del oficial, CCL, MEP y TAMAR, mes a mes. Vienen cargados con las proyecciones vigentes y los futuros. Lo que editás queda fijo y guardado; «↺ defaults» lo devuelve.</li>
+      <li>Guardá un juego de supuestos con nombre («guardar como…») y cargalo cuando quieras.</li>
+      <li><b>Exit YTM</b>: la TIR a la que suponés que sale cada categoría. Viene con la de hoy (sin cambio de tasas = carry puro). La <b>pendiente</b> la inclina según la duration, y en el resultado se puede cambiar bono por bono.</li>
+      <li>Destildá una categoría para sacarla de la comparación.</li>
+      <li>Nada se calcula hasta que tocás <b>Calcular</b>.</li>
+    </ul>
+  {% endcall %}
 
   <div class="curve-picker card">
    <div class="card-body">

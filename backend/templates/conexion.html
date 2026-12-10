@@ -1,17 +1,23 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Conexión{% endblock %}
 
 {% block content %}
 <section class="curves" style="max-width:760px">
-  <header class="yas-header">
-    <h1>Conexión · broker BYMA</h1>
-    <p class="muted">El mismo feed de BYMA lo intermedian varios brokers (XOMS).
-    {% if es_su %}Elegí el endpoint, poné usuario/clave (si los dejás vacíos se usan los de
-    <code>secrets.txt</code>) y reconectá <strong>sin reiniciar la app</strong>.
-    {% else %}Si el feed se cayó, elegí otro broker y reconectá <strong>sin reiniciar la app</strong>.
-    Podés poner tu usuario/clave del broker; vacíos, se usan los de la casa. Ojo: la
-    conexión es compartida — el cambio aplica para todos los usuarios.{% endif %}</p>
-  </header>
+  {% call page_head("Conexión · broker BYMA", "De qué broker llegan los precios y cómo reconectar si se cortan.") %}
+    <p>Los precios de BYMA llegan a través de un broker; varios ofrecen el mismo servicio.</p>
+    <ul>
+      {% if es_su %}
+      <li>Elegí el broker (o escribí su dirección), poné usuario y clave y reconectá: <strong>no hace falta reiniciar la app</strong>. Con usuario y clave vacíos se usan los de <code>secrets.txt</code>.</li>
+      {% else %}
+      <li>Si se cortaron los precios, elegí otro broker de la lista y reconectá: <strong>no hace falta reiniciar la app</strong>.</li>
+      <li>Podés poner tu usuario y clave del broker; vacíos, se usan los de la casa.</li>
+      {% endif %}
+      <li>La conexión es una sola para todos: el cambio vale para todos los usuarios.</li>
+      <li>Después de reconectar esperá unos segundos: el estado de abajo pasa solo de «Conectando…» a en vivo. No hace falta apretar de nuevo.</li>
+      <li>«Reprobar símbolos rechazados» vuelve a pedir los instrumentos que el broker no aceptó.</li>
+    </ul>
+  {% endcall %}
 
   {# El form vive en partials/conexion_form.html: la respuesta de un login OK
      lo vuelve a mandar fuera de banda (el navegador recién entonces ofrece

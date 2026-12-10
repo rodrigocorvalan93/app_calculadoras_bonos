@@ -1,14 +1,25 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_estados.html" import skeleton %}
 {% block title %}Curvas{% endblock %}
 {% block tab_curves %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Curvas</h1>
-    <p class="muted">Bid / Last / Ask provienen del store en memoria alimentado por el WS al broker. En vivo: se actualiza con cada tick del feed (respaldo cada 30 s). <strong>What-if</strong>: click en un <strong>Last</strong> para probar otro precio — la fila muestra qué rinde y el punto aparece en rojo en el gráfico de abajo.</p>
-  </header>
+  {% call page_head("Curvas", "Precio, tasas y puntas de cada bono de la curva, con su gráfico debajo. En vivo.", densidad=true) %}
+    <ul>
+      <li>Elegí la <b>curva</b> y el <b>plazo</b> (24hs o CI). «Solo con cotización» saca los bonos sin precio.</li>
+      <li><b>Probar otro precio</b>: click en el <b>Last</b> de una fila, escribí el precio y Enter. La fila muestra qué rinde a ese precio (verde = más caro que el mercado, rojo = más barato) y el punto aparece en rojo en el gráfico. Esc cancela, dejarlo vacío vuelve al mercado y «limpiar» quita todos.</li>
+      <li>Click en el título de una columna para ordenar. «filtrar ticker…» y «+ filtro» (por ejemplo TIREA ≤ 60) dejan sólo lo que buscás.</li>
+      <li><b>TNA</b>: si todos los bonos de la tabla usan la misma convención, va en el título de la columna; si no, pasá el mouse por la TNA de cada bono.</li>
+      <li>Una columna que no usa ningún bono de la curva (Margen, si no hay tasa variable) se oculta sola y la tabla lo avisa abajo.</li>
+      <li><b>Leg (FX)</b>: mirá cada bono por su especie en pesos, MEP o cable. «TIR pata USD / USB» elige si la pata cruzada se reconvierte por el canje o va al precio que entra.</li>
+      <li><b>Combinar curvas</b>: tildá dos o más para verlas juntas y guardá la combinación con un nombre.</li>
+      <li><b>Gráfico</b>: compra, último y venta de cada bono. Arrastrá para hacer zoom y doble click para volver. Con «regresión NSS» tildada, el mouse sobre un punto dice a cuántos puntos básicos está de la curva.</li>
+      <li>Click en un código lo abre en YAS; un ⚠ al lado avisa una orden fuera de lo normal en el libro. «⤓ CSV» baja la tabla y ⧉ la copia para Excel, las dos tal como se ve.</li>
+      <li><b>Compacta / Cómoda</b> cambia el alto de las filas acá, en Mercado y en Inicio. Queda guardado en tu usuario.</li>
+    </ul>
+  {% endcall %}
 
   <div class="curve-picker card">
     <div class="card-body">

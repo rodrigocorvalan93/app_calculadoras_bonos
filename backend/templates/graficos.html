@@ -1,14 +1,25 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_estados.html" import skeleton %}
 {% block title %}Gráficos{% endblock %}
 {% block tab_graficos %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Gráficos · Tasa vs Duration</h1>
-    <p class="muted">Cada punto es un bono (x = Duration, y = <strong>TIREA</strong>, <strong>TEM</strong> o, para tasa variable, <strong>Margen</strong> sobre TAMAR/BADLAR según la métrica), con la <span style="color:#a78bfa">regresión NSS</span> ajustada en ese mismo espacio. Interactivo (uPlot): <strong>arrastrá para zoom</strong>, doble click para reset, <strong>hover</strong> sobre un punto para ver código · precio · fecha · TIR/TNA/TEM · duration, click en la leyenda para aislar. Se pueden <strong>comparar hasta 3 curvas</strong> (cada una con sus tickers). USD/USB en cyan, ARS en naranja. En vivo con cada tick del feed. <strong>Dur mín</strong> descarta near-maturity (p. ej. T30J6 que vence ya) y <strong>Excluir bonos</strong> saca códigos puntuales de la regresión.</p>
-  </header>
+  {% call page_head("Gráficos · Tasa vs Duration", "Cada bono de la curva como un punto (tasa contra duration), con su curva ajustada.") %}
+    <ul>
+      <li>Cada punto es un bono: a lo ancho la duration, a lo alto la <strong>métrica</strong> que elijas (TIREA, TEM o, en tasa variable, margen sobre TAMAR / BADLAR). La línea violeta es la <span style="color:#a78bfa">regresión NSS</span> de esos puntos.</li>
+      <li><strong>Arrastrá para hacer zoom</strong> y doble click para volver.</li>
+      <li>Pasá el mouse por un punto para ver código, precio, fecha, TIR, TNA, TEM y duration. Click en la leyenda deja una sola serie.</li>
+      <li><strong>Comparar con</strong>: sumá hasta 3 curvas, cada una con su color y sus tickers.</li>
+      <li>Los bonos en dólares van en celeste y los de pesos en naranja.</li>
+      <li><strong>Dur mín</strong> y <strong>Dur máx</strong> acotan el tramo: sirven para dejar afuera lo que vence ya (por ejemplo T30J6). <strong>Excluir bonos</strong> saca códigos puntuales de la regresión.</li>
+      <li><strong>Estimar @ Duration</strong>: escribí una duration y te dice la tasa de la curva en ese punto.</li>
+      <li><strong>Fuente</strong>: precios de BYMA o, para corporativos que operan poco, el vector de CAFCI.</li>
+      <li>Abajo podés cargar cortes de licitación para verlos como ★ y abrir la tabla con los bonos del gráfico.{% if request.state.is_superuser %} «Todas las curvas» muestra un gráfico chico por curva: click en su título para verla arriba.{% endif %}</li>
+      <li>En vivo: se actualiza solo con el mercado.</li>
+    </ul>
+  {% endcall %}
 
   <div class="curve-picker card">
     <div class="card-body">
@@ -160,7 +171,7 @@
     <div class="card-body graf-emis-body" id="graf-emis-body" hidden>
       <textarea id="graf-emis" rows="3" spellcheck="false" autocomplete="off"
                 placeholder="TMF27; 27,5; 0,5&#10;TML27; 29; 0,9"></textarea>
-      <p class="muted">Una por línea: <code>ticker; tasa; duration</code> (opcional <code>; nota</code>, p. ej. el precio de corte). La tasa va en la métrica del gráfico (TIREA / TEM / margen), tal cual sale del aviso de resultados — acá no se calcula nada. Cada corte aparece como ★ con su premio: contra la curva NSS y, si el ticker ya cotiza en el gráfico (match por nombre, también con sufijo de pata), contra la TIR offer del bono (o el último/cierre si no hay punta). Por defecto se dibuja el menor de los dos; el desplegable lo fija en curva o instrumento. En el hover van todas las distancias, incluido el bono más cercano por duration.</p>
+      <p class="muted">Una por línea: <code>ticker; tasa; duration</code> (opcional <code>; nota</code>, por ejemplo el precio de corte). La tasa va en la métrica del gráfico (TIREA / TEM / margen), tal cual sale del aviso de resultados: acá no se calcula nada. Cada corte se dibuja como ★ con su premio contra la curva y, si el bono ya cotiza en el gráfico, contra su TIR de venta (o el último, si no hay punta). Se dibuja el menor de los dos; «premio vs» lo fija en uno. Al pasar el mouse van todas las distancias y el bono más cercano por duration.</p>
     </div>
   </div>
 
@@ -185,7 +196,7 @@
       <div class="table-scroll">
         <table class="cashflows curve-table graf-tabla" id="graf-tabla"></table>
       </div>
-      <p class="muted">Misma data que el gráfico (precio, TIR, TNA, TEM y duration de la fuente elegida; con <em>Vector CAFCI</em> la TIR y la mod. duration del vector, sin precio ni puntas). Orden: duration ascendente; las curvas comparadas van después, cada una en su bloque. El ⧉ copia el cuadro para pegarlo en Excel.</p>
+      <p class="muted">Los mismos datos del gráfico, de la fuente elegida (con <em>Vector CAFCI</em>: TIR y duration modificada del vector, sin precio ni puntas). Ordenados por duration; las curvas comparadas van después, cada una en su bloque. El ⧉ copia el cuadro para pegarlo en Excel.</p>
     </div>
   </div>
 

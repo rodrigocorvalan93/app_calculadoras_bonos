@@ -1,9 +1,29 @@
 {% from "partials/_icons.html" import icon %}
 {% import "partials/_fx_macros.html" as fx %}
-{# ── Inicio: resumen del mercado (lo swapea entero el motor live) ────────────
+{# ── Inicio: resumen del mercado ─────────────────────────────────────────────
    Tres tipos de tarjeta: KPI (label · valor · var · var %), bonos por segmento
    y tablas (panel líder, futuros). Todas son <table class="cashflows"> para que
-   el diff de flashes de app.js (tabla + 1ª celda + columna) las vea. #}
+   el diff de flashes de app.js (tabla + 1ª celda + columna) las vea.
+
+   Cada tarjeta lleva su identidad (`data-card`) y la huella de su contenido
+   (`data-h`): el motor live de app.js ("paneles live por TARJETAS") reemplaza
+   sólo las que cambiaron. Si agregás una tarjeta, va adentro de
+   `call tarjeta(id, datos)`, con TODO lo que su HTML usa en `datos` (el server
+   no la vuelve a renderizar mientras esos datos sean iguales). Adentro del
+   contenedor sólo van las grillas y, en ellas, tarjetas. #}
+
+{# `tj` = services.inicio.Tarjetas del render (huellas + memo por tarjeta); sin
+   ella (un render suelto) la tarjeta sale igual, con la huella vacía. #}
+{% macro tarjeta(id, datos, cls="") -%}
+{%- set hecha = tj.previa(id, datos, cls) if tj is defined else none -%}
+{%- if hecha is none -%}
+  {%- set cuerpo = caller() -%}
+  {%- set h = tj.huella(cuerpo, cls) if tj is defined else "" -%}
+  {%- set hecha %}<div class="card ini-card{% if cls %} {{ cls }}{% endif %}" data-card="{{ id }}" data-h="{{ h }}">{{ cuerpo }}</div>{% endset -%}
+  {%- if tj is defined %}{% set _ = tj.anotar(id, datos, cls, h, hecha) %}{% endif -%}
+{%- endif -%}
+{{ hecha }}
+{%- endmacro %}
 
 {% macro kpi_table(rows) %}
 <table class="cashflows ini-kpi">
@@ -35,7 +55,7 @@
 {% endmacro %}
 
 {% macro bonos_card(c) %}
-<div class="card ini-card">
+{% call tarjeta(c.key, c) %}
   <div class="card-title"><span>{{ c.titulo }}</span><span class="card-title-aux">{{ c.sub }}</span></div>
   {% if c.filas %}
   {# id por tarjeta: el ratchet de anchos de app.js keyea por id + cabecera;
@@ -84,28 +104,28 @@
   {% else %}
   <div class="card-body muted u-note">Sin bonos con cotización en este segmento.</div>
   {% endif %}
-</div>
+{% endcall %}
 {% endmacro %}
 
 <div class="ini-grid">
-  <div class="card ini-card">
+  {% call tarjeta("tc", [plazo, tc]) %}
     <div class="card-title"><span>{{ icon("dollar") }} Tipos de cambio</span><span class="card-title-aux">plazo {{ plazo }} · <a href="/dolares">monitor →</a></span></div>
     {{ kpi_table(tc) }}
-  </div>
-  <div class="card ini-card">
+  {% endcall %}
+  {% call tarjeta("tasas", tasas) %}
     <div class="card-title"><span>{{ icon("chart-bar") }} Tasas</span><span class="card-title-aux">TNA · <a href="/tasas">monitor →</a></span></div>
     {{ kpi_table(tasas) }}
-  </div>
-  <div class="card ini-card">
+  {% endcall %}
+  {% call tarjeta("mercado", mercado) %}
     <div class="card-title"><span>{{ icon("chart-line") }} Mercado</span><span class="card-title-aux">MSCI Merval · riesgo país · CEDEARs</span></div>
     {{ kpi_table(mercado) }}
-  </div>
+  {% endcall %}
 </div>
 
 <div class="ini-grid">
   {{ bonos_card(bonos['globales']) }}
   {{ bonos_card(bonos['bonares']) }}
-  <div class="card ini-card ini-rows2">
+  {% call tarjeta("lideres", lideres, "ini-rows2") %}
     <div class="card-title"><span>Panel líder</span><span class="card-title-aux">MSCI Merval + componentes · <a href="/mercado?panel=lideres">Mercado →</a></span></div>
     {% if lideres %}
     <div class="table-scroll">
@@ -124,9 +144,9 @@
       </table>
     </div>
     {% else %}
-    <div class="card-body muted u-note">Sin acciones en el store todavía.</div>
+    <div class="card-body muted u-note">Todavía no llegaron precios de acciones.</div>
     {% endif %}
-  </div>
+  {% endcall %}
   {{ bonos_card(bonos['cer']) }}
   {{ bonos_card(bonos['lecap']) }}
 </div>
@@ -138,7 +158,7 @@
 </div>
 
 <div class="ini-grid">
-  <div class="card ini-card ini-span3">
+  {% call tarjeta("futuros", futuros, "ini-span3") %}
     <div class="card-title"><span>Futuros de dólar · A3 (ex ROFEX)</span><span class="card-title-aux">mayorista · tasa implícita vs oficial · <a href="/futuros">Futuros →</a></span></div>
     {% if futuros %}
     <div class="table-scroll">
@@ -157,5 +177,5 @@
     {% else %}
     <div class="card-body muted u-note">Sin futuros con precio en el store.</div>
     {% endif %}
-  </div>
+  {% endcall %}
 </div>

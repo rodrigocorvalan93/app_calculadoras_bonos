@@ -4,6 +4,12 @@
  * cada 1 s y sólo cuando la secuencia avanzó baja /excel/v1/snapshot; todas
  * las celdas suscritas se actualizan en batch desde ese único snapshot. Mismo
  * patrón seq→refresh que la web (static/js/app.js). Vanilla JS, sin libs.
+ *
+ * Desde v29 el snapshot se baja POR DIFERENCIAS: el primero viene completo y
+ * los siguientes piden `?since=<seq>&ts=<ts>` (la base que ya tenemos); el
+ * server manda sólo las filas que cambiaron y las secciones chicas que
+ * cambiaron, y acá se fusionan (snapFusionar). Si la base no le sirve al
+ * server, responde el completo de siempre.
  */
 /* global CustomFunctions, Office, OfficeRuntime, Excel */
 "use strict";
@@ -14,7 +20,7 @@
 // Versión corta: viaja en el header X-OMS-Build de cada pedido, así el server
 // (pantalla Salud de la app) sabe QUÉ versión del complemento tiene cada Excel
 // conectado y avisa cuando quedó una vieja en caché.
-var OMS_BUILD = "v28 · 2026-12-09 (diagnóstico: cada pedido lleva la versión del complemento y la pantalla Salud de la app dice si hay un Excel conectado, con qué versión y cuándo fue el último cálculo; OMS.PING() muestra además a qué servidor apunta este Excel. Antes v27: las funciones de cálculo — OMS.TIREA / PRECIO / TNA / MARGEN / DURATION / TR / CASHFLOW — ya no pueden quedar en #OCUPADO: cada pedido tiene plazo, se reintenta solo una vez y si tampoco responde la celda muestra el motivo; un pedido colgado ya no deja trabada la misma fórmula hasta recargar el complemento. Antes v26: OMS.CASHFLOW: cuadro de flujos de la ficha en spill — fecha de cupón y de pago hábil, intereses, amortización, ajuste y total; 'cpn' / 'pmt' elige qué fecha va primero, 'pendientes' (por cobrar, default) / 'todos' (cronograma completo), plazo o fecha de liquidación, fechas como texto o serial de Excel, nominales opcionales para la columna Monto. Antes v25: OMS.MACRO EN VIVO: la celda se actualiza sola cuando la app refresca el dato del BCRA — a3500 / badlar / tamar / cer / uva / inflamom / tamar5 / badlar5 viajan en la sección 'macro' del snapshot, como OMS.FX('a3500'); ya no hace falta tocar la celda ni Ctrl+Alt+F9; fila MACRO|<serie> en la hoja OMS_DATA del modo cruda. Antes: OMS.TABLA('rofex_min') / ('futuros_min') = futuros minoristas, canal 'minorista'/'mayorista' en OMS.ROFEX; ayuda completa en el panel + botón Recalcular puntuales; OMS.FX('a3500') = A3500 OFICIAL con 'a3500_fecha' / 'a3500_ant' / 'a3500_var', 'cierre' = cierre anterior del mayorista del feed; OMS.DURATION; OMS.VENCIMIENTO; OMS.MARGEN; poller con timeout hasta el cuerpo, un sondeo en vuelo con backoff, refresco cada 30 s)";
+var OMS_BUILD = "v29 · 2026-12-10 (el complemento baja sólo lo que cambió: después del primer snapshot pide las cotizaciones que se movieron desde el anterior y las suma a lo que ya tiene — unos pocos KB por sondeo en vez de las ~2.000 especies cada vez; cada 5 minutos vuelve a bajar todo por las dudas. Antes v28: diagnóstico: cada pedido lleva la versión del complemento y la pantalla Salud de la app dice si hay un Excel conectado, con qué versión y cuándo fue el último cálculo; OMS.PING() muestra además a qué servidor apunta este Excel. Antes v27: las funciones de cálculo — OMS.TIREA / PRECIO / TNA / MARGEN / DURATION / TR / CASHFLOW — ya no pueden quedar en #OCUPADO: cada pedido tiene plazo, se reintenta solo una vez y si tampoco responde la celda muestra el motivo; un pedido colgado ya no deja trabada la misma fórmula hasta recargar el complemento. Antes v26: OMS.CASHFLOW: cuadro de flujos de la ficha en spill — fecha de cupón y de pago hábil, intereses, amortización, ajuste y total; 'cpn' / 'pmt' elige qué fecha va primero, 'pendientes' (por cobrar, default) / 'todos' (cronograma completo), plazo o fecha de liquidación, fechas como texto o serial de Excel, nominales opcionales para la columna Monto. Antes v25: OMS.MACRO EN VIVO: la celda se actualiza sola cuando la app refresca el dato del BCRA — a3500 / badlar / tamar / cer / uva / inflamom / tamar5 / badlar5 viajan en la sección 'macro' del snapshot, como OMS.FX('a3500'); ya no hace falta tocar la celda ni Ctrl+Alt+F9; fila MACRO|<serie> en la hoja OMS_DATA del modo cruda. Antes: OMS.TABLA('rofex_min') / ('futuros_min') = futuros minoristas, canal 'minorista'/'mayorista' en OMS.ROFEX; ayuda completa en el panel + botón Recalcular puntuales; OMS.FX('a3500') = A3500 OFICIAL con 'a3500_fecha' / 'a3500_ant' / 'a3500_var', 'cierre' = cierre anterior del mayorista del feed; OMS.DURATION; OMS.VENCIMIENTO; OMS.MARGEN; poller con timeout hasta el cuerpo, un sondeo en vuelo con backoff, refresco cada 30 s)";
 var OMS_V = OMS_BUILD.split(" ")[0];
 
 // Telemetría al log del server — activa donde window.OMS_BEACON esté definida:
@@ -37,10 +43,16 @@ var OMSFeed = (function () {
   var SEQ_TIMEOUT_MS = 8000;      // un sondeo colgado no puede acumular otros
   var SNAP_TIMEOUT_MS = 20000;
   var BACKOFF_MAX_MS = 30000;
+  // Snapshot por diferencias (v29): cada tanto se vuelve a bajar TODO aunque
+  // los deltas vengan bien — red de seguridad por si alguno se aplicó mal.
+  var FULL_EVERY_MS = 5 * 60 * 1000;
   var token = "";
-  var snap = null;        // último snapshot completo
+  var snap = null;        // snapshot vigente: el último completo + los deltas fusionados
   var lastSeq = null;
-  var lastSnapAt = 0;     // Date.now() del último snapshot bajado
+  var lastTs = null;      // `ts` de ese snapshot: con `seq` es la base del próximo delta
+  var lastSnapAt = 0;     // Date.now() del último snapshot bajado (completo o delta)
+  var lastFullAt = 0;     // Date.now() del último snapshot COMPLETO
+  var pedirCompleto = false;   // el próximo pedido va sin `since` (un delta no correspondía)
   var timer = null;
   var status = "off";     // off | live | idle | stale | down | auth | error
   var sinks = [];         // callbacks (celdas + taskpane)
@@ -135,7 +147,7 @@ var OMSFeed = (function () {
     token = (t || "").trim();
     try { OfficeRuntime.storage.setItem("oms_token", token); } catch (e) { /* noop */ }
     try { window.localStorage.setItem("oms_token", token); } catch (e) { /* noop */ }
-    snap = null; lastSeq = null;          // fuerza re-fetch con el token nuevo
+    snap = null; lastSeq = null; lastTs = null;   // fuerza re-fetch (completo) con el token nuevo
     tick();
   }
 
@@ -164,6 +176,45 @@ var OMSFeed = (function () {
     return avanzo ? "live" : "idle";
   }
 
+  // Base del próximo pedido: {seq, ts} del snapshot que tenemos, o null si
+  // toca bajarlo completo (primer sondeo, server sin `ts`, un delta que no
+  // correspondía, o el completo periódico de seguridad).
+  function baseDelta() {
+    if (snap === null || pedirCompleto) { return null; }
+    if (typeof lastSeq !== "number" || typeof lastTs !== "number") { return null; }
+    if ((Date.now() - lastFullAt) >= FULL_EVERY_MS) { return null; }
+    return { seq: lastSeq, ts: lastTs };
+  }
+
+  function snapUrl(base) {
+    return "/excel/v1/snapshot" +
+      (base ? "?since=" + base.seq + "&ts=" + encodeURIComponent(String(base.ts)) : "");
+  }
+
+  // Aplica una respuesta de /excel/v1/snapshot. Completa (sin "delta": el
+  // server no pudo o no quiso responder por diferencias, o no se le pidió):
+  // reemplaza todo. Delta: se fusiona SÓLO si su base es exactamente el
+  // snapshot que tenemos ahora. Devuelve false si no se aplicó nada.
+  function recibir(data, base) {
+    if (data.delta === true) {
+      if (snap === null || data.base !== lastSeq || data.base_ts !== lastTs) {
+        // No es continuación de lo nuestro. Si lo nuestro no cambió mientras
+        // el pedido viajaba (no hubo un rescate one-shot en el medio), el
+        // server respondió otra base: el próximo pedido va completo.
+        if (!base || (base.seq === lastSeq && base.ts === lastTs)) { pedirCompleto = true; }
+        return false;
+      }
+      var fusion;
+      try { fusion = snapFusionar(snap, data); }
+      catch (e) { pedirCompleto = true; return false; }    // no se pudo fusionar: se baja entero
+      snap = fusion;
+    } else {
+      snap = data; lastFullAt = Date.now(); pedirCompleto = false;
+    }
+    lastSeq = snap.seq; lastTs = snap.ts; lastSnapAt = Date.now();
+    return true;
+  }
+
   function tick() {
     if (inflight) { return; }                              // ya hay un sondeo en vuelo
     if (errs > 0 && Date.now() < nextTryAt) { return; }    // backoff tras errores
@@ -183,13 +234,16 @@ var OMSFeed = (function () {
             notify(); return null;
           }
           var avanzo = (lastSeq === null) || (s !== lastSeq);
-          return fetchBody("/excel/v1/snapshot", SNAP_TIMEOUT_MS, "json")
+          var base = baseDelta();
+          return fetchBody(snapUrl(base), SNAP_TIMEOUT_MS, "json")
             .then(function (res2) {
               if (res2.auth) { status = "auth"; notify(); return null; }
               var data = res2.body;
               if (!data) { return null; }
-              snap = data; lastSeq = data.seq; lastSnapAt = Date.now();
-              status = healthStatus(flag, data, avanzo);
+              if (!recibir(data, base)) { return null; }   // delta ajeno: el próximo sondeo lo resuelve
+              // La salud se lee del snapshot FUSIONADO: un delta no repite la
+              // sección `health` si no cambió.
+              status = healthStatus(flag, snap, avanzo);
               notify();
               return null;
             });
@@ -225,8 +279,7 @@ var OMSFeed = (function () {
         .then(function (res) {
           if (res.auth) { status = "auth"; notify(); return null; }
           var data = res.body;
-          if (data) {
-            snap = data; lastSeq = data.seq; lastSnapAt = Date.now();
+          if (data && recibir(data, null)) {               // sin `since`: siempre viene completo
             status = (data.health && data.health.warn) ? "stale" : "live";
             notify();
           }
@@ -252,6 +305,54 @@ var OMSFeed = (function () {
            getToken: getTokenSync, snapshot: function () { return snap; },
            status: function () { return status; }, tick: tick, oneshot: oneshot };
 })();
+
+// ── Fusión de un delta sobre el snapshot (v29) ───────────────────────────────
+// `d` = respuesta de /excel/v1/snapshot?since=… con "delta": true. Trae:
+//   quotes  {especie: {plazo: fila}}  sólo los símbolos que cambiaron
+//   extras  {símbolo: fila}           ídem (índices y símbolos crudos)
+//   <sección>                         las secciones chicas que cambiaron
+//                                     (fx, futuros, cauciones, mae, …), enteras
+//   drop    [sección, …]              las que dejaron de existir (p. ej. health)
+// Cada FILA reemplaza a la anterior entera — no se mezclan campos: uno que
+// pasó a no tener dato no viaja, y no puede quedar con el valor viejo.
+// Pura: devuelve un snapshot NUEVO y no toca `base` (copia sólo lo que cambia:
+// el objeto de arriba, `quotes` / `extras` y la especie que recibió una fila;
+// el resto se comparte). Quien se quedó con el snapshot anterior — la hoja
+// cruda mientras escribe OMS_DATA — lo sigue viendo entero y con su `seq`.
+// La prueba el harness en Node.
+var DELTA_META = { seq: 1, ts: 1, delta: 1, base: 1, base_ts: 1, quotes: 1, extras: 1, drop: 1 };
+
+function snapFusionar(base, d) {
+  var own = Object.prototype.hasOwnProperty;
+  function copia(o) {
+    var c = {}, key;
+    for (key in o) { if (own.call(o, key) && key !== "__proto__") { c[key] = o[key]; } }
+    return c;
+  }
+  var q = d.quotes || {}, x = d.extras || {}, drop = d.drop || [];
+  var out = copia(base);
+  var code, plazo, k, i, dst;
+  out.quotes = copia(base.quotes || {});
+  out.extras = copia(base.extras || {});
+  for (code in q) {
+    if (!own.call(q, code) || code === "__proto__") { continue; }
+    dst = out.quotes[code] = own.call(out.quotes, code) ? copia(out.quotes[code]) : {};
+    for (plazo in q[code]) {
+      if (own.call(q[code], plazo) && plazo !== "__proto__") { dst[plazo] = q[code][plazo]; }
+    }
+  }
+  for (k in x) {
+    if (own.call(x, k) && k !== "__proto__") { out.extras[k] = x[k]; }
+  }
+  for (k in d) {
+    if (own.call(d, k) && !own.call(DELTA_META, k) && k !== "__proto__") { out[k] = d[k]; }
+  }
+  for (i = 0; i < drop.length; i++) {
+    if (!own.call(DELTA_META, drop[i])) { delete out[drop[i]]; }
+  }
+  out.seq = d.seq; out.ts = d.ts;
+  return out;
+}
 
 // ── Normalización de argumentos ──────────────────────────────────────────────
 var FIELD_ALIASES = {

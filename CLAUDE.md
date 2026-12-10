@@ -860,6 +860,69 @@ ser el cálculo (plazo 10 s + reintento 20 s): es un JS anterior en caché o
 Excel que no carga el runtime. Regresión: `tests/test_excel_salud.py`
 (handshake TLS real contra `TlsBridge` con certificados de `https_local`).
 
+## Add-in de Excel — el snapshot baja por diferencias (10/12, v29)
+
+Cada Excel abierto bajaba `/excel/v1/snapshot` ENTERO en cada sondeo: ~548 KB
+(48 KB gzip) con ~2.000 símbolos, de los que entre dos sondeos cambian pocos.
+Desde v29 el primero es completo y después viaja sólo lo que cambió.
+
+- **Contrato**: `GET /excel/v1/snapshot?since=<seq>&ts=<ts>` (los dos campos
+  del último snapshot que recibió el cliente; el `ts` porque dos armados
+  pueden compartir seq y un proceso reiniciado puede volver a pasar por la
+  misma). Respuesta `{"seq", "ts", "delta": true, "base", "base_ts", "quotes",
+  "extras", <secciones que cambiaron>, "drop": […]}`. Cada fila va ENTERA
+  (`_q`) y reemplaza a la anterior. Sin `since` (complementos ≤ v28 en caché)
+  y con `?codes=` responde el completo de siempre, byte a byte.
+- **Server** (`routes/excel.py`, "Snapshot por diferencias"): UNA generación
+  por ventana (`_Gen`: barrido del store + secciones chicas; misma regla
+  `_MIN_BUILD_INTERVAL` / `_STALE_TTL`; vive en `_cache[""]`). De ahí salen el
+  completo (perezoso: el JSON grande se arma sólo si alguien lo pide) y los
+  deltas, cacheados por base y ya gzipeados (`_DELTA_BASES_MAX` 16). `_bases`
+  (600) recuerda las generaciones entregadas. Lo ya armado se responde desde
+  el event loop (`_delta_entry(…, solo_cache=True)`: sólo lookups); el armado
+  va al executor.
+- **Cae al completo**, con el motivo en el header `X-OMS-Snap:
+  completo:<motivo>` (sólo en pedidos con `since`): `sin_base` (falta o no
+  parsea), `desconocida` / `vieja` (no la entregó este proceso o salió de
+  `_bases`), `reinicio` (la seq volvió a empezar), `restore` (entraron
+  símbolos en seq 0: sube la `epoca`) y `grande` (cambió más de
+  `_DELTA_MAX_FRAC` = la mitad del store, con piso `_DELTA_MIN_FILAS`).
+- **Invariantes**: la seq se lee ANTES que los símbolos (un tick que entra
+  durante el barrido vuelve a viajar: repetido, nunca perdido); el delta
+  fusionado sobre su base da EXACTAMENTE el completo de la generación (test de
+  propiedad con tandas al azar); las secciones chicas se comparan por bytes
+  serializados y viajan sólo si cambiaron (una que deja de existir va en
+  `drop`); una sección nueva en `_secciones` viaja sola salvo que su nombre
+  choque con `DELTA_META` del cliente. Un Excel que ya tiene la generación
+  vigente y vuelve con la seq adelantada recibe una nueva
+  (`_DELTA_REFRESCO_MIN` 0,5 s): con la ventana y el sondeo los dos en 1 s, un
+  solo Excel recibía un delta vacío de cada dos y las celdas se movían cada
+  2 s.
+- **Cliente** (`functions.js` v29): `baseDelta` / `snapUrl` / `recibir` en
+  `OMSFeed`; `snapFusionar(base, d)` es PURA (devuelve un snapshot nuevo: con
+  fusión en el lugar la hoja cruda perdía un delta que llegaba mientras Excel
+  escribía); un delta con otra base no se aplica y el pedido siguiente va
+  completo; completo periódico cada `FULL_EVERY_MS` (5 min); la salud se lee
+  del snapshot fusionado (un delta no repite `health` si no cambió).
+- Diagnóstico: `X-OMS-Snap` y `excel.delta_stats()`. Para forzar ventana
+  vencida en tests o bench: `excel._cache.pop("", None)`; `_delta_reset()`
+  olvida todo.
+- Medido (store de bench, 2.000 símbolos; máquina cargada, tres rondas A/B;
+  ms p50 · p95 · p99 y bytes crudo / gzip): delta warm 0,6-0,7 · 0,9-1,3 ·
+  1,3-2,4 (114 / 99 B); un símbolo por tick 2,4-2,5 · 4,4-4,8 · 5,1-6,3 (448 /
+  290 B); 30 símbolos por tick 2,6-3,1 · 4,2-6,4 · 5,6-7,8 (9.865 / 2.333 B,
+  contra 547.801 / 47.994 del completo). Ráfaga de 24 Excel con la ventana
+  vencida en cada onda: completo 50-56 · 85-108 · 94-140 y 1,16 MB por onda;
+  delta 20-28 · 37-67 · 43-84 y 56 KB por onda. Armado por ventana ~20 ms →
+  ~0,9 + ~0,6 ms. En el cliente, `JSON.parse` del completo 4,3 ms contra 0,26
+  de parse + fusión. `bench_tick` suma `excel_delta*`, `burst24_excel_delta` y
+  `burst24_excel_completo`.
+- Sin probar en un Excel real (no hay en el sandbox): de punta a punta se
+  probó con uvicorn real + `functions.js` en Node con fetch y gzip reales, 12 s
+  de ticks y un `restore` en el medio. Pendiente anotado: memoizar la sección
+  MAE por `mae_svc.snapshot_ts()` (con MAE prendido es la sección más pesada).
+- Regresión: `tests/test_excel_delta.py` + `tests/excel_delta_harness.cjs`.
+
 ## Add-in de Excel — patas calculadas en minúscula (15/10)
 
 Las fichas calculadas llevan sufijo en MINÚSCULA (`…v` = pata TAMAR de los
@@ -1207,7 +1270,14 @@ Escenario; `routes/proyecciones.py`, `services/proyecciones.py`,
   (`/historicos/macro.csv?serie&rango&desde&hasta`, es-AR + Tramo, el link
   sigue a los controles) y **⤓ Todas (xlsx)** (`/historicos/macro.xlsx`: una
   hoja por serie observada y proyectada, ~1,3 MB, memo por versión de las dos
-  fuentes); las dos en `_SIN_GZIP`. Medido: `/historicos/data?serie=cer_proy`
+  fuentes; desde el 10/12 lo arma `services/xlsx_min.libro`, un escritor
+  mínimo propio — zip + XML, stdlib, salida determinista, fechas como fechas,
+  números con `repr` — que cede el GIL entre tramos: la primera descarga
+  costaba 4,5-7 s de CPU de pandas + openpyxl en el proceso de los paneles en
+  vivo y ahora 0,33 s, con `/market/seq` al lado p99 15 → 8 ms y máximo 192 →
+  13 ms; `_MACRO_XLSX_LOCK` = un solo armado si llegan dos descargas juntas;
+  fechas anteriores al 01/03/1900 van como texto ISO; regresión
+  `tests/test_macro_xlsx.py`); las dos en `_SIN_GZIP`. Medido: `/historicos/data?serie=cer_proy`
   p95 2,3 ms · macro.csv p95 4,9 ms.
 - Regresión: `tests/test_proyecciones.py` (bit a bit vs `indices.main()`,
   claves legacy/ISO, JSON válido/roto, validación, aplicar → TIR de un CER
@@ -1500,9 +1570,8 @@ contenido y en grilla (antes el h1 arrancaba 1,4 pantallas abajo), targets de
 la topbar ≥ 36 px, a ≤ 560 la topbar envuelve y el chip de usuario se va
 (queda en el title del logout). **Diferido con evidencia** (ver el informe de
 la auditoría en el scratchpad de la sesión): swap POR TARJETA de
-`#inicio-body` (hoy 41 KB / ~1.900 nodos por tick, ~31 ms de main thread; el
-diff de flashes corre en `afterSwap` sobre el target, así que un swap parcial
-necesita re-disparar ese hook), SSE por `asyncio.Event` en vez de `sleep(0,25)`
+`#inicio-body` (HECHO el 10/12: "Inicio por tarjeta", más abajo), SSE por
+`asyncio.Event` en vez de `sleep(0,25)`
 (latencia media 125 ms, N×4 despertares/s), `estado_cierre` 5-9 ms con base
 real (`journal_dir()` por archivo y `contenido_perdido` sin memo; el chip lo
 pide 1×/min por pestaña), las 11 curvas de Inicio en UNA tarea del pool, y
@@ -1563,6 +1632,128 @@ de rueda de `watchdog._rueda`, `estado_cierre`) → `partials/inicio_hoy.html`
 fecha liquida CI y 24 hs, próximo feriado entre semana (`proximo_feriado`,
 180 días) y el estado del cierre histórico con link a `/salud`. La próxima
 LICITACIÓN del Tesoro no tiene fuente dentro de la app y no se inventa.
+
+**Encabezado en una línea y tablas densas (10/12)**. Cada pantalla abría con
+un párrafo de 2 a 4 renglones que mezclaba qué se ve con cómo está hecho
+("respaldo cada 30 s", "store", "htmx") y las tablas de Curvas mostraban 9 a
+11 bonos a 1500 × 950.
+- **`partials/_page_head.html`** → macro `page_head(titulo, bajada, nota="",
+  icono="", densidad=false, id="ph-ayuda")` con `{% call %}` para la ayuda:
+  `<h1>` + UNA línea (≤ 90 caracteres, en el idioma de quien opera) + botón
+  «? Cómo se usa» (`<details class="ph-help">` cerrado; Enter / Espacio abren,
+  Esc cierra). `nota` = dato corto del momento a la vista (Posiciones: última
+  cartera; Novedades: versión). Las 28 páginas la usan. **Una página nueva usa
+  la macro**: `test_todas_las_plantillas_de_pagina_usan_la_macro` exige
+  sumarla a `PAGINAS`, bajada ≤ 90 y ayuda sin las palabras de `VETADAS`
+  (store, WS, htmx, uPlot, seq, cache, "respaldo cada"). La ayuda dice qué
+  puede HACER el usuario, nunca cómo está hecha la pantalla.
+- **Densidad**: `<html data-densidad="comoda">`; Compacta es sin atributo y es
+  el default. La pone un script inline de la macro (`densidad=true`: Inicio,
+  Curvas, Mercado) ANTES de la tabla, sin parpadeo. Clave `tbl_densidad` en
+  `prefs.CLAVES` y en `KEYS` de app.js (viaja con el usuario). Al cambiar se
+  vacía `__anchosCol._memo` y se re-miden las columnas.
+- **`tbl-dens`** (Curvas, Mercado renta fija y acciones; NO las otras ~40
+  tablas que comparten `.curve-table`): variables `--tpy` / `--tpx` (4 / 8 px
+  compacta, 8 / 14 cómoda), fila de 28 o 36 px (`line-height: 1.52` en `td` y
+  17 px en `th` para que mida píxeles enteros: con 28,375 px el Código fijo
+  redondeaba distinto su borde), Código `sticky` al desplazar, flecha de orden
+  fuera del ancho de la columna. Inicio cambia por CSS propio (`.ini-*`).
+- **Columnas que se ocultan solas**: la plantilla pone `oc-N` en la `<table>`
+  y `data-oc="col[,col…]:nombre;…"`; el pie `.tbl-nota[data-oc-nota]` lo
+  avisa. Curvas: Margen (16) si ningún bono de la curva es de tasa variable
+  con índice — por FICHA, no por valor, así no aparece y desaparece con los
+  ticks. Mercado: 5D % (10) y el bloque MAE (21 a 24) si ninguna fila trae el
+  dato. Si llega dato, la columna vuelve (`revisar`, en `tables:delta` y
+  `cv-whatif`): `ver-N` va en el PADRE (`.table-scroll`, sin id), nunca en la
+  `<table id>` (htmx le repone los atributos al asentar el swap). **Los
+  números de columna van a mano**: agregar una columna antes obliga a
+  correrlos (los tests los verifican contra los `<th>`). La convención de la
+  TNA va al título cuando es una sola en toda la curva (`data-conv`: "TNA
+  180/360"; `mixta` si no).
+- El ⧉ y el CSV copian sólo las columnas VISIBLES (`window.yvColsOcultas`);
+  antes los tildes OCLH / MAE apagados se copiaban igual. `button.tbl-copy {
+  z-index: 5 }`: el ⧉ quedaba tapado por la cabecera pegajosa de las tablas en
+  `.table-scroll` (se llevaba el click). JS expuesto: `window.yvTablas`.
+- Las plantillas de tabla pegan las filas con `{{ rows_html | join | safe }}`
+  y los `{% from %}` van adentro de las ramas que los usan.
+- Medido a 1500 × 950: bonos a la vista en Curvas CER 11 → 14 de 14 (fila
+  47,5 → 28 px), corp_hdmep 9 → 20, Mercado corp_hdmep 14 → 18; encabezado de
+  55-116 → 28 px. Por tick, 0 cambios de alto y 0 layout-shifts. A/B por
+  pedido en el mismo proceso (240 por lado; ms avg · p50 · p95 · p99):
+  `/curves/table` cer 4,3 · 3,5 · 10,3 · 12,5 → 3,8 · 3,2 · 8,3 · 11,3 y
+  corp_hdmep 8,7 · 6,8 · 19,6 · 23,5 → 8,5 · 6,8 · 18,3 · 22,6;
+  `/mercado/table` corp_hdmep 6,2 · 5,1 · 12,3 · 15,5 → 6,5 · 5,0 · 13,8 ·
+  18,4 (máquina cargada: dentro del ruido).
+- Regresión: `tests/test_ui_pages_1012.py` + `tests/ui_pages_harness.cjs`.
+
+**Inicio por tarjeta (10/12)**. `#inicio-body` se reemplazaba ENTERO en cada
+tick (44 KB, ~1.000 nodos, 42-55 ms de main thread por actualización). Ahora
+el navegador manda la huella de cada tarjeta y el server contesta sólo las
+que cambiaron.
+- **Contrato de tarjeta**: `data-card` (identidad) y `data-h` (huella =
+  blake2b de 12 hex del HTML de la tarjeta, `inicio.huella`). Adentro de
+  `#inicio-body` sólo van grillas con tarjetas. **Una tarjeta nueva va en `{%
+  call tarjeta(id, datos, cls) %}` con TODO lo que su HTML usa en `datos`**:
+  el server no vuelve a pasar por Jinja la tarjeta cuyos datos no cambiaron
+  (`inicio.Tarjetas`, memo `_HECHAS`) y con un dato afuera quedaría vieja. La
+  tarjeta no lleva `id` a propósito (el settle de htmx le reescribiría los
+  atributos).
+- **Server** (`routes/inicio.py`): `_armado(request)` = UN armado por seq (TTL
+  `_TTL_S` 2 s, single-flight) del que salen el cuerpo y las tarjetas.
+  `/inicio/body` sigue igual (cuerpo entero, `seq_cached`). `GET
+  /inicio/body/tarjetas?h=id:huella,…`: 200 con las distintas, 204 si
+  ninguna, 200 vacío con `X-Full: 1` si el conjunto o el orden no coincide. La
+  elección se memoiza por armado con su gzip. La ruta cuelga de
+  `/inicio/body` para que `_QuietPolls` la calle por substring.
+- **Cliente** (`app.js`, sección "paneles live por TARJETAS"):
+  `[data-cards-scope]` + `data-cards=<ruta>`; `md-update` sigue en el trigger
+  y se intercepta en `htmx:beforeRequest` (`cardsAntesDePedir`: un `app.js`
+  viejo en caché sigue andando con el cuerpo entero). Un pedido a la vez por
+  contenedor; el tick que llega en vuelo se pide al terminar. El cuerpo entero
+  (respaldo de 30 s, `refresh`) también se aplica por tarjeta
+  (`cardsAntesDelSwap`, registrado ANTES del snapshot de flashes). Después de
+  un cambio parcial `scope.__lastHtml = null`. Evento `cards:aplicadas`
+  (`detail.ids`); `window.__tarjetas`. `flashDiff(t, old)` es el diff de
+  flashes compartido por el swap completo y el reemplazo de tarjeta.
+- **`congelarVarias`** (anchos de columna, vale para TODAS las pantallas):
+  aplica los anchos por FASES — primero todo lo que escribe, después todo lo
+  que lee — así es UNA pasada de layout por swap en vez de una por tabla. Una
+  tabla con anchos memorizados ya no necesita estar visible para reaplicarlos.
+- Medido en navegador (ticks cada 1 s, 40 s, mediana entre rondas; máquina
+  cargada: vale la relación). Un bono por tick: nodos reemplazados 1.027 →
+  109; main thread por actualización 47,0 · 42,4 · 85,9 ms (avg · p50 · p95) →
+  5,0 · 4,3 · 10,5; tareas largas 16,5 → 0; bytes por pedido 43,8 KB → 6,2 KB.
+  Tick cargado (12 bonos + acciones + índice + futuro): 1.027 → 342 nodos;
+  67,4 · 54,5 · 122,1 → 20,7 · 18,0 · 48,9 ms. Flashes y layout-shift iguales.
+  Server (80 llamadas; avg · p50 · p95 · p99 ms): `/inicio/body` tick de
+  precio 13,0 · 12,7 · 18,8 · 24,9 → 8,9 · 8,3 · 12,6 · 15,0;
+  `/inicio/body/tarjetas` tick de precio 8,8 · 8,6 · 11,6 · 12,2 y 12 precios
+  24,8 · 24,9 · 31,8 · 36,4.
+- Queda afuera: reemplazo por FILA adentro de la tarjeta (el costo quedó
+  proporcional a los nodos reemplazados; con Panel líder cambiando en cada
+  tick sería el paso siguiente).
+- Regresión: `tests/test_inicio_por_tarjeta.py` +
+  `tests/inicio_tarjetas_harness.cjs`.
+
+**Pestaña oculta: los sondeos `every` no salen (10/12)**. La regla es del
+30/09 pero NUNCA funcionó: el guard miraba `triggeringEvent.type ===
+'hx:poll:trigger'` y htmx 2.0.4 dispara el `every Ns` SIN evento (ese evento
+sólo se usa para evaluar el filtro del trigger; el `load` inicial tampoco trae
+evento). El harness lo probaba con un evento de mentira. Medido con una
+pestaña oculta 65 s: /inicio/body ×2, /dolares/rail ×2, /tape, /cierre/chip.
+- `esSondeo(elt, ev)` decide por el ELEMENTO: con `every` en su `hx-trigger`,
+  un pedido sin evento es el sondeo, salvo el PRIMERO de un elemento que
+  además tiene `load` (`yaCargo`, WeakSet: una pestaña abierta en segundo
+  plano tiene que cargar). Un `load` a secas, `revealed` y `htmx.ajax` no se
+  tocan.
+- Al volver, los paneles a los que se les canceló un sondeo se piden UNA vez
+  (`reponerSondeos`: `htmx.ajax('GET', hx-get, {source: el})`, mismo target /
+  swap / include). Sin eso un panel que sólo tiene `every` (blotter, tasas,
+  chip de cierre) quedaba viejo hasta su próximo intervalo. Se llama desde el
+  `visibilitychange` del motor (un solo handler por evento: el harness guarda
+  uno).
+- Regresión: `tests/live_engine_harness.cjs` caso 10 (`sondeos`), vía
+  `test_auditoria_eficiencia`.
 
 **Barra superior: navegación por grupos y menú de usuario (10/12)**. La nav
 pintaba las 24 pestañas en fila: entraban 8 y el resto quedaba detrás de un
@@ -1938,7 +2129,9 @@ regresión, que sólo estaba en Gráficos.
   reintenta) y el pedido siguiente la encuentra lista. Ventana `_REG_TTL_S`
   = 10 s por (curva, plazo, pata, sólo con cotización), compartida por todas
   las pestañas, y nunca más de 1/`_REG_CARGA` (100) del tiempo ajustando: un
-  ajuste de 250 ms se repite, como mucho, cada 25 s. Memo `_REG_MEMO` acotado
+  ajuste de 250 ms se repite, como mucho, cada 25 s (desde el 10/12 esos ms
+  son de CPU del hilo, `time.thread_time`, no de reloj: el ajuste pausado
+  triplica el reloj y una curva cara se re-ajustaba cada ~75 s). Memo `_REG_MEMO` acotado
   (`_REG_MAX`, poda por mitades). El cliente pide cada 5 s y sólo con el
   gráfico en pantalla (IntersectionObserver) y la pestaña visible; una
   respuesta igual a la anterior no repinta. El pedido por tick del gráfico
@@ -1950,10 +2143,10 @@ regresión, que sólo estaba en Gráficos.
   hilo esperaba su turno). El modelo pausado duerme 2 ms cada 1 ms de
   cálculo: mismo resultado **bit a bit** (mismos valores del modelo, comparte
   el cache con el ajuste sin pausas), sólo tarda más en reloj — y nadie lo
-  espera. Es para los ajustes de FONDO; Gráficos sigue sin pausas porque su
-  pedido sí espera el ajuste. Queda como está y avisado: Gráficos re-ajusta
-  por tick (cache 2 s), así que con una curva de 6 bonos abierta ahí son
-  130-250 ms de GIL por tick.
+  espera. Es para los ajustes de FONDO. Gráficos re-ajustaba por tick dentro
+  del pedido (130-250 ms de GIL por tick con una curva de 6 bonos abierta):
+  desde el 10/12 usa esta misma maquinaria ("Gráficos · la regresión NSS de
+  fondo", más abajo).
 - **Payload = 6 parámetros + rango ajustado** (~200 bytes), no una grilla: el
   cliente evalúa la fórmula (`nssY` en `charts.js`, la misma de `nss.model`;
   el harness las compara) cada ~3 px y en la duration de cada bono. La línea
@@ -1993,6 +2186,68 @@ regresión, que sólo estaba en Gráficos.
   tooltips, `mk` con y sin zoom, eje x). Verificación en navegador (no corre
   en CI): un server con ticks cada 1 s y un Playwright que mire que el
   gráfico se repinta, que el zoom se conserva y que el tilde saca la línea.
+
+## Gráficos · la regresión NSS de fondo (10/12)
+
+`/graficos/data` ajustaba la NSS con scipy ADENTRO del pedido, por tick. El
+costo no depende de cuántos bonos sean sino de si converge: 4-15 ms cuando
+sí, 50-400 ms de CPU cuando no (con dos siembras distintas, corp. MEP de 158
+bonos costó 7 y 280 ms; globales de 6, 9 y 210). Con una curva "cara" abierta
+en Gráficos, cada tick frenaba a todas las demás pantallas.
+
+- **Ningún pedido de Gráficos llama a `nss.fit`.** `/graficos/data`, la
+  tarjeta «Curva NSS ajustada» (`/graficos/nss`), «Estimar @ Duration»
+  (`/graficos/estimate`) y `/graficos/svg` leen el último ajuste del memo que
+  ya usaba la pestaña Curvas (`_REG_MEMO` = `(vence, cuerpo, ajuste, bonos)`)
+  y evalúan la fórmula con `nss.*_de` (`eval_de`, `estimate_de`,
+  `eval_clamped_de`, `params_de`, `sample_de`, `level_slope_convex_de`: las
+  de siempre delegan en ellas). **Un consumidor nuevo usa `_regresiones` +
+  `nss.*_de`, nunca `nss.fit` en un pedido.**
+- **Clave** (`_reg_clave`): todo lo que cambia los puntos (curva, plazo, pata,
+  sólo con cotización, métrica, filtros de duration, excluidos, fuente). Con
+  la selección de siempre (TIREA, sin filtros, BYMA) es la misma 4-tupla de
+  `/curves/regresion`: Curvas y Gráficos comparten UN ajuste.
+- **`_regresiones(pedidos)`** (síncrona) es el único punto de entrada:
+  devuelve el ajuste que hay, lanza el re-ajuste de fondo si venció (pausado,
+  mismo tope `_REG_SIMULT` y misma carga `_REG_CARGA` que Curvas) y `None` si
+  no hay o venció hace más de `_REG_VIEJA_S` (60 s: no se dibuja una curva de
+  hace rato sobre los puntos de ahora). Gráficos le pasa los puntos que el
+  pedido ya armó (`xy`).
+- **Primera vez de una selección: SIEMPRE sin curva**, nunca se ajusta en el
+  pedido (no hay cómo saber de antemano si va a ser barato; esperar hasta 40
+  ms al ajuste de fondo traía la curva 47 % de las veces y dejaba esa
+  respuesta en 40-68 ms: descartado). La respuesta lleva `nss_pend: true` y
+  `resp.sin_cache_seq = True` (`cache_seq` no guarda una respuesta
+  provisoria). El cliente muestra «Ajustando la curva…» y re-pide a los 300 ms
+  y después cada 700, tope 8 por selección (`NSS_PEND_MS`, `NSS_PEND_MAX`;
+  se cancela al cambiar la selección y no corre con la pestaña oculta). Las
+  tarjetas se re-piden solas (`_graf_reintentos`, parámetro `intento`). El
+  widget de ubicación de YAS / Comparador no cachea una respuesta pendiente.
+- `_reg_en_vuelo()` descarta tareas de un event loop que ya no existe (la
+  suite arma uno por test). `regresiones_en_curso()` espera los ajustes en
+  vuelo: es para tests y mediciones. **Un test que necesite la curva pide,
+  hace `await cr.regresiones_en_curso()` y vuelve a pedir.** Y un test que
+  reemplace `cr._rows_for` importa `backend.main` ANTES: los módulos que
+  hacen `from backend.routes.curves import _rows_for` se quedarían con la de
+  mentira si se importan por primera vez con el parche puesto.
+- Medido (store sembrado con forma, un tick antes de cada pedido, 80
+  llamadas, intercalado en el mismo proceso; ms avg · p50 · p95 · p99):
+  `/graficos/data` globales 135,6 · 120,6 · 304,9 · 330,4 → 11,1 · 9,4 · 24,0
+  · 28,2; TAMAR 67,2 · 28,5 · 220,5 · 420,0 → 5,9 · 4,3 · 13,2 · 22,6; LECAP
+  76,8 · 62,6 · 227,7 · 360,9 → 7,9 · 7,0 · 17,6 · 21,5; corp_hdmep 36,8 ·
+  32,1 · 60,0 · 100,6 → 26,6 · 23,6 · 31,7 · 85,3. `/curves/table` LECAP con
+  Gráficos abierto en globales: 35,1 · 34,9 · 72,8 · 80,3 → 3,0 · 2,3 · 6,7 ·
+  10,3 (con un re-ajuste corriendo en cada pedido, peor caso: 6,9 · 6,4 ·
+  12,8 · 15,4). `/graficos/nss` globales 89,6 · 90,8 · 153,6 · 219,0 → 1,1 ·
+  1,0 · 1,8 · 2,1. En navegador, con la página caliente la curva llega a ~0,4
+  s del cambio de selección; al abrir en frío, globales tardó 3,2 s.
+- Sin tocar: Total Return y Históricos · Curva por fechas siguen ajustando
+  directo. `_graf_meta` cuesta ~5 ms por pedido en corp_hdmep (se podría
+  memoizar por fila). Una pestaña con el `charts.js` viejo en caché no
+  reintenta: recibe la curva en el tick siguiente.
+- Regresión: `tests/test_graficos_nss_fondo.py` (el pedido no espera con el
+  ajuste trabado, un ajuste por ventana, misma curva bit a bit que el ajuste
+  directo, tarjetas y SVG desde el memo, 21 casos `gn_*` de cliente).
 
 ## Revisión 09/12 — órdenes, sesión, feed y frontend
 
@@ -2591,8 +2846,9 @@ heartbeat del loop). Regresiones en `tests/test_auditoria_gpt.py`.
   huella de índices) — tabla y chart = un armado por tick. `/historicos/curva/data`
   alinea y serializa en el pool.
 - **Frontend**: los `every` de htmx se cancelan con la pestaña oculta
-  (`htmx:beforeRequest` sobre `hx:poll:trigger`) y `stopAll` limpia
-  `pendingDispatch`; `charts.js load()` con AbortController (una petición en
+  (`htmx:beforeRequest`; desde el 10/12 se decide por el ELEMENTO, `esSondeo`:
+  mirar `hx:poll:trigger` nunca funcionó, ver "Pestaña oculta") y `stopAll`
+  limpia `pendingDispatch`; `charts.js load()` con AbortController (una petición en
   vuelo, 20 s). Posiciones: el picker es Alpine (`x-model` fondo / plazo), el
   link ↻ Cartera se arma en el cliente y el último fondo elegido se recuerda
   en `localStorage` (`pos_fondo`) — antes el href server-side reseteaba el
@@ -2672,11 +2928,17 @@ tocar `indices.py` ni `rentafija.py`:
 - **Avisado, sin arreglar (es de la APP, no de los tests)**: si el BCRA no
   responde más de 10 ruedas (o una PC arranca después de dos semanas apagada
   con el BCRA caído), los CER base no valúan (`KeyError`), el guardado diario
-  los deja afuera (`dropna(_REQUIRED)`) y `/salud` · Índices BCRA no avisa del
-  atraso. Las patas `j` y los UVA sí valúan. El arreglo es de `rentafija.py`
-  (caer a `cer_proyectado` cuando la fecha no está en el observado, como el
-  UVA desde el 19/11) y pide el OK del desk: cambia con qué se valúa.
-  `test_suite_sin_red` fija el comportamiento de hoy con un `pytest.raises`.
+  los deja afuera (`dropna(_REQUIRED)`). Las patas `j` y los UVA sí valúan. El
+  arreglo es de `rentafija.py` (caer a `cer_proyectado` cuando la fecha no
+  está en el observado, como el UVA desde el 19/11) y pide el OK del desk:
+  cambia con qué se valúa. `test_suite_sin_red` fija el comportamiento de hoy
+  con un `pytest.raises`. Lo que SÍ se hizo: **`/salud` · Índices BCRA avisa
+  el atraso** (`salud._cer_margen`: ruedas que los CER siguen valuando a 24 hs
+  sin un dato nuevo; lo normal son 10 = el lag). Con 5 o menos, warn "CER
+  atrasado · al DD/MM … en N rueda(s) (el DD/MM) los bonos CER dejan de
+  valuar"; con 0, err "Los bonos CER no valúan"; al día, "N series en memoria
+  · CER al DD/MM". Lee `rentafija.inputs` sin disparar la carga
+  (`dict.get`). Regresión: `tests/test_salud_cer_atraso.py`.
 - Quedan dos tests que dependen del ORDEN de los archivos
   (`test_yas_market_card_empty_store`, `test_tape_merval_usd_aparece`: estado
   del store que dejan otros tests); en el orden normal pasan.

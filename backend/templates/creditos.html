@@ -1,13 +1,17 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Créditos{% endblock %}
 {% block tab_creditos %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Análisis de créditos · Corporativos</h1>
-    <p class="muted">Score interno (1-5) por solvencia y liquidez (último balance disponible). Fuente: Research RV — Delta. Click en un emisor para ver sus ONs con métricas live.</p>
-  </header>
+  {% call page_head("Análisis de créditos · Corporativos", "Puntaje de solvencia y liquidez de cada emisor, con sus ONs y lo que rinden hoy.") %}
+    <ul>
+      <li>El puntaje va de 1 a 5 y sale del último balance disponible. Fuente: Research RV — Delta.</li>
+      <li>Filtrá por sector o por puntaje mínimo. «Solo con ONs cargadas» deja los emisores que tienen bonos en la app.</li>
+      <li><b>Click en un emisor</b> para ver abajo sus ONs con el precio y las tasas del momento.</li>
+    </ul>
+  {% endcall %}
 
   {% if status and not status.available %}
     <div class="alert">Sin datos de créditos: {{ status.error }} <span class="muted">(el resto de la app funciona igual)</span></div>

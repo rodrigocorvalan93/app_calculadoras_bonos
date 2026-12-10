@@ -1,13 +1,20 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Forwards{% endblock %}
 {% block tab_forwards %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Forwards implícitos (TIR)</h1>
-    <p class="muted">Matriz triangular por curva: <strong>fila = bono corto</strong>, <strong>columna = bono largo</strong>, celda = forward anualizado (EA) entre ambos, eje Duration. Tildá/destildá bonos para achicar la matriz; abajo, una matriz <strong>what-if</strong> con el precio editable. En vivo con cada tick del feed.</p>
-  </header>
+  {% call page_head("Forwards implícitos (TIR)", "La tasa implícita entre cada par de bonos de una curva, hoy y en su historia.") %}
+    <ul>
+      <li>La matriz se lee así: <strong>fila = bono corto</strong>, <strong>columna = bono largo</strong>. La celda es la tasa anual (efectiva) implícita entre los dos, medida por duration.</li>
+      <li>Tildá o destildá bonos para achicar la matriz. «Todos» y «Ninguno» los marcan de una vez.</li>
+      <li><b>Métrica de la matriz</b>: TIR o, para tasa variable, margen sobre TAMAR / BADLAR.</li>
+      <li><b>What-if</b>: más abajo hay otra matriz con el precio de cada bono editable, para ver cómo cambian los forwards.</li>
+      <li><b>Histórico del forward</b>: elegí el par corto / largo (o hacé click en una celda de la matriz) y cuántas ruedas mirar. El punto lleno es el forward de hoy; si editaste el precio de alguno de los dos en el what-if, aparece un segundo punto con ese forward.</li>
+      <li>En vivo: la matriz se actualiza sola con el mercado.</li>
+    </ul>
+  {% endcall %}
 
   <div class="curve-picker card">
     <div class="card-body">

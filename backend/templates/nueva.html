@@ -1,16 +1,20 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_icons.html" import icon %}
 {% block title %}Nueva especie{% endblock %}
 {% block tab_nueva %}active{% endblock %}
 
 {% block content %}
 <section class="yas" x-data="{ tab: 'form' }">
-  <header class="yas-header">
-    <h1>Nueva especie · calculadora ad-hoc</h1>
-    <p class="muted">Armá un bono con el formulario guiado <em>o</em> pegá una ficha estilo
-      <code>especies.py</code>. Calcula cashflow y métricas en vivo sin tocar el universo.
-      Opcional: <strong>Guardar</strong> lo agrega a <code>especies.py</code> para el próximo arranque.</p>
-  </header>
+  {% call page_head("Nueva especie · calculadora ad-hoc", "Armá un bono que todavía no está cargado y calculá sus flujos y métricas.") %}
+    <ul>
+      <li><b>Generar ficha</b>: completá el formulario (moneda, fechas, cupón, amortización…) y tocá «Generar y calcular».</li>
+      <li><b>Pegar ficha</b>: si ya la tenés escrita con el formato de <code>especies.py</code>, pegala y tocá «Parsear y calcular».</li>
+      <li>El bono se calcula en el momento y no cambia nada del resto de la app.</li>
+      <li><strong>Guardar</strong> es opcional: lo agrega a <code>especies.py</code> y queda disponible la próxima vez que arranque la app.</li>
+      <li>La <b>clasificación</b> decide en qué curva aparece; sin clasificar no entra en ninguna.</li>
+    </ul>
+  {% endcall %}
 
   {# Pestañas secundarias: componente .sub-tabs (antes 2 botones con estilo inline) #}
   <div class="sub-tabs" role="tablist">

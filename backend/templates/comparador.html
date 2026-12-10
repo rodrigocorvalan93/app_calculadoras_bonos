@@ -1,13 +1,20 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Comparador{% endblock %}
 {% block tab_comparador %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Comparador</h1>
-    <p class="muted">Compará dos bonos por precio, TIREA, TNA o margen. Si dejás el precio vacío se toma el last del mercado. El margen sólo aplica a tasa variable (TAMAR/BADLAR). Las métricas usan el mismo motor que YAS.</p>
-  </header>
+  {% call page_head("Comparador", "Dos bonos lado a lado: precio, tasas, duration, cobros y cuánto de uno equivale al otro.") %}
+    <ul>
+      <li>Elegí <b>Bono A</b> y <b>Bono B</b> y el modo: por precio, TIREA, TNA o margen.</li>
+      <li>El valor es opcional: vacío toma el último precio de mercado. El precio va en % del VN; TIR, TNA y margen, en decimal (0,40 = 40 %).</li>
+      <li>El margen sólo sirve para bonos de tasa variable (TAMAR / BADLAR).</li>
+      <li><b>VN</b> es el nominal del bono A; el resultado dice cuánto VN de B se compra con ese mismo efectivo.</li>
+      <li>«Comparar» muestra las métricas con la diferencia B − A, el gráfico de cobros de cada bono y dónde cae cada uno en su curva.</li>
+      <li>Los números son los mismos que da YAS para cada bono.</li>
+    </ul>
+  {% endcall %}
 
   <div class="curve-picker card">
     <div class="card-body">

@@ -31,7 +31,8 @@ _lock = threading.Lock()
 # Claves que viajan (son las de localStorage). Cualquier otra se ignora.
 CLAVES = ("yas_theme", "fx_rail", "book-y", "pos_fondo", "graf_tabla_open",
           "graf_emis", "graf_emis_open", "graf_emis_ref", "hc_labels",
-          "curvas_combos", "ck_recent", "qp_excl")
+          "curvas_combos", "ck_recent", "qp_excl",
+          "tbl_densidad")           # alto de fila de las tablas: compacta | comoda
 MAX_VALOR = 4000
 MAX_USUARIO = 64
 

@@ -1,17 +1,22 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_icons.html" import icon %}
 {% block title %}Proyecciones{% endblock %}
 {% block tab_proyecciones %}active{% endblock %}
 
 {% block content %}
 <section class="curves proy" x-data="proyForm()">
-  <header class="yas-header">
-    <h1>Proyecciones — inflación mensual y A3500</h1>
-    <p class="muted">Las dos tablas con las que la app proyecta el <b>CER / UVA</b> (CER PROYECTADO, patas <i>j</i>, Escenario,
-      Total Return) y el <b>A3500</b> (deva del dólar oficial). <b>Previsualizar</b> recalcula las series sin tocar nada;
-      <b>Aplicar</b> las deja vigentes para TODAS las PCs (archivo compartido <code>data/{{ ruta }}</code>) y las TIR se
-      recomputan solas en el próximo tick. Los meses en gris son datos publicados (INDEC / BCRA): mandan sobre la proyección.</p>
-  </header>
+  {% call page_head("Proyecciones — inflación mensual y A3500", "La inflación y el dólar oficial que la app usa para valuar hacia adelante.") %}
+    <p>Son las dos tablas con las que se proyectan el <b>CER / UVA</b> y el <b>A3500</b>. Las usan los bonos CER proyectado (los que terminan en <i>j</i>), Escenario y Total Return.</p>
+    <ul>
+      <li>Editá la inflación de cada mes (% mensual) y el dólar oficial a fin de mes. «+ mes» y «+ fila» agregan renglones; también podés pegar una columna copiada de Excel.</li>
+      <li>«⤵ traer de los futuros» carga el A3500 con el precio de cada futuro de dólar.</li>
+      <li><b>Previsualizar</b> recalcula y muestra las series sin cambiar nada.</li>
+      <li><b>Aplicar</b> las deja vigentes para TODAS las PCs (quedan en el archivo compartido <code>data/{{ ruta }}</code>) y las tasas se recalculan solas en unos segundos. La nota queda en el historial y «↶ Deshacer último cambio» vuelve al escenario anterior.</li>
+      <li>Los meses en gris ya tienen dato publicado (INDEC / BCRA): manda el dato real, no la proyección.</li>
+      <li>«Bajar el borrador» descarga en CSV las series calculadas con lo que hay en pantalla.</li>
+    </ul>
+  {% endcall %}
 
   <div id="proy-msg">
     {% if ok %}<div class="alert alert-ok u-mb8">{{ icon("check") }} Escenario aplicado. Las TIR se recalculan solas; las otras PCs lo toman en lo que tarde OneDrive en sincronizar el archivo.</div>{% endif %}

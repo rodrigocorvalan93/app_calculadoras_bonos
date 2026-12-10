@@ -1,15 +1,17 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Salud{% endblock %}
 
 {% block content %}
 <section class="curves salud-page">
-  <header class="yas-header">
-    <h1>Salud de la app</h1>
-    <p class="muted">Qué anda y qué no, en una pantalla: feed del broker, cierre histórico,
-    archivos de datos, carteras, índices y pollers. Se actualiza sola cada 30 s.
-    {% if request.state.is_superuser %}El detalle técnico (stats del WS, errores con sus mensajes)
-    sigue en <a href="/admin">/admin · Salud</a>.{% endif %}</p>
-  </header>
+  {% call page_head("Salud de la app", "Qué anda y qué no: precios, cierre del día, archivos, carteras e índices.") %}
+    <ul>
+      <li>Cada renglón dice en palabras si esa parte anda, necesita atención o falló, y qué hacer.</li>
+      <li>Si un renglón trae un botón, es la forma de resolverlo desde acá (reconectar, volver a leer…).</li>
+      <li>Se actualiza sola cada medio minuto.</li>
+      {% if request.state.is_superuser %}<li>El detalle técnico, con los mensajes de error completos, está en <a href="/admin">/admin · Salud</a>.</li>{% endif %}
+    </ul>
+  {% endcall %}
 
   <div id="salud-body" hx-get="/salud/body" hx-trigger="every 30s" hx-swap="innerHTML" data-skip-same>
     {% include "partials/salud_body.html" %}

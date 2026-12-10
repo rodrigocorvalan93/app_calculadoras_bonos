@@ -12,6 +12,8 @@ import functools
 import json
 import logging
 import re
+import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
@@ -756,37 +758,71 @@ def _macro_csv_bytes(serie: str, days: Optional[int], desde: Optional[str], hast
 
 
 _MACRO_XLSX_MEMO: Dict[tuple, bytes] = {}
+_MACRO_XLSX_LOCK = threading.Lock()          # dos primeras descargas a la vez = un solo armado
+_MACRO_XLSX_PAUSA_S = 0.0005                 # entre tramos del armado: suelta el GIL para los pedidos en vivo
+
+
+def _macro_fechas(pts: list) -> list:
+    """La columna Fecha como fechas de verdad (`date`): Excel las ordena y
+    filtra como fechas. Un valor que no es una fecha ISO queda como texto."""
+    from datetime import date as _date
+    try:
+        return [_date.fromisoformat(p[0]) for p in pts]
+    except (TypeError, ValueError):
+        out: list = []
+        for p in pts:
+            try:
+                out.append(_date.fromisoformat(str(p[0])[:10]))
+            except ValueError:
+                out.append(None if p[0] is None else str(p[0]))
+        return out
+
+
+def _macro_hojas() -> list:
+    """Las hojas del libro «Todas (xlsx)»: (nombre, encabezados, columnas) por
+    serie — observadas del BCRA y proyectadas con las que valúa la app —, con
+    Fecha · Valor y, en las proyectadas, Tramo (observado / proyectado)."""
+    hojas = []
+    for s in historico.series_list() + historico.series_list_proyectadas():
+        k = s["key"]
+        data = historico.series_points(k)
+        pts, corte = data["points"], data.get("corte")
+        encabezados, columnas = ["Fecha", "Valor"], [_macro_fechas(pts), [p[1] for p in pts]]
+        if corte:
+            encabezados.append("Tramo")
+            columnas.append(["proyectado" if p[0] > corte else "observado" for p in pts])
+        hojas.append((k[:31], encabezados, columnas))
+    return hojas
 
 
 def _macro_xlsx_bytes() -> bytes:
-    """Todas las series macro (observadas del BCRA + proyectadas con las que
-    valúa la app), una hoja por serie: Fecha · Valor · Tramo. ~1 s por el
-    openpyxl (CER diario a 30 años): memo por versión de ambas fuentes."""
-    import io
+    """Todas las series macro, una hoja por serie (`_macro_hojas`). Memo por
+    versión de las dos fuentes (carga del backup + proyecciones instaladas).
 
-    import pandas as pd
-
-    from backend.services import proyecciones
+    El libro son 12 hojas y ~77 mil filas. Con `pandas.to_excel` + openpyxl
+    (un objeto por celda) la PRIMERA descarga de cada versión de los datos
+    eran 4,5-7 s de CPU en el proceso que atiende los paneles en vivo (medido
+    con `/market/seq` sondeando al lado: 7,8 s de descarga y el sondeo con
+    p99 15 ms y picos de 190-290). `xlsx_min` formatea cada columna de una
+    pasada: 0,33 s sola y 0,46 s con el mismo sondeo al lado (p99 8 ms, pico
+    13), cediendo el GIL entre tramos. Mismas hojas y mismos valores (los
+    números van con `repr`, ida y vuelta exacta; openpyxl los escribía con 16
+    cifras y perdía el último bit de algunos); la Fecha es una fecha de Excel
+    con el formato corto del sistema (DD/MM/AAAA en una PC en español) y la
+    columna ya viene con el ancho para verla."""
+    from backend.services import proyecciones, xlsx_min
     carga = historico.ensure_loaded()
     key = (carga.get("ver") or id(carga), proyecciones.token())
     hit = _MACRO_XLSX_MEMO.get(key)
     if hit is not None:
         return hit
-    buf = io.BytesIO()
-    with pd.ExcelWriter(buf, engine="openpyxl") as xw:
-        hojas = [(s["key"], s["label"]) for s in historico.series_list()] + \
-                [(s["key"], s["label"]) for s in historico.series_list_proyectadas()]
-        for k, label in hojas:
-            data = historico.series_points(k)
-            corte = data.get("corte")
-            df = pd.DataFrame({"Fecha": [pd.Timestamp(p[0]) for p in data["points"]],
-                               "Valor": [p[1] for p in data["points"]]})
-            if corte:
-                df["Tramo"] = ["proyectado" if p[0] > corte else "observado" for p in data["points"]]
-            df.to_excel(xw, sheet_name=k[:31], index=False)
-    out = buf.getvalue()
-    _MACRO_XLSX_MEMO.clear()
-    _MACRO_XLSX_MEMO[key] = out
+    with _MACRO_XLSX_LOCK:
+        hit = _MACRO_XLSX_MEMO.get(key)
+        if hit is not None:
+            return hit
+        out = xlsx_min.libro(_macro_hojas(), ceder=lambda: time.sleep(_MACRO_XLSX_PAUSA_S))
+        _MACRO_XLSX_MEMO.clear()
+        _MACRO_XLSX_MEMO[key] = out
     return out
 
 

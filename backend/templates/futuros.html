@@ -1,13 +1,18 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Futuros{% endblock %}
 {% block tab_futuros %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Futuros de dólar (DLR)</h1>
-    <p class="muted">Tasas implícitas de los futuros DLR vs el spot oficial (A3500) — mayorista y minorista, con puntas × size, volumen e interés abierto (Σ al pie). <strong>Click en un contrato</strong> para ver la profundidad. Abajo, la curva de TNA implícita, el sendero de devaluación mensual (TEM) y los Dólar Linked soberanos con su tasa <strong>sintética</strong> (bono + futuro más cercano a su duration).</p>
-  </header>
+  {% call page_head("Futuros de dólar (DLR)", "Precios y tasas implícitas de cada contrato contra el dólar oficial.") %}
+    <ul>
+      <li>Por contrato: último, puntas con su cantidad, tasa implícita contra el oficial (A3500), volumen e interés abierto, con el total al pie. Mayorista y minorista.</li>
+      <li><strong>Click en un contrato</strong> para ver su profundidad abajo.</li>
+      <li><b>Spot A3500</b>: escribí otro valor para calcular las tasas contra ese dólar. Vacío = el oficial del día.</li>
+      <li>Más abajo: la curva de tasas implícitas, la devaluación mensual que descuenta cada tramo y los bonos dólar linked con su tasa <strong>sintética</strong> (el bono más el futuro más cercano a su duration).</li>
+    </ul>
+  {% endcall %}
 
   <div class="curve-picker card">
     <div class="card-body">

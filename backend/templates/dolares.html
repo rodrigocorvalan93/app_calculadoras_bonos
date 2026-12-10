@@ -1,19 +1,21 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_icons.html" import icon %}
 {% block title %}Dólares{% endblock %}
 {% block tab_dolares %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>{{ icon("dollar") }} Monitor de Dólares</h1>
-    <p class="muted">
-      USD = vía Cable (ticker …C) · USB = vía MEP/Bolsa (ticker …D).
-      Bid implícito = ARS bid / pata-USD offer · Offer = ARS offer / pata-USD bid ·
-      Last = ARS last / pata-USD last. Var % = last hoy / cierre de ayer − 1.
-      Todo en vivo desde el store (sin re-fetch); el riel izquierdo sigue el de mayor volumen.
-    </p>
-  </header>
+  {% call page_head("Monitor de Dólares", "Oficial, MEP, CCL y canje implícitos en los bonos, con calculadoras para operar.", icono="dollar") %}
+    <ul>
+      <li><b>USD</b> = dólar cable (ticker terminado en C). <b>USB</b> = dólar MEP (ticker terminado en D).</li>
+      <li>Cada tipo de cambio sale de dividir el precio en pesos del bono por el de su especie en dólares. Compra implícita = compra en pesos / venta en dólares; venta implícita = venta en pesos / compra en dólares; último = último en pesos / último en dólares.</li>
+      <li>Var % = último de hoy contra el cierre de ayer. Elegí el <b>plazo</b> para ver las tablas en ese plazo.</li>
+      <li><b>Calculadora de operación FX</b>: cuánto bono y cuántos pesos hacen falta para comprar o vender dólares con un bono.</li>
+      <li><b>Calculadora de canje</b>: para pasar de MEP a cable, o al revés. Dice qué bono conviene, los nominales y el precio promedio según la profundidad del libro.</li>
+      <li>Todo se actualiza solo con el mercado. El panel de la izquierda sigue al bono más operado.</li>
+    </ul>
+  {% endcall %}
 
   {# ── 1. Oficial (SIOPEL / A3500) ─────────────────────────────────── #}
   <div id="dolar-oficial" data-flash-scope hx-get="/dolares/oficial" hx-trigger="md-update from:body, every 20s" hx-swap="innerHTML">

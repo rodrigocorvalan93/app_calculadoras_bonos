@@ -2,23 +2,33 @@
 
 Resumen del mercado en una pantalla: tipos de cambio, tasas, Merval / riesgo
 país / CEDEARs de referencia, soberanos por segmento (último · var · var % ·
-TIR · Δ TIR · TEM · margen), panel líder y futuros de dólar. UNA request live
-por tick (`/inicio/body`, `md-update` + respaldo 30 s) para toda la página,
-cacheada por seq del store (`seq_cached`: N pestañas comparten el render) —
-las filas de bonos salen del MISMO cache por curva y seq que Mercado / Curvas
+TIR · Δ TIR · TEM · margen), panel líder y futuros de dólar. UN armado por
+tick para toda la página y para todas las pestañas (`_armado`: contexto +
+Jinja una vez por seq del store) del que salen las dos respuestas live:
+
+  /inicio/body            el cuerpo entero (`seq_cached`: ETag / 304 / gzip
+                          compartidos) — carga, respaldo cada 30 s y red de
+                          seguridad;
+  /inicio/body/tarjetas   sólo las tarjetas cuya huella difiere de la que el
+                          navegador dice tener (`?h=id:huella,…`) — lo que pide
+                          app.js en cada tick.
+
+Las filas de bonos salen del MISMO cache por curva y seq que Mercado / Curvas
 (`routes.curves._rows_en_seq`), así que con Mercado abierto en otra pestaña el
-costo marginal es el Jinja; el resto son lookups en memoria
-(`services.inicio`). Nada de acá toca red ni disco.
+costo marginal es el Jinja de las tarjetas que cambiaron; el resto son lookups
+en memoria (`services.inicio`). Nada de acá toca red ni disco.
 """
 from __future__ import annotations
 
 import asyncio
+import gzip
 import logging
 import os
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 
 from backend.cache_seq import seq_cached
 from backend.routes.curves import _row_for_code, _row_pool, _rows_en_seq, book_context
@@ -81,7 +91,93 @@ async def _contexto() -> Dict[str, Any]:
     loop = asyncio.get_running_loop()
     ctx = await loop.run_in_executor(None, inicio_svc.resumen, _PLAZO)
     ctx["bonos"] = inicio_svc.tarjetas_bonos(rows_by)
+    # huellas + memo por tarjeta del render (ver la macro `tarjeta` del partial)
+    ctx["tj"] = inicio_svc.Tarjetas()
     return ctx
+
+
+# ── un armado por tick, del que salen el cuerpo entero y las tarjetas ────────
+# Misma validez que `seq_cached`: la seq del store (un tick real invalida al
+# instante) y un TTL corto para las fuentes que no pasan por el store (MAE,
+# series macro). Single-flight: N pestañas que reciben el mismo tick esperan UN
+# armado. La entrada guarda el cuerpo y cada tarjeta ya renderizada con su
+# huella; cada respuesta de `/inicio/body/tarjetas` sólo ELIGE cuáles manda (y
+# la elección se memoiza con su gzip: las pestañas en el mismo estado piden lo
+# mismo).
+_TTL_S = 2.0
+_GZIP_LEVEL = 5
+_GZIP_MIN = 1024
+_GZIP_EN_LOOP_MAX = 16 * 1024       # más que esto se comprime en el pool (≥ ~0,3 ms de zlib)
+_RESP_MAX = 32                      # combinaciones de tarjetas por armado (fusible)
+_H_MAX = 2048                       # largo máximo de ?h=
+_HTML = "text/html; charset=utf-8"
+_armado_ent: Optional[Dict[str, Any]] = None
+_armado_fut: Optional["asyncio.Future[Dict[str, Any]]"] = None
+armado_stats: Dict[str, int] = {"hit": 0, "miss": 0, "espera": 0}
+
+
+async def _armado(request: Request) -> Dict[str, Any]:
+    """El armado vigente: {seq, until, body, orden, tarjetas {id: (huella,
+    html)}, resp}. Lo comparten `/inicio/body` y `/inicio/body/tarjetas`."""
+    global _armado_ent, _armado_fut
+    seq = marketdata_store.get_store().seq()
+    ent = _armado_ent
+    if ent is not None and ent["seq"] == seq and time.monotonic() < ent["until"]:
+        armado_stats["hit"] += 1
+        return ent
+    fut = _armado_fut
+    if fut is not None:
+        try:
+            ent = await asyncio.shield(fut)
+        except Exception:  # noqa: BLE001 — el que arma reporta el error; acá se reintenta
+            ent = None
+        if ent is not None and ent["seq"] >= seq:
+            armado_stats["espera"] += 1
+            return ent
+    loop = asyncio.get_running_loop()
+    fut = loop.create_future()
+    _armado_fut = fut
+    armado_stats["miss"] += 1
+    try:
+        ctx = await _contexto()
+        tj: inicio_svc.Tarjetas = ctx["tj"]
+        # Jinja al pool (como curve_table_partial): no en el event loop en cada
+        # tick (auditoría 08/11). Sólo pasan por Jinja las tarjetas cuyos datos
+        # cambiaron (memo por tarjeta de services.inicio).
+        body = await loop.run_in_executor(
+            None, lambda: bytes(_render(request, "partials/inicio_body.html", **ctx).body))
+        ent = {"seq": seq, "until": time.monotonic() + _TTL_S, "body": body,
+               "orden": tuple(i for i, _h, _html in tj.items),
+               "tarjetas": {i: (h, str(html).encode("utf-8")) for i, h, html in tj.items},
+               "resp": {}}
+    except BaseException as exc:
+        if not fut.done():
+            # A los que esperan les llega una Exception común (reintentan ellos):
+            # la cancelación de ESTE pedido no es la de los otros.
+            fut.set_exception(exc if isinstance(exc, Exception) else RuntimeError("armado de Inicio cancelado"))
+            fut.exception()                 # consumida: sin nadie esperando no es un "never retrieved"
+        raise
+    finally:
+        if _armado_fut is fut:
+            _armado_fut = None
+    _armado_ent = ent
+    if not fut.done():
+        fut.set_result(ent)
+    return ent
+
+
+def _huellas_del_cliente(h: str) -> Optional[List[Tuple[str, str]]]:
+    """`tc:1a2b…,tasas:…` → [(id, huella)] en el orden que mandó el navegador;
+    None si no se entiende (→ swap completo)."""
+    if not h or len(h) > _H_MAX:
+        return None
+    out: List[Tuple[str, str]] = []
+    for par in h.split(","):
+        i, sep, hh = par.partition(":")
+        if not sep or not i:
+            return None
+        out.append((i, hh))
+    return out
 
 
 @router.get("/inicio", response_class=HTMLResponse)
@@ -106,15 +202,56 @@ async def inicio_hoy(request: Request) -> HTMLResponse:
 
 
 @router.get("/inicio/body", response_class=HTMLResponse)
-@seq_cached(ttl=2.0)
+@seq_cached(ttl=_TTL_S)
 async def inicio_body(request: Request) -> HTMLResponse:
-    """El resumen entero (todas las tarjetas) en un partial: lo que swapea el
-    motor live en cada tick."""
-    # Jinja de 36 KB al pool (como curve_table_partial): no en el event loop
-    # en cada tick (auditoría 08/11: −3 ms de loop por tick por pestaña).
-    ctx = await _contexto()
-    return await asyncio.get_running_loop().run_in_executor(
-        None, lambda: _render(request, "partials/inicio_body.html", **ctx))
+    """El resumen entero (todas las tarjetas): la carga, el respaldo cada 30 s
+    y el swap completo de red de seguridad. En cada tick el navegador pide
+    `/inicio/body/tarjetas` (sólo lo que cambió); los dos salen del mismo
+    armado."""
+    ent = await _armado(request)
+    return HTMLResponse(ent["body"])
+
+
+@router.get("/inicio/body/tarjetas", response_class=HTMLResponse)
+async def inicio_tarjetas(request: Request, h: str = "") -> Response:
+    """Sólo las tarjetas cuya huella difiere de la del navegador. `h` =
+    `id:huella` de cada tarjeta que el navegador tiene, en su orden.
+
+      200 + las tarjetas distintas (cada una con su `data-card` / `data-h`)
+      204   ninguna cambió: el navegador no toca el DOM
+      200 vacío + `X-Full: 1`  el conjunto / orden de tarjetas del navegador no
+            es el de este armado (o `h` no se entiende) → swap completo
+    """
+    ent = await _armado(request)
+    hdr = {"Cache-Control": "no-store"}
+    pares = _huellas_del_cliente(h)
+    if pares is None or tuple(i for i, _ in pares) != ent["orden"]:
+        return Response(b"", headers={**hdr, "X-Full": "1"}, media_type=_HTML)
+    tarjetas = ent["tarjetas"]
+    distintas = tuple(i for i, hh in pares if tarjetas[i][0] != hh)
+    if not distintas:
+        return Response(status_code=204, headers=hdr)
+    hdr["X-Cards"] = str(len(distintas))
+    resp = ent["resp"].get(distintas)
+    if resp is None:
+        body = b"\n".join(tarjetas[i][1] for i in distintas)
+        gz: Optional[bytes] = None
+        if len(body) >= _GZIP_MIN:
+            if len(body) <= _GZIP_EN_LOOP_MAX:
+                gz = gzip.compress(body, _GZIP_LEVEL)                # ~0,1 ms: no vale el salto al pool
+            else:
+                gz = await asyncio.get_running_loop().run_in_executor(None, gzip.compress, body, _GZIP_LEVEL)
+        resp = (body, gz)
+        if len(ent["resp"]) >= _RESP_MAX:
+            ent["resp"].clear()
+        ent["resp"][distintas] = resp
+    body, gz = resp
+    if gz is not None and "gzip" in (request.headers.get("accept-encoding") or ""):
+        # GZipMiddleware deja pasar lo que ya trae Content-Encoding (como cache_seq)
+        hdr["Content-Encoding"] = "gzip"
+        hdr["Vary"] = "Accept-Encoding"
+        return Response(gz, headers=hdr, media_type=_HTML)
+    return Response(body, headers=hdr, media_type=_HTML)
 
 
 # ── Pizarra por usuario ──────────────────────────────────────────────────────

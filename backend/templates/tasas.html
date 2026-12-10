@@ -1,17 +1,19 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_icons.html" import icon %}
 {% block title %}Tasas{% endblock %}
 {% block tab_tasas %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>{{ icon("chart-bar") }} Tasas · money-market</h1>
-    <p class="muted">
-      Cauciones BYMA (del mismo feed que los bonos) + cauciones y repo de <strong>MAE Market Data</strong> (SIOPEL), ordenadas por plazo.
-      <strong>Click en una caución BYMA</strong> para ver el libro completo abajo. Sin <code>MAE_API_KEY</code>, sólo BYMA.
-    </p>
-  </header>
+  {% call page_head("Tasas · money-market", "Cauciones de BYMA y tasas de MAE por plazo, en pesos y en dólares. En vivo.", icono="chart-bar") %}
+    <ul>
+      <li>Las cauciones de BYMA van ordenadas por plazo, en pesos y en dólares. La marcada <b>o/n</b> es la de un día hábil según el calendario (un viernes, la de 3 días).</li>
+      <li>De 1 a 7 días se muestran siempre: «hoy no hay» quiere decir que ese plazo no operó. De 14 días en adelante sólo aparecen los que operaron hoy.</li>
+      <li><strong>Click en una caución BYMA</strong> para ver su libro completo abajo.</li>
+      <li>Las cauciones y el repo de <strong>MAE Market Data</strong> aparecen si la app tiene cargada la clave de MAE (<code>MAE_API_KEY</code>); sin ella se ve sólo BYMA.</li>
+    </ul>
+  {% endcall %}
 
   <div id="tasas-table" data-flash-scope hx-get="/tasas/table" hx-trigger="md-update from:body, every 20s" hx-swap="innerHTML">
     {% include "partials/tasas_table.html" %}

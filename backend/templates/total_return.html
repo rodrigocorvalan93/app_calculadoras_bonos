@@ -1,16 +1,19 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Total Return{% endblock %}
 {% block tab_total_return %}active{% endblock %}
 
 {% block content %}
 <section class="curves" x-data="{ mode: 'params' }">
-  <header class="yas-header">
-    <h1>Total Return</h1>
-    <p class="muted">Por curva y horizonte (fecha terminal): total return con descomposición
-      <b>carry + compresión + ajuste</b>. El núcleo es <code>calcula_total_return</code>. La TIR de
-      salida se fija con una curva imaginada (nivel/pendiente/convexidad o NSS), puntos interpolados,
-      o a mano por fila. <b>On-demand</b> — apretá <b>Calcular</b>.</p>
-  </header>
+  {% call page_head("Total Return", "Cuánto rendiría cada bono de una curva hasta una fecha, según la curva de salida.") %}
+    <p>Para cada bono de la curva, el retorno total hasta la <b>fecha terminal</b>, separado en <b>carry</b>, <b>compresión</b> (cambio de TIR) y <b>ajuste</b> (CER, dólar oficial…).</p>
+    <ul>
+      <li>Elegí curva, plazo y fecha terminal.</li>
+      <li><b>Curva de salida</b>: a qué TIR sale cada bono. Hay tres formas de definirla: nivel, pendiente y convexidad; los parámetros de la curva NSS (vienen cargados con el ajuste de hoy); o puntos sueltos <code>duration, TIREA %</code> que se interpolan.</li>
+      <li>En el resultado podés cambiar a mano la TIR de salida de cada fila.</li>
+      <li>Nada se calcula hasta que tocás <b>Calcular</b>.</li>
+    </ul>
+  {% endcall %}
 
   <div class="curve-picker card">
     <div class="card-body">

@@ -275,10 +275,13 @@ async def test_inicio_body_muestra_los_bonos_sembrados_y_comparte_el_render() ->
         # el segundo pedido con la misma seq sale del cache compartido
         r2 = await ac.get("/inicio/body")
         assert r2.status_code == 200 and r2.headers.get("x-seq-cache") == "hit"
-        # la página completa incluye el mismo cuerpo y el contenedor live
+        # la página completa incluye el mismo cuerpo y el contenedor live (por
+        # tick pide sólo las tarjetas que cambiaron: tests/test_inicio_por_tarjeta.py;
+        # el cuerpo entero queda para el respaldo de 30 s y el `refresh`)
         page = await ac.get("/inicio")
         assert page.status_code == 200
-        assert 'hx-get="/inicio/body"' in page.text and 'hx-trigger="md-update from:body, every 30s"' in page.text
+        assert 'hx-get="/inicio/body"' in page.text and 'hx-trigger="md-update from:body, every 30s, refresh"' in page.text
+        assert 'data-cards="/inicio/body/tarjetas"' in page.text
         assert "Panel líder" in page.text and sembrados[0] in page.text
 
 
