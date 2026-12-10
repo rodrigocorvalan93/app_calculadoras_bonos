@@ -313,9 +313,45 @@ function env(mode, opts) {
     const canceladosOculta = cancelados;
     e.document.hidden = false;
     e.handlers["htmx:beforeRequest"](ev("md-update"));
+    // htmx 2.0.4 dispara el `every Ns` (y el `load` inicial) SIN evento: se
+    // decide por el hx-trigger del elemento. Con la pestaña oculta se cancela
+    // el sondeo; la PRIMERA carga de un elemento `load, every` sale igual (la
+    // pestaña abierta en segundo plano tiene que cargar); un `load` a secas y
+    // un pedido sin elemento nunca se cancelan; visible no se cancela nada.
+    const elt = (trg) => ({ getAttribute: (a) => (a === "hx-trigger" ? trg : null) });
+    const sinEv = (el) => { let c = false; e.handlers["htmx:beforeRequest"]({ detail: { elt: el, requestConfig: {} }, preventDefault() { c = true; } }); return c; };
+    const soloEvery = elt("md-update from:body, every 30s"), conLoad = elt("load, every 20s"),
+          conLoadVisible = elt("load delay:1s, every 60s"), soloLoad = elt("load"), revelado = elt("revealed");
+    const visibleNada = [sinEv(soloEvery), sinEv(conLoadVisible)];        // visible: pasan (y anota la carga)
+    e.document.hidden = true;
+    const sondeos = {
+      every_oculta: sinEv(soloEvery),                 // true: es el sondeo
+      load_every_primera: sinEv(conLoad),             // false: la carga inicial
+      load_every_despues: sinEv(conLoad),             // true: ya cargó, esto es el sondeo
+      cargo_visible_despues: sinEv(conLoadVisible),   // true: la carga fue con la pestaña visible
+      load_solo: sinEv(soloLoad), revelado: sinEv(revelado), sin_elemento: sinEv(null),   // false × 3
+    };
+    // al volver se piden UNA vez los paneles a los que se les canceló un
+    // sondeo (los que siguen en el DOM y tienen hx-get), con `source` = el panel
+    const pedidos = [];
+    const prevHtmx = e.window.htmx;
+    e.window.htmx = Object.assign({}, prevHtmx || {}, { ajax: (verbo, url, ctx) => { pedidos.push([verbo, url, ctx && ctx.source]); return Promise.resolve(); } });
+    const vivoEl = { isConnected: true, getAttribute: (a) => (a === "hx-trigger" ? "every 30s" : a === "hx-get" ? "/tasas/table" : null) };
+    const idoEl = { isConnected: false, getAttribute: (a) => (a === "hx-trigger" ? "every 30s" : a === "hx-get" ? "/x" : null) };
+    sinEv(vivoEl); sinEv(vivoEl); sinEv(idoEl);
+    e.document.hidden = false; e.handlers.visibilitychange(); await e.flush();
+    const repuestos = pedidos.filter((p) => p[1] === "/tasas/table" && p[2] === vivoEl).length;
+    e.document.hidden = true; e.handlers.visibilitychange(); e.document.hidden = false; e.handlers.visibilitychange(); await e.flush();
+    sondeos.repuestos_al_volver = repuestos;                    // 1: una vez, no una por sondeo cancelado
+    sondeos.pedidos_total = pedidos.length;                     // 1: ni el desconectado, ni los sin hx-get, ni de nuevo
+    e.window.htmx = prevHtmx;
+    const sondeosOk = repuestos === 1 && pedidos.length === 1 && !visibleNada[0] && !visibleNada[1] && sondeos.every_oculta && !sondeos.load_every_primera &&
+                      sondeos.load_every_despues && sondeos.cargo_visible_despues && !sondeos.load_solo &&
+                      !sondeos.revelado && !sondeos.sin_elemento;
     out.oculta = { sin_sse_ni_health: ocultaSinNada, arma_al_mostrarse: armo, md_updates_oculta: updatesOculta,
                    cancelados_oculta: canceladosOculta, cancelados_visible: cancelados - canceladosOculta,
-                   ok: ocultaSinNada && armo && updatesOculta === 0 && canceladosOculta === 2 && cancelados === 2 };
+                   sondeos, sondeos_ok: sondeosOk,
+                   ok: ocultaSinNada && armo && updatesOculta === 0 && canceladosOculta === 2 && cancelados === 2 && sondeosOk };
   }
   // 11) plazo global de htmx
   {

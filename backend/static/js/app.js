@@ -364,9 +364,9 @@ window.lsSet = function (k, v) {
   // Los `hx-trigger="every Ns"` (fallbacks de los paneles live, tape, riel,
   // blotter) seguían pidiendo al server con la pestaña OCULTA: 16 pestañas
   // de fondo eran ~1,7 requests/s sin nadie mirando. Se cancela SÓLO el
-  // request que dispara el poll de htmx (hx:poll:trigger) y el que dispara
-  // un md-update (un tick que entró en la carrera con el visibilitychange);
-  // load / change / click siguen igual. Al volver, el md-update del primer
+  // request que dispara el poll de htmx (`esSondeo`, más abajo) y el que
+  // dispara un md-update (un tick que entró en la carrera con el
+  // visibilitychange); load / change / click siguen igual. Al volver, el md-update del primer
   // seq refresca los paneles live y cada `every` sigue con su intervalo.
   // Barra de progreso global (2 px, arriba): sólo los requests que dispara el
   // USUARIO (change / click / submit / search / reveal / tecleo); los polls
@@ -397,22 +397,65 @@ window.lsSet = function (k, v) {
     });
   })();
 
+  // ¿El pedido es el sondeo `every Ns` de htmx? htmx 2.0.4 lo dispara SIN
+  // evento (triggeringEvent undefined: el `hx:poll:trigger` sólo se usa para
+  // evaluar el filtro del trigger) y el `load` inicial TAMBIÉN, así que mirar
+  // el tipo del evento no alcanza: hasta el 10/12 el guard de abajo no veía
+  // ningún sondeo y una pestaña oculta seguía pidiendo /inicio/body, el riel,
+  // el tape y el chip de cierre (medido: 6 pedidos en 65 s por pestaña).
+  // Se decide por el ELEMENTO: con `every` en su hx-trigger, un pedido sin
+  // evento es el sondeo, salvo el PRIMERO de un elemento que además tiene
+  // `load` (ése es la carga inicial: una pestaña abierta en segundo plano
+  // tiene que cargar igual). El resto de los pedidos sin evento (load a secas,
+  // htmx.ajax) no se toca.
+  var yaCargo = (typeof WeakSet === 'function') ? new WeakSet() : null;
+  function esSondeo(elt, ev) {
+    if (ev) return ev.type === 'hx:poll:trigger';
+    if (!elt || !elt.getAttribute) return false;
+    var trg = elt.getAttribute('hx-trigger') || elt.getAttribute('data-hx-trigger') || '';
+    if (trg.indexOf('every ') < 0) return false;
+    if (/(^|,)\s*load\b/.test(trg)) {
+      if (!yaCargo) return false;                 // sin WeakSet no se distinguen: no se cancela
+      if (!yaCargo.has(elt)) { yaCargo.add(elt); return false; }
+    }
+    return true;
+  }
+  // Los paneles a los que se les canceló un sondeo con la pestaña oculta se
+  // piden UNA vez al volver (htmx.ajax con `source`: mismo hx-get, target,
+  // swap e include que el sondeo): si no, un panel que sólo tiene `every`
+  // (blotter, tasas, chip de cierre) quedaba viejo hasta su próximo intervalo.
+  var pendOcultos = (typeof Set === 'function') ? new Set() : null;
+  function reponerSondeos() {
+    if (!pendOcultos || !pendOcultos.size) return;
+    var els = [];
+    pendOcultos.forEach(function (el) { els.push(el); });
+    pendOcultos.clear();
+    if (!window.htmx || !window.htmx.ajax) return;
+    els.forEach(function (el) {
+      var url = el && el.isConnected && el.getAttribute ? el.getAttribute('hx-get') : null;
+      if (!url) return;
+      try {
+        var pr = window.htmx.ajax('GET', url, { source: el });
+        if (pr && pr.catch) pr.catch(function () { /* el próximo sondeo reintenta */ });
+      } catch (err) { /* noop */ }
+    });
+  }
   document.addEventListener('htmx:beforeRequest', function (e) {
     var d = e.detail || {}, cfg = d.requestConfig || {};
     var ev = cfg.triggeringEvent;
+    var sondeo = esSondeo(d.elt, ev);             // siempre: anota la carga inicial aunque esté visible
+    if (sondeo && document.hidden && pendOcultos && d.elt) pendOcultos.add(d.elt);
     if (!document.hidden) {
       // Paneles por tarjetas (Inicio): el md-update se atiende con el pedido
       // chico de las tarjetas que cambiaron (sección 5, más abajo).
       cardsAntesDePedir(e, ev);
       return;
     }
-    if (ev && (ev.type === 'hx:poll:trigger' || ev.type === 'md-update')) e.preventDefault();
-    // htmx 2.0.4 dispara el `every Ns` SIN evento (triggeringEvent undefined:
-    // el `hx:poll:trigger` sólo se usa para evaluar el filtro del trigger), así
-    // que la línea de arriba no ve los sondeos. En un panel por tarjetas los
-    // demás triggers (md-update, refresh) sí traen evento: un pedido sin
-    // evento es su respaldo de 30 s, y con la pestaña oculta no sale.
-    else if (!ev && cardsEsScope(d.elt)) e.preventDefault();
+    // Pestaña oculta: no salen los sondeos ni un md-update que entró en la
+    // carrera con el visibilitychange. En un panel por tarjetas los demás
+    // triggers (md-update, refresh) traen evento: un pedido sin evento es su
+    // respaldo de 30 s.
+    if (sondeo || (ev && ev.type === 'md-update') || (!ev && cardsEsScope(d.elt))) e.preventDefault();
   });
   function armPoll() {
     if (timer) clearInterval(timer);
@@ -491,7 +534,7 @@ window.lsSet = function (k, v) {
     if (!startSSE()) armPoll();
   }
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) arm(); // al volver: reconexión inmediata + baseline fresco
+    if (!document.hidden) { arm(); reponerSondeos(); } // al volver: reconexión inmediata + baseline fresco
     else stopAll();              // oculto: ni SSE abierto ni polls (batería)
   });
   if (document.readyState === 'loading') {

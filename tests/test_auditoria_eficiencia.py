@@ -409,6 +409,9 @@ def test_motor_live_y_graficos_en_node() -> None:
     o = out["oculta"]
     assert o["ok"], o
     assert o["sin_sse_ni_health"] and o["md_updates_oculta"] == 0 and o["cancelados_oculta"] == 2 and o["cancelados_visible"] == 0
+    # htmx 2.0.4 dispara el `every` sin evento: se decide por el elemento
+    # (10/12; antes el guard no veía ningún sondeo y la pestaña oculta pedía igual)
+    assert o["sondeos_ok"], o["sondeos"]
     assert out["htmx_plazo"] == {"timeout": 30000, "ok": True}
     assert out["ok"]
 
