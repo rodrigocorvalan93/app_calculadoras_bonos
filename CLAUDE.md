@@ -2075,13 +2075,30 @@ rango imposible, el VWAP de la tarjeta de mercado de YAS va × 100 (decía
 0,5677 al lado de un último de 56,77) y `/futuros` / `/tasas` no desbordan a
 390 px (`.dolar-tbl`).
 
-**Queda como está, avisado al desk (decisiones)**: el libro conserva la última
-punta de un lado cuando el broker manda ese lado vacío (`_depth_levels`
-devuelve None a propósito: falta ver un `Md` crudo con un lado vacío antes de
-cambiarlo); "Mi posición" del libro / YAS / Comparador la ve todo rol con
-sesión, limitada sólo por `fondos`; el VWAP del campo de `OMS` en Excel y de
-la partición de cierres sigue en la escala cruda (÷ 100 para bonos): cambiarlo
-altera planillas y series ya guardadas.
+**Decisiones del desk (10/12)** sobre lo que la revisión dejó abierto:
+- **Tenencias sólo para roles con Posiciones o Matriz** (`auth.ve_tenencias`,
+  `_TABS_TENENCIAS`): `visible_fondos_for` devuelve `frozenset()` para un rol
+  sin ninguna de las dos pestañas, así "Mi posición" del libro / YAS /
+  Comparador y los desplegables de Curvas quedan vacíos sin tocar cada
+  pantalla. Antes las veía todo usuario con sesión. El libro se cachea por
+  usuario y seq: un cambio de pestañas del rol se ve en el tick siguiente.
+- **VWAP del add-in en la escala del precio** (`routes/excel._vwap_precio`):
+  `snap.vwap()` es efectivo ÷ nominal, que en un bono sale ÷ 100 (0,5677 al
+  lado de 56,77). Se decide por el dato (último o cierre ~100 veces arriba del
+  cociente → × 100), sin clasificar la especie: una acción queda igual. SÓLO
+  en el add-in: la partición de cierres sigue con el cociente crudo (no se
+  parte la serie guardada).
+- **Reingreso rechazado → se prueba la sesión antes de enviar**
+  (`oms._sesion_responde`, `PrimaryWS.login_rechazado`): si la sesión anterior
+  contesta `rest/accounts`, la orden sale normal; si no (HTML de login, 4xx,
+  sin respuesta en `_SESION_PRUEBA_S` = 4 s), `rechazada_sesion`: no se envía
+  y el ticket pide reconectar. Sin reingreso rechazado no se agrega ningún
+  pedido al broker. La prueba va ANTES del re-chequeo final de kill / modo /
+  contexto (entre ese re-chequeo y el envío no hay ningún await).
+- Sigue abierto: el libro conserva la última punta de un lado cuando el broker
+  manda ese lado vacío (`_depth_levels` devuelve None a propósito). Falta ver
+  un `Md` crudo con un lado vacío (`/market/diag?md=<código>`) antes de
+  cambiarlo.
 
 Regresión: `tests/test_auditoria_0912_ordenes.py`,
 `tests/test_auditoria_0912_live.py`, `tests/test_auditoria_0912_front.py` +

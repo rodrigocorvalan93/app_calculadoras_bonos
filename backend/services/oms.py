@@ -250,6 +250,7 @@ _BLOTTER_STATUS = {
     "paper_enviada": "PAPER", "live_respuesta": "ENVIADA", "live_error": "ERROR",
     "rechazada_kill": "RECHAZADA", "rechazada_pretrade": "RECHAZADA",
     "rechazada_contexto": "RECHAZADA",
+    "rechazada_sesion": "RECHAZADA",                 # reingreso rechazado + sesión que no responde
     "live_rechazo_broker": "RECHAZADA (broker)",     # HTTP 200 con JSON de rechazo
     "live_desconocida": "DESCONOCIDA",               # respuesta perdida: pudo entrar
     "live_desconocida_posible": "DESCONOCIDA",       # hay una orden igual sin hora: ¿anterior?
@@ -932,6 +933,20 @@ async def _place(payload: Dict[str, Any], rec: Dict[str, Any]) -> Dict[str, Any]
             await audit_async("live_instrumento_inexistente", {**rec, "candidatos": cands})
             return {"status": "ERROR", "motivo": motivo, "candidatos": cands, **rec}
 
+    # El broker rechazó el último reingreso automático: la app sigue con la
+    # sesión anterior, que puede estar viva o no. Antes de mandar se PRUEBA
+    # (decisión del desk, 10/12): si responde, la orden sale normal; si no, no
+    # se envía — antes salía igual y quedaba DESCONOCIDA contra el HTML de
+    # login. Va acá, antes del re-chequeo final (entre ese re-chequeo y el
+    # envío no puede haber ningún await).
+    _c = get_ws_client()
+    if getattr(_c, "login_rechazado", False) and not await _sesion_responde(_c):
+        await audit_post("rechazada_sesion", rec)
+        return {"status": "RECHAZADA",
+                "motivo": ("el broker rechazó el último ingreso automático y la sesión anterior no responde: "
+                           "reconectá en Conexión y volvé a armar el ticket (la orden NO se envió)"),
+                **rec}
+
     ordtype = payload.get("ordtype", "limit")
     qty = payload["qty"]
     try:
@@ -1014,6 +1029,20 @@ async def _place(payload: Dict[str, Any], rec: Dict[str, Any]) -> Dict[str, Any]
         res["motivo"] = ("la orden ENTRÓ al broker; no se pudo escribir el registro local "
                          "(queda en memoria y se reintenta)")
     return res
+
+
+_SESION_PRUEBA_S = 4.0
+
+
+async def _sesion_responde(c: Any) -> bool:
+    """¿La sesión REST del broker contesta? Una consulta autenticada barata
+    (`rest/accounts`) con plazo. Sin sesión el broker devuelve el HTML de login
+    (`BrokerRespuestaInvalida`), un 401 / 403 o no contesta: todo eso es False."""
+    try:
+        d = await asyncio.wait_for(c.get_json_checked("rest/accounts"), _SESION_PRUEBA_S)
+    except Exception:  # noqa: BLE001 — cualquier fallo = no hay prueba de sesión
+        return False
+    return isinstance(d, dict) and str(d.get("status") or "").upper() == "OK"
 
 
 def _spawn(coro) -> None:

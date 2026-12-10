@@ -885,13 +885,29 @@ def visible_fondos(username: Optional[str]) -> Optional[FrozenSet[int]]:
         return None
 
 
+# Pestañas que muestran tenencias de los fondos. Un rol que no tiene NINGUNA no
+# ve tenencias en ningún lado: ni "Mi posición" del libro / YAS / Comparador ni
+# los desplegables de Curvas (decisión del desk, 10/12; antes las veía todo
+# usuario con sesión, limitado sólo por su lista de fondos).
+_TABS_TENENCIAS: Tuple[str, ...] = ("posiciones", "matriz")
+
+
+def ve_tenencias(role: Optional[str]) -> bool:
+    if role == "superuser":
+        return True
+    return any(t["key"] in _TABS_TENENCIAS for t in nav_for(role))
+
+
 def visible_fondos_for(request: Any) -> Optional[FrozenSet[int]]:
     """Fondos visibles para el usuario del request (None = todos). Sin muro de
-    login (dev) o superuser → sin filtro. Duck-typed sobre request.state para
-    no importar FastAPI acá."""
+    login (dev) o superuser → sin filtro; un rol sin Posiciones ni Matriz →
+    ninguno (`frozenset()`). Duck-typed sobre request.state para no importar
+    FastAPI acá."""
     u = getattr(getattr(request, "state", None), "user", None)
     if not u or u.get("role") == "superuser":
         return None
+    if not ve_tenencias(u.get("role")):
+        return frozenset()
     return visible_fondos(u.get("username"))
 
 
