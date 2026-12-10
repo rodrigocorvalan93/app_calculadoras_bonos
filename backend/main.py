@@ -432,12 +432,17 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001
         logger.exception("[main] gc.freeze failed")
 
+    # Latido de las tareas de fondo: cada loop marca "sigo vivo" en su vuelta
+    # (los de services/ lo hacen adentro; los de este lifespan, acá abajo).
+    from backend.services import latido
+
     # Saver periódico del snapshot (crash-safe): cada 5 min vuelca el store a
     # disco en el threadpool (JSON ~1 MB, fuera del event loop). De paso, la
     # colección completa del GC (válvula de los umbrales altos de arriba).
     async def _snapshot_saver() -> None:
         loop = asyncio.get_running_loop()
         while True:
+            latido.marcar("store", store_persist.SAVE_EVERY_SECONDS)
             await asyncio.sleep(store_persist.SAVE_EVERY_SECONDS)
             try:
                 await loop.run_in_executor(None, gc.collect)
@@ -458,6 +463,7 @@ async def lifespan(app: FastAPI):
     async def _alertas_checker() -> None:
         loop = asyncio.get_running_loop()
         while True:
+            latido.marcar("alertas", alertas_svc.CHECK_EVERY_SECONDS)
             await asyncio.sleep(alertas_svc.CHECK_EVERY_SECONDS)
             try:
                 await loop.run_in_executor(None, alertas_svc.check_once)
@@ -476,6 +482,7 @@ async def lifespan(app: FastAPI):
         loop = asyncio.get_running_loop()
         await asyncio.sleep(20)                # tras el boot, fuera del camino crítico
         while True:
+            latido.marcar("paneles", 24 * 3600)
             try:
                 got = await loop.run_in_executor(None, byma_paneles.refresh)
                 if got:
@@ -496,6 +503,7 @@ async def lifespan(app: FastAPI):
             loop = asyncio.get_running_loop()
             wd = watchdog_svc.get_watchdog()
             while True:
+                latido.marcar("watchdog", watchdog_svc.CHECK_EVERY_SECONDS)
                 await asyncio.sleep(watchdog_svc.CHECK_EVERY_SECONDS)
                 try:
                     await loop.run_in_executor(None, wd.check_once)
@@ -528,9 +536,21 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001
         logger.exception("[main] resumen de arranque falló")
 
+    # Latido del servidor: mide cuánto tarda el event loop en atender (10 Hz,
+    # µs por muestra) para /salud y el log. Arranca al final: el arranque
+    # mismo bloquea el loop varios segundos y no es una demora para nadie.
+    try:
+        latido.iniciar()
+    except Exception:  # noqa: BLE001
+        logger.exception("[main] el latido del servidor no arrancó")
+
     yield
 
     logger.info("[main] cerrando…")
+    try:
+        await latido.parar()
+    except Exception:  # noqa: BLE001
+        logger.exception("[main] latido stop failed")
     try:
         # wait_for de cinturón: stop() ya está acotado adentro, pero el
         # shutdown del auto-reload NUNCA puede quedar rehén de esta pieza

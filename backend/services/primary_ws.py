@@ -35,6 +35,7 @@ import httpx
 import websockets
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
+from . import latido
 from .marketdata_store import MarketDataStore, get_store
 
 logger = logging.getLogger("backend.primary_ws")
@@ -508,6 +509,8 @@ class PrimaryWS:
 
     async def stop(self) -> None:
         self._stop_evt.set()
+        if self._task:
+            latido.apagar("feed", "cliente detenido")     # un candidato que nunca arrancó no toca el latido
         if self._ws is not None:
             try:
                 await self._ws.close()
@@ -829,6 +832,11 @@ class PrimaryWS:
                 break
             except asyncio.TimeoutError:
                 pass
+            # Latido del LECTOR: conectado y con el mercado quieto no da vueltas
+            # (espera un mensaje), así que su "sigo vivo" lo da este loop mientras
+            # la tarea del lector no haya terminado.
+            if self._task is not None and not self._task.done():
+                latido.marcar("feed", REPROBAR_CHECK_S)
             try:
                 await self.reprobar_pendientes()
             except asyncio.CancelledError:
@@ -980,6 +988,7 @@ class PrimaryWS:
     async def _run_loop(self) -> None:
         backoff = BACKOFF_INITIAL
         while not self._stop_evt.is_set():
+            latido.marcar("feed", REPROBAR_CHECK_S)        # cada intento de conexión
             if self._cookies is None:
                 # No credentials → nothing to do. Re-check periodically
                 # in case `login` was called after start.

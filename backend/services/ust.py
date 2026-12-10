@@ -183,7 +183,13 @@ def _set_curve(fecha: date, par: List[Tuple[float, float]], fuente: str) -> None
 
 
 def _fetch_loop() -> None:
+    try:                                   # latido de tareas de fondo (stdlib puro, como este módulo)
+        from backend.services.latido import marcar as _latido
+    except Exception:  # noqa: BLE001 — importado suelto desde bymaapi.py
+        _latido = None
     while True:
+        if _latido is not None:
+            _latido("ust", _REFRESH_OK_S)
         got = None
         try:
             got = _fetch_treasury()

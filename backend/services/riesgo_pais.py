@@ -36,7 +36,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from backend.services import estado_local
+from backend.services import estado_local, latido
 
 logger = logging.getLogger("backend.riesgo_pais")
 
@@ -203,6 +203,7 @@ def refresh() -> bool:
 
 def _loop() -> None:
     while not _stop.is_set():
+        latido.marcar("riesgo_pais", _REFRESH_OK_S)
         ok = refresh()
         if _stop.wait(_REFRESH_OK_S if ok or _state.get("error") is None else _REFRESH_FAIL_S):
             break
@@ -213,6 +214,7 @@ def start() -> None:
     global _thread
     if not habilitado():
         logger.info("[riesgo_pais] deshabilitado (RIESGO_PAIS=0): se muestra el último dato guardado")
+        latido.apagar("riesgo_pais", "RIESGO_PAIS=0")
         return
     with _lock:
         if _thread is not None and _thread.is_alive():

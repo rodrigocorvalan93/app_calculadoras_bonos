@@ -130,6 +130,13 @@ async def diag(md: str = Query(""), plazo: str = Query("24hs")) -> Dict[str, Any
         "authenticated": ws.authenticated,
         "indices": indices,
     }
+    # Latido del servidor: demora del event loop (ventana de 10 min + totales)
+    # y TODAS las tareas de fondo con su último "sigo vivo" (lectura de memoria).
+    try:
+        from backend.services import latido
+        out["latido"] = latido.estado()
+    except Exception as exc:  # noqa: BLE001 — el diag nunca se cae por esto
+        out["latido"] = {"error": str(exc)}
     pedido = "".join(ch for ch in (md or "") if ch.isprintable()).strip()[:80]
     if pedido:
         if pedido == "-":

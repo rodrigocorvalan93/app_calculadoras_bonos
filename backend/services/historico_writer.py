@@ -62,6 +62,8 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
+from backend.services import latido
+
 logger = logging.getLogger("backend.historico_writer")
 
 HIST_FILENAME = "Delta - historico_byma_px_tasas.xlsx"
@@ -84,6 +86,9 @@ def _normalizar_numericas(df: "Any", origen: str) -> "Any":
 # feed caído → 5 min (el WS suele volver solo); otros errores (xlsx lockeado,
 # store vacío) → 10 min. `estado_cierre` muestra "pendiente" mientras dure.
 _VENTANA_MIN = 95
+# Latido del autosave: marca al dormirse hasta el próximo disparo; después del
+# disparo trabaja (reintentos + recaptura) hasta ~2 h sin volver a marcar.
+_LATIDO_GRACIA_S = (_VENTANA_MIN + 60) * 60.0
 _REINTENTO_FEED_S = 300.0
 _REINTENTO_S = 600.0
 # "Feed muerto" para el cierre: WS desconectado, o conectado pero más de esto
@@ -3434,6 +3439,7 @@ class HistoricoAutosave:
 
     async def _run(self) -> None:
         loop = asyncio.get_running_loop()
+        latido.marcar("autosave", _ESPERA_WRITER_S + _ESPERA_SNAPSHOT_S, _LATIDO_GRACIA_S)   # catch-up del arranque
         # CATCH-UP al arranque: si la base se perdió un cierre que el journal
         # local sí tiene (app caída a las 17:01, xlsx lockeado, conflicto de
         # OneDrive), se consolida acá mismo, sin esperar al próximo cierre.
@@ -3464,6 +3470,7 @@ class HistoricoAutosave:
         while not self._stop.is_set():
             disparo = next_fire(_now(), self.hhmm)
             wait = (disparo - _now()).total_seconds()
+            latido.marcar("autosave", max(wait, 1.0), _LATIDO_GRACIA_S)
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=max(wait, 1.0))
                 break                                  # stop durante la espera

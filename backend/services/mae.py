@@ -22,6 +22,8 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
+from backend.services import latido
+
 logger = logging.getLogger("backend.mae")
 
 _API_BASE = "https://api.mae.com.ar/MarketData/v1/mercado"
@@ -349,6 +351,7 @@ class _Poller:
 
     async def _loop(self) -> None:
         while not self._stop.is_set():
+            latido.marcar("mae", self.interval)
             try:
                 await asyncio.to_thread(refresh)
             except Exception:  # noqa: BLE001
@@ -363,6 +366,7 @@ class _Poller:
             return                               # ya corriendo (start doble)
         if not enabled():
             logger.info("[mae] MAE_API_KEY ausente; renta fija/cauciones/repo deshabilitado")
+            latido.apagar("mae", "sin MAE_API_KEY")
             return
         self._stop.clear()
         self._task = asyncio.create_task(self._loop())

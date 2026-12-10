@@ -49,6 +49,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
+from backend.services import latido
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _TZ = ZoneInfo("America/Argentina/Buenos_Aires")
 logger = logging.getLogger("backend.proyecciones")
@@ -478,6 +480,7 @@ def start_vigilante(intervalo: float = 1.0) -> bool:
     lo apaga (la suite)."""
     global _vig_thread, _instalada_sig
     if os.getenv("PROYECCIONES_WATCH", "1") == "0":
+        latido.apagar("proyecciones", "PROYECCIONES_WATCH=0")
         return False
     if _vig_thread is not None and _vig_thread.is_alive():
         return True
@@ -486,6 +489,7 @@ def start_vigilante(intervalo: float = 1.0) -> bool:
 
     def _run() -> None:
         while not _vig_stop.wait(intervalo):
+            latido.marcar("proyecciones", intervalo)
             try:
                 instalar_desde_archivo()
             except Exception:  # noqa: BLE001
