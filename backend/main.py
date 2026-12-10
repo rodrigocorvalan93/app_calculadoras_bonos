@@ -681,6 +681,30 @@ def create_app() -> FastAPI:
     _re_nl = re.compile(r"\s*\n\s*")
     templates.env.filters["compact"] = lambda s: Markup(
         _re_nl.sub(" ", _re_tag_nl.sub("><", str(s))))
+    # Barra de navegación agrupada (base.html → {{ nav_html(grupos, activa) }}):
+    # el HTML depende sólo de los grupos del rol (auth.nav_groups_for, la MISMA
+    # lista mientras no cambien las pestañas del rol) y de la pestaña activa →
+    # se renderiza partials/_nav.html una vez por par y cada página pega el
+    # string (~30 links con sus condicionales: 0,1 ms de Jinja por página que
+    # con esto no se pagan). Se valida por IDENTIDAD de la lista de grupos y
+    # del template (un cambio de pestañas en /admin o un template editado
+    # re-renderizan solos); acotado: roles × pestañas.
+    _nav_memo: dict = {}
+
+    def _nav_html(groups, active):
+        if not groups:                       # sin sesión / página pública: barra sin pestañas
+            return ""
+        tpl = templates.env.get_template("partials/_nav.html")
+        key = (id(groups), active)
+        hit = _nav_memo.get(key)
+        if hit is not None and hit[0] is groups and hit[1] is tpl:
+            return hit[2]
+        html = Markup(tpl.render(groups=groups, act=active))
+        if len(_nav_memo) >= 256:
+            _nav_memo.clear()
+        _nav_memo[key] = (groups, tpl, html)
+        return html
+    templates.env.globals["nav_html"] = _nav_html
     # Horarios de mercado para los relojes de la topbar (configurables por env).
     templates.env.globals["mkt_horarios"] = {"arg": settings.mkt_horario_arg,
                                              "ny": settings.mkt_horario_ny}
@@ -866,6 +890,7 @@ def create_app() -> FastAPI:
         # defaults para los templates (nav/topbar) — siempre presentes
         request.state.user = None
         request.state.nav_tabs = []
+        request.state.nav_groups = []         # la barra agrupada (auth.nav_groups_for)
         request.state.nav_active = None
         request.state.is_superuser = False    # gatea widgets SU de la topbar (🔔)
         request.state.features = frozenset()  # features del rol (paneles opcionales)
@@ -906,6 +931,7 @@ def create_app() -> FastAPI:
                 # sigue leyendo/escribiendo el mismo bucket de siempre.
                 request.state.user = {"username": "_local", "role": "superuser"}
                 request.state.nav_tabs = auth_svc.nav_for("superuser")
+                request.state.nav_groups = auth_svc.nav_groups_for("superuser")
                 request.state.nav_active = auth_svc.active_tab(path)
                 request.state.is_superuser = True
                 request.state.features = auth_svc.features_for("superuser")
@@ -935,6 +961,7 @@ def create_app() -> FastAPI:
 
         request.state.user = {"username": username, "role": role}
         request.state.nav_tabs = auth_svc.nav_for(role)
+        request.state.nav_groups = auth_svc.nav_groups_for(role)
         request.state.nav_active = auth_svc.active_tab(path)
         request.state.is_superuser = (role == "superuser")
         request.state.features = auth_svc.features_for(role)

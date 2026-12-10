@@ -92,16 +92,17 @@ async def test_static_cache_inmutable() -> None:
 
 
 @pytest.mark.asyncio
-async def test_topbar_overflow_y_boton_buscar() -> None:
-    """Nav priority+ (las pestañas que no entran van al menú ⋯) + botón 🔍
-    que abre la paleta Ctrl+K (única entrada táctil en el celu)."""
+async def test_topbar_grupos_y_boton_buscar() -> None:
+    """Nav por grupos con nombre (10/12: reemplazó al priority+ que mandaba las
+    pestañas que no entraban a un menú ⋯; detalle en test_ui_shell_1012) +
+    buscador que abre la paleta Ctrl+K (única entrada táctil en el celu)."""
     async with _client() as ac:
         page = await ac.get("/yas")
         js = await ac.get("/static/js/app.js")
-    assert 'id="nav-tabs"' in page.text and 'id="nav-more"' in page.text
-    assert 'id="nav-more-menu"' in page.text
-    assert "window.ckOpen()" in page.text                 # botón 🔍
-    assert "tab-overflow" in js.text                      # layout priority+
+    assert 'id="nav-tabs"' in page.text and 'id="nav-more"' not in page.text
+    assert 'id="nav-menu-analisis" role="menu"' in page.text and "data-dd-btn" in page.text
+    assert "window.ckOpen()" in page.text                 # buscador de la barra
+    assert "Menús desplegables de la barra" in js.text and "tab-overflow" not in js.text
     assert "data-skip-same" in js.text                    # skip de swaps idénticos
 
 

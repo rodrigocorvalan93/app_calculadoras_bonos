@@ -38,7 +38,7 @@
 {% from "partials/_icons.html" import icon, sprite %}
 {% from "partials/_estados.html" import skeleton %}
 <body hx-boost="false" data-asset-v="{{ asset_v }}"
-      x-data="{ railOpen: (function(){ try { return localStorage.getItem('fx_rail') !== '0'; } catch (e) { return true; } })() }">
+      x-data="yvRail()" @yv-rail.window="toggleRail()">
   {{ sprite() }}
   <header class="topbar" x-data="themeSwitcher()">
     {# Marca ΔYV en dos colores: el Δ (triángulo SVG de siempre) en accent,
@@ -49,23 +49,30 @@
       </svg>
       <span class="brand-text">YV</span>
     </a>
-    <nav class="tabs" id="nav-tabs">
-      {# Sólo las pestañas permitidas para el rol del usuario (auth.nav_for),
-         inyectadas por el middleware en request.state. La activa se resuelve
-         por path (request.state.nav_active). Con 20+ pestañas ya no entran
-         todas: app.js mide cuántas caben y colapsa el resto en el menú ⋯
-         (priority+; la activa queda siempre visible). #}
-      {% for t in request.state.nav_tabs %}
-      <a class="tab {{ 'active' if request.state.nav_active == t.key else '' }}" href="{{ t.path }}">{{ t.label }}</a>
-      {% endfor %}
-    </nav>
-    {# Fuera del <nav>: .tabs tiene overflow:hidden (recorta las que no entran)
-       y adentro también recortaría este dropdown. #}
-    <div class="tab-more" id="nav-more" hidden>
-      <button type="button" id="nav-more-btn" class="tab" title="Más pestañas" aria-label="Más pestañas">{{ icon("more", 16) }}</button>
-      <div class="tab-menu" id="nav-more-menu"></div>
-    </div>
+    {# Navegación por GRUPOS con nombre (10/12): Inicio suelto y un desplegable
+       por grupo (auth.NAV_GROUPS → request.state.nav_groups, ya filtrado por
+       el rol). El markup vive en partials/_nav.html y lo pega `nav_html()`
+       (main.py), que lo renderiza UNA vez por (grupos del rol, pestaña activa):
+       son ~30 links por página que no dependen de nada más. #}
+    <nav class="tabs" id="nav-tabs" aria-label="Secciones">{{ nav_html(request.state.nav_groups, request.state.nav_active) }}</nav>
+    {# Buscador a la vista (10/12): abre el overlay de Ctrl+K de siempre
+       (app.js, window.ckOpen); a anchos chicos queda sólo la lupa — en el
+       celu es la única entrada, no hay Ctrl+K. Va FUERA de .topbar-meta: es
+       lo único de la barra que cede ancho (el texto se acorta con "…") antes
+       de que la nav baje a un segundo renglón. #}
+    <button type="button" class="tb-search" onclick="if (window.ckOpen) window.ckOpen()"
+            title="Buscar un bono o una pantalla — Ctrl+K / Cmd+K" aria-label="Buscar bono o pantalla (Ctrl+K)"
+            aria-keyshortcuts="Control+K Meta+K">{{ icon("search", 14) }}<span class="tb-search-txt">Buscar bono o pantalla</span><kbd class="tb-kbd">Ctrl K</kbd></button>
     <div class="topbar-meta">
+      {# Dot + estado del feed EN PALABRAS ("En vivo · 13:56", "Mercado
+         quieto", "Conectando…", "Feed caído", "Precios viejos": app.js
+         meta()). Es un link: /salud (qué anda y qué no, para todos) o, con el
+         feed caído / precios viejos, /conexion para reconectar ahí mismo. Los
+         ticks por minuto van en el title. #}
+      <a id="live-link" class="live-link" href="/salud" title="Estado del feed y de los datos — click para ver la salud de la app">
+        <span id="live-dot" class="live-dot" data-state="idle" title="Estado del feed"></span>
+        <span id="live-meta" class="live-meta muted"></span>
+      </a>
       {% if request.state.is_superuser %}
       {# Campana de alertas (sólo superuser, como toda /alertas): badge rojo =
          alertas disparadas sin re-armar. app.js la sondea cada ~30 s. #}
@@ -74,32 +81,50 @@
         {{ icon("bell") }}<span id="alert-bell-badge" class="bell-badge" hidden></span>
       </button>
       {% endif %}
-      <button type="button" class="rail-toggle" onclick="if (window.ckOpen) window.ckOpen()"
-              title="Búsqueda global — Ctrl+K / Cmd+K (bonos y pestañas)" aria-label="Buscar (Ctrl+K)">{{ icon("search") }}</button>
-      {# Dot + texto del feed son un link: /salud (qué anda y qué no, para
-         todos) o, con el feed caído / precios viejos, /conexion para
-         reconectar ahí mismo (app.js meta() cambia el href). #}
-      <a id="live-link" class="live-link" href="/salud" title="Estado del feed y de los datos — click para ver la salud de la app">
-        <span id="live-dot" class="live-dot" data-state="idle" title="Estado del feed"></span>
-        <span id="live-meta" class="live-meta muted"></span>
-      </a>
-      {% if request.state.user %}
-      {% if request.state.user.role == 'superuser' %}
-      <a class="rail-toggle" href="/admin" title="Panel de administración (usuarios y permisos)" aria-label="Administración">{{ icon("user") }}</a>
-      {% endif %}
-      {# Conexión para TODOS los logueados: si el broker default se cae, cualquiera
-         reconecta (los no-superuser sólo entre brokers conocidos). #}
-      <a class="rail-toggle" href="/conexion" title="Conexión del feed BYMA (reconectar / cambiar broker)" aria-label="Conexión del feed">{{ icon("plug") }}</a>
-      <span class="user-chip" title="Sesión ({{ request.state.user.role }})">{{ request.state.user.username }}<i class="muted"> · {{ request.state.user.role }}</i></span>
-      <a class="rail-toggle" href="/logout" title="Cerrar sesión ({{ request.state.user.username }})" aria-label="Cerrar sesión">{{ icon("logout") }}</a>
-      {% endif %}
-      <button type="button" class="rail-toggle" :class="{ active: railOpen }"
-              @click="railOpen = !railOpen; try { localStorage.setItem('fx_rail', railOpen ? '1' : '0'); } catch (e) {}; if (railOpen && window.htmx) { var r = document.querySelector('.fx-rail'); if (r) window.htmx.trigger(r, 'load'); }"
-              title="Mostrar/ocultar el monitor de dólar" aria-label="Monitor de dólar">{{ icon("dollar") }}</button>
-      <div class="theme-switch" role="tablist" aria-label="Tema">
-        <button type="button" role="tab" :aria-selected="theme==='dark'"  :class="{ active: theme==='dark'  }" @click="set('dark')"  title="Dark (Bloomberg)">Dark</button>
-        <button type="button" role="tab" :aria-selected="theme==='light'" :class="{ active: theme==='light' }" @click="set('light')" title="Light">Light</button>
-        <button type="button" role="tab" :aria-selected="theme==='delta'" :class="{ active: theme==='delta' }" @click="set('delta')" title="Delta">Delta</button>
+      {# UN menú de usuario (10/12) en lugar de los controles sueltos:
+         administración (superuser), conexión al broker, salud, novedades,
+         tema, panel del dólar, atajos y salir. Sin sesión (página pública o
+         error sin usuario) ofrece igual tema, panel del dólar, salud,
+         novedades y atajos. El tema y el panel siguen en Alpine
+         (themeSwitcher / yvRail): mismas claves `yas_theme` / `fx_rail`. #}
+      {% set _u = request.state.user %}
+      {% set _partes = ((_u.username | replace(".", "_") | replace("-", "_")).split("_") | select | list) if _u else [] %}
+      {% set _ini = (((_partes[0][:1] ~ _partes[1][:1]) if _partes | length > 1 else (_partes[0][:2] if _partes else "")) | upper) %}
+      <div class="user-menu" data-dd>
+        <button type="button" data-dd-btn class="user-btn" id="user-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="user-menu"
+                title="{% if _u %}Sesión de {{ _u.username }} ({{ _u.role }}) — cuenta, conexión, tema y salir{% else %}Tema, panel del dólar, salud y atajos{% endif %}"
+                aria-label="Menú de usuario{% if _u %} ({{ _u.username }}){% endif %}">
+          <span class="user-av" aria-hidden="true">{% if _ini %}{{ _ini }}{% else %}{{ icon("user", 13) }}{% endif %}</span><span class="user-name">{{ _u.username if _u else "Menú" }}</span><span class="dd-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="dd-menu dd-right" id="user-menu" role="menu" aria-label="Menú de usuario">
+          {% if _u %}
+          <div class="dd-h" aria-hidden="true">{{ _u.username }} · {{ _u.role }}</div>
+          {% if _u.role == 'superuser' %}
+          <a class="dd-item" role="menuitem" title="Usuarios, permisos y salud técnica" href="/admin">{{ icon("user") }}Administración</a>
+          {% endif %}
+          {# Conexión para TODOS los logueados: si el broker default se cae, cualquiera
+             reconecta (los no-superuser sólo entre brokers conocidos). #}
+          <a class="dd-item" role="menuitem" title="Reconectar el feed o cambiar de broker" href="/conexion">{{ icon("plug") }}Conexión al broker</a>
+          {% endif %}
+          <a class="dd-item" role="menuitem" title="Qué anda y qué no: feed, cierre, archivos, carteras" href="/salud">{{ icon("info") }}Salud de la app</a>
+          <a class="dd-item" role="menuitem" href="/novedades">{{ icon("news") }}Novedades</a>
+          <div class="dd-sep" role="separator"></div>
+          <div class="dd-row" role="group" aria-label="Tema">
+            <span class="dd-lbl">{{ icon("settings") }}Tema</span>
+            <span class="theme-switch">
+              <button type="button" role="menuitemradio" data-theme-opt="dark"  :aria-checked="theme==='dark' ? 'true' : 'false'"  :class="{ active: theme==='dark'  }" @click="set('dark')">Oscuro</button>
+              <button type="button" role="menuitemradio" data-theme-opt="light" :aria-checked="theme==='light' ? 'true' : 'false'" :class="{ active: theme==='light' }" @click="set('light')">Claro</button>
+              <button type="button" role="menuitemradio" data-theme-opt="delta" :aria-checked="theme==='delta' ? 'true' : 'false'" :class="{ active: theme==='delta' }" @click="set('delta')">Delta</button>
+            </span>
+          </div>
+          <button type="button" class="dd-item" id="um-rail" role="menuitemcheckbox" :aria-checked="railOpen ? 'true' : 'false'"
+                  @click="toggleRail()" title="Mostrar / ocultar el panel del dólar (a la izquierda)">{{ icon("dollar") }}Panel del dólar<span class="dd-state" :class="{ on: railOpen }" x-text="railOpen ? 'visible' : 'oculto'"></span></button>
+          <button type="button" class="dd-item" role="menuitem" data-dd-close onclick="if (window.yvShortcuts) window.yvShortcuts()">{{ icon("keyboard") }}Atajos de teclado<kbd class="tb-kbd">?</kbd></button>
+          {% if _u %}
+          <div class="dd-sep" role="separator"></div>
+          <a class="dd-item" role="menuitem" href="/logout">{{ icon("logout") }}Salir</a>
+          {% endif %}
+        </div>
       </div>
       {# Relojes de mercado (client-side puro, cero requests): verde = abierto
          por horario (data-arg/data-ny, configurable vía MKT_HORARIO_*), rojo =
@@ -226,10 +251,37 @@
           try { return localStorage.getItem("yas_theme") || "dark"; }
           catch (e) { return "dark"; }
         })(),
+        {# El tema también lo cambian Ctrl+K y la sincronización de prefs
+           (app.js escribe data-theme en <html>): el activo del menú sigue al
+           atributo, lo cambie quien lo cambie. (Comentarios en Jinja: no
+           viajan en cada página.) #}
+        init() {
+          var self = this, root = document.documentElement;
+          self.theme = root.getAttribute("data-theme") || self.theme;
+          if (window.MutationObserver) {
+            new MutationObserver(function () { self.theme = root.getAttribute("data-theme") || "dark"; })
+              .observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+          }
+        },
         set(name) {
           this.theme = name;
           document.documentElement.setAttribute("data-theme", name);
           try { localStorage.setItem("yas_theme", name); } catch (e) {}
+        },
+      };
+    }
+
+    {# Panel (riel) del dólar: estado `fx_rail` en localStorage ('0' = oculto;
+       se sincroniza con /prefs). Lo cambian el menú de usuario y la acción de
+       Ctrl+K (evento `yv-rail` en window). Al mostrarlo se le pide un `load`:
+       oculto no sondea /dolares/rail. #}
+    function yvRail() {
+      return {
+        railOpen: (function () { try { return localStorage.getItem("fx_rail") !== "0"; } catch (e) { return true; } })(),
+        toggleRail() {
+          this.railOpen = !this.railOpen;
+          try { localStorage.setItem("fx_rail", this.railOpen ? "1" : "0"); } catch (e) {}
+          if (this.railOpen && window.htmx) { var r = document.querySelector(".fx-rail"); if (r) window.htmx.trigger(r, "load"); }
         },
       };
     }

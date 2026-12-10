@@ -1,0 +1,27 @@
+{# Navegación por GRUPOS con nombre (10/12) — el interior de <nav id="nav-tabs">.
+   Inicio suelto y un desplegable por grupo (`groups` = auth.nav_groups_for(rol):
+   ya filtrado por el rol; un grupo con una sola pestaña llega como link directo
+   y uno vacío no llega). `act` = tab key de la pestaña activa: su grupo queda
+   resaltado y adentro ella marcada. Abrir / cerrar / teclado: app.js ("Menús
+   desplegables de la barra"). `data-ord` = posición en auth.TABS (Ctrl+K lista
+   las pestañas en ese orden). Los atributos extra van ANTES de class y href
+   queda último: hay tests que leen `class="tab active" href="…">Label<`.
+   NO se incluye desde base.html: lo renderiza `nav_html()` (main.py) UNA vez por
+   (grupos del rol, pestaña activa) y la barra pega el string — depende sólo de
+   eso, así que acá no puede entrar nada del usuario ni del request. #}
+{%- for g in groups -%}
+{%- if g.kind == "link" %}
+<a data-ord="{{ g.ord }}"{% if act == g.key %} aria-current="page"{% endif %} class="tab {{ 'active' if act == g.key else '' }}" href="{{ g.path }}">{{ g.label }}</a>
+{%- else -%}
+{%- set on = act in g.tab_keys %}
+<div class="nav-group{{ ' active' if on else '' }}" data-dd>
+<button type="button" data-dd-btn class="tab nav-group-btn{{ ' active' if on else '' }}" aria-haspopup="true" aria-expanded="false" aria-controls="nav-menu-{{ g.key }}">{{ g.label }}<span class="dd-caret" aria-hidden="true">▾</span></button>
+<div class="dd-menu" id="nav-menu-{{ g.key }}" role="menu" aria-label="{{ g.label }}">
+<div class="dd-h" aria-hidden="true">{{ g.label }}</div>
+{%- for t in g.tabs %}
+<a data-ord="{{ t.ord }}"{% if act == t.key %} aria-current="page"{% endif %} class="dd-item{{ ' active' if act == t.key else '' }}" role="menuitem" href="{{ t.path }}">{{ t.label }}</a>
+{%- endfor %}
+</div>
+</div>
+{%- endif -%}
+{%- endfor %}
