@@ -2588,6 +2588,47 @@ qué versiones instaló (`Successfully installed …` del log). Y un test que
 compare contra "hoy" fija la fecha: `test_fondos` medía el atraso de la
 cuotaparte con el reloj real y dejó de pasar a los 6 días (`fondos._hoy`).
 
+## Versiones fijas de las dependencias (10/12)
+
+`backend/requirements.txt` tiene pisos y casi ningún techo: el 04/12 una
+dependencia INDIRECTA rompió toda instalación nueva y cada PC quedaba con las
+versiones del día en que instaló. Ahora `backend/constraints.txt` fija
+`paquete==versión` para TODO el cierre (62 pines; no se edita a mano) y los
+tres caminos instalan con `pip install -r backend/requirements.txt -c
+backend/constraints.txt`: el `.bat`, `correr_app.command`, `deploy/deploy.ps1`
+y el CI.
+
+- **Si pip no puede con las versiones fijas** (un Python para el que alguna no
+  publica wheel: Mac Intel, Python 3.11), los lanzadores y el deploy avisan en
+  una línea y reintentan SIN el archivo: la app arranca igual. El CI no
+  reintenta: falla fuerte. Los techos de `requirements.txt` se quedan porque
+  protegen ese reintento.
+- **Marcas en el venv** (`%LOCALAPPDATA%\venvs\bonos`, `~/.venvs/bonos`):
+  `requirements.instalado`, `constraints.instalado` (la reinstalación se
+  dispara cuando cambia cualquiera de los dos archivos) y `versiones.sin_fijar`
+  (el encabezado del lanzador dice "dependencias SIN versiones fijas" en cada
+  arranque y no reintenta cada vez). El primer arranque después de este cambio
+  reinstala una vez (1 a 3 min).
+- **Subir versiones a propósito**: venv limpio con `pip install -r
+  backend/requirements.txt` sin `-c` (o el workflow manual con `versiones:
+  ultimas`), correr la suite, `python -m backend.tools.fijar_versiones`
+  (`--comparar` sólo muestra, `--check` revisa coherencia con requirements,
+  `--fijar paquete==versión` para lo que sólo existe en otra plataforma:
+  colorama / tzdata en Windows, uvloop fuera de Windows) y commit. Tocar
+  `requirements.txt` (piso, techo, dependencia nueva) exige regenerar: el test
+  falla si no.
+- Invariantes: `constraints.txt` en ASCII puro (pip en Windows lo lee con
+  cp1252 estricto); en el `.bat` el pip del reintento es el ÚLTIMO comando de su
+  bloque (su errorlevel es el que mira el `if` de error de siempre); la
+  herramienta no reescribe el archivo si sólo cambiarían comentarios (no hace
+  reinstalar a todas las PCs por una nota).
+- Las versiones fijadas salen del entorno de Linux que pasa la suite y tienen
+  wheel para Python 3.12 a 3.15 en Windows amd64, macOS arm64 y Linux x86_64;
+  la prueba en Windows y macOS es el CI.
+- Regresión: `tests/test_versiones_fijas.py` (coherencia del archivo, texto de
+  lanzadores / deploy / CI y el bloque real de `correr_app.command` corrido con
+  un pip de mentira).
+
 ## macOS (Macs del desk con `correr_app.command`)
 
 Invariantes que mantienen la app andando en Mac — CI la corre en
