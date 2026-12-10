@@ -10,14 +10,16 @@ import asyncio
 import functools
 import gzip
 import itertools
+import json
 import math
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import Any, Dict, List
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from backend.config import settings
 from backend.locale_ar import fmt_num, fmt_pct, hoy_ba, parse_ar_num
@@ -30,9 +32,32 @@ from backend.services import auth as auth_svc, bond_universe, curves, fx as fx_s
 _row_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="curve-rows")
 _bg_tasks: set = set()      # refs vivas de tasks fire-and-forget (create_task guarda débil)
 # (código, plazo, fuente, settle, ts MAE, versión 5D | pata + símbolo, libro,
-# huella del índice) → (seq del símbolo, fila, FX usado o None). Ver _rows_for.
+# huella del índice) → (seq del símbolo, fila, FX usado o None, vence). Ver
+# _rows_for. `vence` (monotonic) sólo en una fila SIN métricas, ver
+# `_fila_sin_metricas`; None = vale mientras no cambie la seq.
 _ROW_MEMO: Dict[tuple, tuple] = {}
 _ROW_MEMO_MAX = 4096
+# Una fila con precio pero sin TIR salió de un cálculo que falló (el cache de
+# errores de pricing vence a los 120 s): se re-arma pasado este lapso aunque
+# el bono no tickee. Con un margen por código para no re-armar todas juntas.
+_ROW_SIN_METRICAS_S = 125.0
+_ROW_SIN_METRICAS_JITTER = 40
+
+
+def _fila_sin_metricas(r: dict | None) -> bool:
+    """Fila con precio de referencia valuable pero sin TIREA (o, con libro, una
+    punta con precio y sin su TIR): `compute_metrics` falló. No es un estado
+    del bono — un fallo transitorio (índices a mitad de un refresh) quedaba
+    memoizado hasta el próximo tick de ESE bono: TIR / TNA / Duration en "—"
+    el resto del día para uno valuado a cierre (auditoría 09/12)."""
+    if not r or r.get("px_calc") is None:
+        return False
+    if r.get("tirea") is None:
+        return True
+    if "tirea_bid" in r:                                   # filas con libro
+        return ((r.get("bid") is not None and r.get("tirea_bid") is None)
+                or (r.get("offer") is not None and r.get("tirea_offer") is None))
+    return False
 
 
 def _podar_row_memo() -> None:
@@ -202,7 +227,16 @@ def _leg_symbol(code: str, plazo: str, leg: str, store) -> tuple[str, str]:
     leg = _leg_modo(leg)[0]                 # 'USB.dir' busca el mismo ticker que 'USB'
     base = code[:-1] if code[-1:] in ("C", "D") else code
     if leg in _LEG_SUFFIX:
-        return syms.md_symbol(base + _LEG_SUFFIX[leg], plazo), leg
+        raiz = base
+        # ON con la ficha cargada SÓLO en la especie "…O" (PLC4O, YMCJO; 9 en
+        # el universo): su pata dólar es raíz + D / C (YMCJD), no "YMCJOD" —
+        # con el sufijo pegado a la O el libro y la vista por pata pedían un
+        # símbolo que no existe (revisión 09/12).
+        if raiz is code and len(code) > 3 and code.endswith("O") \
+                and _pesos_de_dolar(code, pricing.bond_meta(code)) \
+                and bond_universe.get(code[:-1] + "D") is None and bond_universe.get(code[:-1] + "C") is None:
+            raiz = code[:-1]
+        return syms.md_symbol(raiz + _LEG_SUFFIX[leg], plazo), leg
     if leg == "ARS":
         sib = pricing.pesos_sibling_code(code)
         if sib and sib != code:
@@ -588,6 +622,7 @@ async def _rows_for(
 
     def _build_all() -> list[dict]:
         out: list[dict] = []
+        ahora = time.monotonic()
         for c in codes:
             meta_c = pricing.bond_meta(c)
             sym = fx_fila = None
@@ -608,15 +643,24 @@ async def _rows_for(
                 snap = store.get(sym)
                 sseq = int(getattr(snap, "seq", 0) or 0) if snap is not None else -1
                 ent = _ROW_MEMO.get(key)
-                if ent is not None and ent[0] == sseq and ent[2] == fx_fila:
+                if (ent is not None and ent[0] == sseq and ent[2] == fx_fila
+                        and (ent[3] is None or ahora < ent[3])):
                     r = dict(ent[1]) if ent[1] is not None else None
+                    vence = ent[3]
                 else:
                     r = _row_for_code(c, plazo, leg, fx, book, fuente, settle)
+                    # sin métricas: vale un rato y se re-arma (no hasta el próximo tick)
+                    vence = (ahora + _ROW_SIN_METRICAS_S + (hash(c) % _ROW_SIN_METRICAS_JITTER)
+                             if _fila_sin_metricas(r) else None)
                     if len(_ROW_MEMO) >= _ROW_MEMO_MAX:
                         _podar_row_memo()
-                    _ROW_MEMO[key] = (sseq, dict(r) if r is not None else None, fx_fila)
+                    _ROW_MEMO[key] = (sseq, dict(r) if r is not None else None, fx_fila, vence)
                 if r is not None:
                     r["_rk"] = (key, sseq) if fx_fila is None else (key, sseq, fx_fila)
+                    if vence is not None:
+                        # identidad propia por intento: el HTML memoizado de la
+                        # fila sin métricas no puede servir a la re-armada
+                        r["_rk"] = r["_rk"] + (("sin_metricas", vence),)
             else:
                 r = _row_for_code(c, plazo, leg, fx, book, fuente, settle)
             if r is not None:
@@ -798,6 +842,118 @@ async def curve_whatif(
     return JSONResponse({"settle": settle, "rows": rows})
 
 
+# ── Curvas · regresión NSS del gráfico (09/12) ───────────────────────────────
+# La línea de la regresión del gráfico de Curvas es la MISMA NSS de Gráficos
+# (`nss.fit` sobre Duration → TIREA del último de cada bono). El ajuste es
+# scipy `curve_fit`: 2 a 6 ms en una curva de 40-160 bonos y 130 a 250 ms en
+# una de 6 que no converge (globales, TAMAR; medido), así que:
+#   · NO va en el pedido por tick del gráfico (`/graficos/data` con nss=0, que
+#     queda igual). Va aparte, en `/curves/regresion`.
+#   · NINGÚN pedido lo espera: se responde con la última regresión y, si ya
+#     venció, se re-ajusta DE FONDO — el pedido siguiente la encuentra lista.
+#     La primera vez de una curva responde `pendiente` y el cliente reintenta
+#     en menos de un segundo.
+#   · El ajuste de fondo corre "pausado" (`nss.fit(pausado=True)`: cede el GIL
+#     cada 1 ms de cálculo, mismo resultado bit a bit) en el executor default
+#     (no ocupa el pool de filas): los paneles en vivo no lo sienten.
+#   · A lo sumo un ajuste cada `_REG_TTL_S` por (curva, plazo, pata, sólo con
+#     cotización), compartido por todas las pestañas; nunca más de
+#     1/`_REG_CARGA` del tiempo ajustando (uno de 250 ms se repite, como
+#     mucho, cada 25 s) ni más de `_REG_SIMULT` curvas a la vez. Sólo se
+#     ajusta mientras alguien tiene el gráfico en pantalla (el cliente pide
+#     con el gráfico visible).
+# El payload son los 6 parámetros y el rango ajustado (~200 bytes): el cliente
+# evalúa la curva en cada píxel y en la duration de cada bono ("vs curva" del
+# tooltip), sin grilla ni pedido por tick.
+_REG_TTL_S = 10.0
+_REG_CARGA = 100.0
+_REG_SIMULT = 2
+_REG_MAX = 256
+_REG_MEMO: Dict[tuple, tuple] = {}            # key → (vence [monotonic], cuerpo JSON)
+_REG_FONDO: Dict[tuple, "asyncio.Task"] = {}  # ajustes en curso (referencia fuerte a la tarea)
+_REG_PENDIENTE = b'{"ok":false,"pendiente":true,"n":0}'
+
+
+def _regresion_cuerpo(xs: list, ys: list) -> bytes:
+    """JSON de la regresión de una curva: {ok, n, modelo, p[6], x0, x1} o
+    {ok: false, n} si no hay con qué (menos de 4 bonos, una sola duration, el
+    ajuste no converge o da parámetros no finitos). Nunca tira."""
+    out: Dict[str, Any] = {"ok": False, "n": len(xs)}
+    if len(xs) >= 4:
+        try:
+            from backend.services import nss as nss_svc
+
+            f = nss_svc.fit(xs, ys, pausado=True)
+            if f is not None:
+                p = [float(v) for v in f[0]]
+                x0, x1 = float(f[1]), float(f[2])
+                if len(p) == 6 and x1 > x0 and all(math.isfinite(v) for v in (*p, x0, x1)):
+                    out = {"ok": True, "n": len(xs), "modelo": "nss", "p": p, "x0": x0, "x1": x1}
+        except Exception:  # noqa: BLE001 — sin regresión el gráfico sigue con sus puntos
+            pass
+    return json.dumps(out, separators=(",", ":")).encode("utf-8")
+
+
+def _regresion_medida(xs: list, ys: list) -> tuple:
+    """(cuerpo, segundos que tardó el ajuste) — corre en el executor."""
+    t0 = time.perf_counter()
+    cuerpo = _regresion_cuerpo(xs, ys)
+    return cuerpo, time.perf_counter() - t0
+
+
+async def _regresion_ajustar(key: tuple) -> bytes:
+    """Arma los puntos (las filas memoizadas de la tabla), ajusta y deja la
+    regresión en el memo con su vencimiento."""
+    curve, plazo, only_quoting, leg = key
+    pts = _x_unicos(await _graf_pts_for(curve, plazo, only_quoting, leg, "tirea",
+                                        None, None, set(), "byma"))
+    xs, ys = [p[1] for p in pts], [p[2] for p in pts]
+    cuerpo, dt = await asyncio.get_running_loop().run_in_executor(None, _regresion_medida, xs, ys)
+    if key not in _REG_MEMO and len(_REG_MEMO) >= _REG_MAX:
+        _podar_mitad(_REG_MEMO)
+    _REG_MEMO[key] = (time.monotonic() + max(_REG_TTL_S, _REG_CARGA * dt), cuerpo)
+    return cuerpo
+
+
+def _regresion_de_fondo(key: tuple) -> bool:
+    """Lanza el ajuste sin que nadie lo espere: una tarea por key y a lo sumo
+    `_REG_SIMULT` a la vez (si no hay lugar, el próximo pedido lo reintenta)."""
+    if key in _REG_FONDO:
+        return True
+    if len(_REG_FONDO) >= _REG_SIMULT:
+        return False
+
+    async def _run() -> None:
+        try:
+            await _regresion_ajustar(key)
+        except Exception:  # noqa: BLE001 — queda la regresión anterior; el próximo pedido reintenta
+            pass
+
+    tarea = asyncio.get_running_loop().create_task(_run())
+    _REG_FONDO[key] = tarea
+    tarea.add_done_callback(lambda _t, k=key: _REG_FONDO.pop(k, None))
+    return True
+
+
+@router.get("/regresion")
+async def curve_regresion(
+    request: Request,
+    curve: str = "",
+    plazo: str = "24hs",
+    only_quoting: bool = True,
+    leg: str = "native",
+) -> Response:
+    """Regresión NSS (Duration → TIREA %) de la curva, para el gráfico de la
+    pestaña Curvas. Mismos puntos que el gráfico: el último de cada bono.
+    Nunca espera al ajuste: la última que hay, o `pendiente` la primera vez."""
+    plazo = "CI" if str(plazo).upper().startswith("CI") else "24hs"
+    key = (curve, plazo, bool(only_quoting), leg)
+    hit = _REG_MEMO.get(key)
+    if hit is None or hit[0] <= time.monotonic():
+        _regresion_de_fondo(key)
+    return Response(hit[1] if hit is not None else _REG_PENDIENTE, media_type="application/json")
+
+
 # ── Mercado (monitor de book / blotter) ───────────────────────────────────
 # Reusa la partición de curvas y el motor de filas, pero con columnas de
 # mercado (book + sizes + VWAP + TIREA por punta + variación) y book=True
@@ -887,9 +1043,18 @@ async def mercado_page(
 # y compartidas entre la tabla completa (/mercado/table, cada 30 s) y el delta
 # (/mercado/rows, cada tick, N clientes): single-flight por key.
 _ROWS_CACHE: Dict[tuple, tuple] = {}          # key → (seq, rows, meta, order_hash)
-_ROWS_IDX: Dict[tuple, tuple] = {}            # key → pricing.indices_token() con el que se armó
+_ROWS_IDX: Dict[tuple, tuple] = {}            # key → _rows_token() con el que se armó
 _ROWS_LOCKS: Dict[tuple, tuple] = {}          # key → (loop, asyncio.Lock)
 _ROWS_MAX = 64
+
+
+def _rows_token() -> tuple:
+    """Lo que cambia las filas SIN un tick del feed: índices / proyecciones
+    (`pricing.indices_token()`) y la referencia del 5D % (base cargada, día,
+    cierres). El 5D entró el 09/12: las filas armadas antes de que el warmup
+    cargara la base quedaban sin 5D con el mercado quieto (pre-apertura, fin
+    de semana, broker sin login). µs: se pide en cada request."""
+    return (pricing.indices_token(), historico_byma.ref_5d_version())
 
 
 def _order_hash(codes, idx: Any = None) -> str:
@@ -914,12 +1079,13 @@ async def _rows_en_seq(curve: str, plazo: str, only_quoting: bool, leg: str, fue
     key = (curve, plazo, bool(only_quoting), leg, fuente, (q or "").strip(), int(mas or 0))
     store = marketdata_store.get_store()
     seq = store.seq()
-    # Validez = seq del feed Y huella de índices/proyecciones: un refresh de
+    # Validez = seq del feed Y huella de índices/proyecciones (+ versión del
+    # 5D, `_rows_token`): un refresh de
     # índices sin tick (rollover, ventana de la tarde del A3500) cambiaba la
     # TIR en el cache de métricas pero estas filas seguían viejas hasta el
     # próximo tick BYMA (auditoría R05). `_ROW_MEMO` ya lleva la huella por
     # bono: sólo se re-arman las filas cuyo índice cambió.
-    idx = pricing.indices_token()
+    idx = _rows_token()
     ent = _ROWS_CACHE.get(key)
     if ent is not None and ent[0] == seq and _ROWS_IDX.get(key) == idx:
         return ent
@@ -938,7 +1104,7 @@ async def _rows_en_seq(curve: str, plazo: str, only_quoting: bool, leg: str, fue
         if ent is not None and ent[0] >= seq and _ROWS_IDX.get(key) == idx:
             return ent
         seq = store.seq()
-        idx = pricing.indices_token()
+        idx = _rows_token()
         rows, meta = await _rows_for(curve, plazo, only_quoting, leg, book=True, fuente=fuente)
         if _es_corp(curve):
             rows, meta = _vista_corp(rows, meta, q, mas)
@@ -2169,7 +2335,8 @@ async def graficos_data(
     o el vector CAFCI (corporativos poco operados), y `curve2` superpone una
     segunda curva (scatter + su propia NSS) en el mismo gráfico. `nss=0` (el
     chart de la pestaña Curvas: sólo puntas y último) saltea el ajuste y la
-    grilla fina: sin scipy y con un payload de sólo los bonos."""
+    grilla fina: sin scipy y con un payload de sólo los bonos — la regresión
+    de ese gráfico sale de `/curves/regresion`, fuera del pedido por tick."""
     import numpy as np
 
     from backend.services import nss as nss_svc

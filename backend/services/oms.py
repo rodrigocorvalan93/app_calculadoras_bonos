@@ -98,12 +98,90 @@ async def kill_switch_async(on: bool, user: str = "") -> bool:
     return _kill["on"]
 
 
+# Desenlaces que NO se pudieron escribir en el archivo (está en la carpeta de
+# OneDrive: un lock del sincronizador, el disco lleno, la carpeta que no
+# responde). Quedan acá, el blotter los muestra igual y se escriben con el
+# próximo audit que ande (o con el reintento de fondo) — ver `audit_post`.
+_audit_pend: List[Dict[str, Any]] = []
+_pend_lock = threading.Lock()
+_flush_vivo = {"on": False}
+_FLUSH_DELAYS = (2.0, 5.0, 15.0, 60.0, 300.0)
+
+
+def _audit_rec(event: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    return {"ts": datetime.now(_TZ_BA).replace(tzinfo=None).isoformat(timespec="seconds"),
+            "event": event, "live": is_live(), **data}
+
+
+def _escribir_audit(recs: List[Dict[str, Any]]) -> None:
+    with open(_AUDIT_PATH, "a", encoding="utf-8") as f:
+        f.write("".join(json.dumps(r, ensure_ascii=False, default=str) + "\n" for r in recs))
+
+
 def audit(event: str, data: Dict[str, Any]) -> None:
-    rec = {"ts": datetime.now(_TZ_BA).replace(tzinfo=None).isoformat(timespec="seconds"),
-           "event": event, "live": is_live(), **data}
+    rec = _audit_rec(event, data)
     with _audit_lock:
-        with open(_AUDIT_PATH, "a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+        with _pend_lock:
+            pend = list(_audit_pend)
+        _escribir_audit([*pend, rec])          # los pendientes son anteriores: van primero
+        if pend:
+            with _pend_lock:
+                del _audit_pend[:len(pend)]
+
+
+def _flush_pendientes() -> int:
+    """Escribe los desenlaces que quedaron en memoria. Devuelve cuántos faltan."""
+    with _audit_lock:
+        with _pend_lock:
+            pend = list(_audit_pend)
+        if pend:
+            _escribir_audit(pend)
+            with _pend_lock:
+                del _audit_pend[:len(pend)]
+    with _pend_lock:
+        return len(_audit_pend)
+
+
+async def _reintentar_pendientes() -> None:
+    try:
+        for delay in _FLUSH_DELAYS:
+            await asyncio.sleep(delay)
+            try:
+                if await asyncio.get_running_loop().run_in_executor(None, _flush_pendientes) == 0:
+                    logger.info("[oms] registro de órdenes al día: se escribió lo que había quedado en memoria")
+                    return
+            except Exception as exc:  # noqa: BLE001 — sigue en memoria, se reintenta
+                logger.warning("[oms] el registro de órdenes sigue sin poder escribirse: %s", exc)
+    finally:
+        _flush_vivo["on"] = False
+
+
+async def audit_post(event: str, data: Dict[str, Any]) -> bool:
+    """Audit del DESENLACE de un intento (el pedido ya salió al broker, o ya se
+    decidió que no sale). NUNCA tira: si el archivo no se puede escribir, el
+    registro queda en memoria (el blotter lo muestra) y se reintenta. Antes un
+    `PermissionError` / `OSError` acá, con la orden YA ACEPTADA por el broker,
+    salía como 500: sin fila en el blotter, sin seguimiento, y una multiorden
+    se cortaba por la mitad — el operador no veía la orden y la podía reenviar
+    (revisión 09/12). El audit de ANTES de mandar (`live_enviando`) sí tira: sin
+    registro previo la orden no sale."""
+    try:
+        await audit_async(event, data)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        rec = _audit_rec(event, data)
+        rec["audit_pendiente"] = str(exc)[:200]
+        with _pend_lock:
+            _audit_pend.append(rec)
+        logger.error("[oms] NO pude escribir el registro de %s (%s): queda en memoria, el blotter lo "
+                     "muestra y se reintenta", event, exc)
+        if not _flush_vivo["on"]:
+            _flush_vivo["on"] = True
+            try:
+                _spawn(_reintentar_pendientes())
+            except RuntimeError:
+                _flush_vivo["on"] = False
+        return False
 
 
 async def audit_async(event: str, data: Dict[str, Any]) -> None:
@@ -150,9 +228,11 @@ def audit_tail(n: int = 30) -> List[Dict[str, Any]]:
         sig = (st.st_mtime_ns, st.st_size, n)
     except OSError:
         sig = None
+    with _pend_lock:
+        pend = list(reversed(_audit_pend)) if _audit_pend else []
     c = _tail_cache
     if sig is not None and c is not None and c[0] == sig:
-        return c[1]
+        return [*pend, *c[1]] if pend else c[1]
     out = []
     for ln in reversed(_tail_lines(n)):
         try:
@@ -161,7 +241,7 @@ def audit_tail(n: int = 30) -> List[Dict[str, Any]]:
             continue
     if sig is not None:
         _tail_cache = (sig, out)
-    return out
+    return [*pend, *out] if pend else out
 
 
 # Eventos del audit que representan el desenlace de un intento de orden →
@@ -192,25 +272,53 @@ _ESTADO_LABEL = {
 }
 
 
+# Un `live_enviando` sin desenlace más viejo que esto es "SIN CONFIRMAR" (el
+# envío al broker tiene plazo de 10 s + el resolve del instrumento).
+_SIN_CONFIRMAR_S = 45.0
+
+
 def blotter(n: int = 60) -> List[Dict[str, Any]]:
     """Estado de órdenes derivado del audit persistente (más nuevas primero).
     Funciona en paper y en live — es el registro de lo que pasó por el OMS."""
     rows: List[Dict[str, Any]] = []
+    con_desenlace: set = set()                     # intentos con algún evento posterior a su live_enviando
+    ahora = datetime.now(_TZ_BA).replace(tzinfo=None)
     for a in audit_tail(400):                      # ya viene del más nuevo al más viejo
-        if a.get("event") == "live_estado":        # estado real del broker (seguimiento)
+        ev = a.get("event")
+        cid = a.get("client_order_id")
+        motivo = a.get("motivo") or a.get("texto") or a.get("error")
+        if ev == "live_enviando":
+            # Se registró el envío y NADA después (la app se cerró o la
+            # cancelaron en el medio): el pedido PUDO haber llegado al broker.
+            # Antes este intento no aparecía en el blotter.
+            if not cid or cid in con_desenlace:
+                continue
+            try:
+                edad = (ahora - datetime.fromisoformat(str(a.get("ts")))).total_seconds()
+            except (TypeError, ValueError):
+                edad = _SIN_CONFIRMAR_S + 1
+            if edad <= _SIN_CONFIRMAR_S:
+                st = "ENVIANDO"
+            else:
+                st = "SIN CONFIRMAR"
+                motivo = ("se registró el envío pero no el resultado: la orden PUDO haber entrado — "
+                          "verificá en la Matriz / activas antes de reenviar")
+        elif ev == "live_estado":                  # estado real del broker (seguimiento)
             raw = str(a.get("estado") or "").upper()
             st = _ESTADO_LABEL.get(raw, raw or "?")
         else:
-            st = _BLOTTER_STATUS.get(a.get("event"))
-            if st is None:
-                continue
+            st = _BLOTTER_STATUS.get(ev)
+        if cid and ev != "live_enviando":
+            con_desenlace.add(cid)
+        if st is None:
+            continue
         rows.append({
             "ts": a.get("ts"), "status": st,
             "code": a.get("code"), "side": a.get("side"),
             "qty": a.get("qty"), "price": a.get("price"),
             "account": a.get("account"), "ordtype": a.get("ordtype") or "limit",
-            "cid": a.get("client_order_id"),
-            "motivo": a.get("motivo") or a.get("texto") or a.get("error"),
+            "cid": cid,
+            "motivo": motivo,
         })
         if len(rows) >= n:
             break
@@ -742,9 +850,9 @@ async def _order_followup(client_id: str, proprietary: str, rec: Dict[str, Any])
         st = str(o.get("status") or "").upper()
         if st and st != ultimo:
             ultimo = st
-            await audit_async("live_estado", {**rec, "estado": st,
-                                              "texto": o.get("text") or "",
-                                              "cum_qty": o.get("cumQty")})
+            await audit_post("live_estado", {**rec, "estado": st,
+                                             "texto": o.get("text") or "",
+                                             "cum_qty": o.get("cumQty")})
             if st == "PARTIALLY_FILLED":
                 actualizar_propia(client_id, o.get("orderQty") or rec.get("qty"), o.get("cumQty"))
         if st in _ESTADO_FINAL:
@@ -753,9 +861,40 @@ async def _order_followup(client_id: str, proprietary: str, rec: Dict[str, Any])
 
 
 async def place(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Envía la orden (o la simula). El audit se escribe ANTES y DESPUÉS."""
+    """Envía la orden (o la simula). El audit se escribe ANTES y DESPUÉS.
+
+    Nunca tira y nunca queda a medias (revisión 09/12): corre en una tarea
+    propia protegida de la cancelación del request (si el navegador corta la
+    conexión con el pedido al broker en vuelo, el envío termina y deja su
+    desenlace en el registro), y una excepción inesperada sale como un
+    resultado: ERROR si el pedido todavía no había salido, DESCONOCIDA —con su
+    reconciliación— si ya había salido."""
     client_order_id = f"calc-{uuid.uuid4().hex[:12]}"
     rec = {**payload, "client_order_id": client_order_id}
+    t = asyncio.ensure_future(_place_seguro(payload, rec))
+    _followups.add(t)
+    t.add_done_callback(_followups.discard)
+    return await asyncio.shield(t)
+
+
+async def _place_seguro(payload: Dict[str, Any], rec: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        return await _place(payload, rec)
+    except Exception as exc:  # noqa: BLE001 — el operador necesita un resultado, no un 500
+        logger.exception("[oms] error inesperado en el envío de %s", rec.get("client_order_id"))
+        if rec.get("enviada_ts"):
+            await audit_post("live_desconocida", {**rec, "error": f"error interno después de enviar: {exc}"})
+            _spawn(_reconciliar_desconocida(rec))
+            return {"status": "DESCONOCIDA",
+                    "motivo": (f"error interno después de mandar el pedido ({str(exc)[:120]}): la orden PUDO "
+                               "haber entrado — verificá en la Matriz / activas antes de reenviar"),
+                    **rec}
+        await audit_post("live_error", {**rec, "error": f"no se envió: {exc}"})
+        return {"status": "ERROR", "motivo": f"no se envió (error interno antes de mandar): {str(exc)[:160]}",
+                **rec}
+
+
+async def _place(payload: Dict[str, Any], rec: Dict[str, Any]) -> Dict[str, Any]:
     if _kill["on"]:
         await audit_async("rechazada_kill", rec)
         return {"status": "RECHAZADA", "motivo": "kill-switch activado", **rec}
@@ -834,6 +973,10 @@ async def place(payload: Dict[str, Any]) -> Dict[str, Any]:
                     "motivo": "el broker / la sesión cambió mientras se preparaba el envío — volvé a armar el ticket",
                     **rec}
     rec["enviada_ts"] = time.time()          # para la reconciliación: sólo órdenes de después de esto
+    # Contexto de broker con el que SALE el pedido: la reconciliación no puede
+    # buscar la orden en otra sesión / otro broker (ver _reconciliar_desconocida).
+    from backend.services import primary_ws as _pws_envio
+    rec["enviada_ctx"] = _pws_envio.context_version()
     try:
         d = await get_ws_client().get_json_checked("rest/order/newSingleOrder", params)
     except Exception as exc:  # noqa: BLE001
@@ -843,13 +986,13 @@ async def place(payload: Dict[str, Any]) -> Dict[str, Any]:
             # no es un error limpio sino un estado DESCONOCIDO — el operador
             # no debe reenviar a ciegas. Se reconcilia en background contra
             # las órdenes del día en el broker.
-            await audit_async("live_desconocida", {**rec, "error": str(exc)})
+            await audit_post("live_desconocida", {**rec, "error": str(exc)})
             _spawn(_reconciliar_desconocida(rec))
             return {"status": "DESCONOCIDA",
                     "motivo": (f"sin respuesta válida del broker ({str(exc)[:120]}): la orden PUDO haber "
                                "entrado — verificá en la Matriz / activas antes de reenviar"),
                     **rec}
-        await audit_async("live_error", {**rec, "error": str(exc)})
+        await audit_post("live_error", {**rec, "error": str(exc)})
         return {"status": "ERROR", "motivo": str(exc), **rec}
     o = d.get("order") if isinstance(d, dict) else None
     aceptada = (isinstance(d, dict) and str(d.get("status") or "").upper() == "OK"
@@ -858,12 +1001,19 @@ async def place(payload: Dict[str, Any]) -> Dict[str, Any]:
         # HTTP 200 con JSON de rechazo ({"status":"ERROR","message":…}): antes
         # se auditaba como live_respuesta y el blotter lo dejaba ENVIADA.
         msg = _broker_msg(d)
-        await audit_async("live_rechazo_broker", {**rec, "broker": d, "motivo": msg})
+        await audit_post("live_rechazo_broker", {**rec, "broker": d, "motivo": msg})
         return {"status": "RECHAZADA", "motivo": f"el broker rechazó la orden: {msg}", "broker": d, **rec}
-    await audit_async("live_respuesta", {**rec, "broker": d})
+    # El broker ACEPTÓ: de acá en adelante nada puede esconder la orden. Primero
+    # lo que no toca disco (el libro la resalta, el seguimiento arranca) y
+    # después el registro, que no tira (audit_post).
     recordar_propia(rec, str(o["clientId"]))           # la resalta el libro desde ya
     _spawn(_order_followup(str(o["clientId"]), str(o.get("proprietary") or "api"), rec))
-    return {"status": "OK", "broker": d, **rec}
+    escrito = await audit_post("live_respuesta", {**rec, "broker": d})
+    res = {"status": "OK", "broker": d, **rec}
+    if not escrito:
+        res["motivo"] = ("la orden ENTRÓ al broker; no se pudo escribir el registro local "
+                         "(queda en memoria y se reintenta)")
+    return res
 
 
 def _spawn(coro) -> None:
@@ -902,7 +1052,15 @@ _RECONCILE_DELAYS = (2.0, 6.0)
 # Ventana de DUDA hacia atrás: una orden idéntica dada de alta en estos segundos
 # ANTES del envío no se puede afirmar que sea la nuestra (reloj broker/server, u
 # otra terminal del desk que mandó la misma) → candidato, no 'nuestra' (A02).
-_VENTANA_DUDA_S = 5.0
+# 5 MINUTOS desde el 09/12 (eran 5 s): la hora de alta es del reloj del broker
+# y `enviada_ts` del reloj de ESTA PC; con la PC adelantada más de 5 s la orden
+# de este intento quedaba como "claramente anterior" y, con la lista completa
+# del día respondida, el blotter decía "NO ENTRÓ" con la orden en el mercado.
+# 5 min es la tolerancia de reloj de un dominio de Windows. El costo: una orden
+# idéntica de otra terminal en esos 5 min deja el intento en DESCONOCIDA (a
+# verificar) en vez de "NO ENTRÓ"; las de esta app se descartan por su id
+# (`_ordenes_de_otros_intentos`).
+_VENTANA_DUDA_S = 300.0
 
 
 def _misma_orden(o: Dict[str, Any], rec: Dict[str, Any]) -> bool:
@@ -975,6 +1133,29 @@ def _es_nuestra(o: Dict[str, Any], rec: Dict[str, Any]) -> Optional[bool]:
     return False
 
 
+def _ordenes_de_otros_intentos(rec: Dict[str, Any]) -> set:
+    """Ids del broker (`clientId`) que el registro ya atribuye a OTRO intento
+    de esta app (su `live_respuesta` / `live_estado`). Una orden con los mismos
+    términos y uno de estos ids no es candidata a ser el intento que se está
+    reconciliando — p. ej. dos tramos iguales mandados el mismo día."""
+    propio = rec.get("client_order_id")
+    out: set = set()
+    try:
+        for a in audit_tail(400):
+            if a.get("client_order_id") == propio:
+                continue
+            if a.get("event") == "live_respuesta":
+                b = a.get("broker")
+                o = b.get("order") if isinstance(b, dict) else None
+                if isinstance(o, dict) and o.get("clientId"):
+                    out.add(str(o["clientId"]))
+            elif a.get("event") == "live_estado" and a.get("broker_order_id"):
+                out.add(str(a["broker_order_id"]))
+    except Exception:  # noqa: BLE001 — sin registro legible no se descarta ninguna
+        return set()
+    return out
+
+
 async def _reconciliar_desconocida(rec: Dict[str, Any]) -> None:
     """Tras una respuesta perdida, busca el intento en el broker y audita SÓLO
     lo que la evidencia permite (auditoría R01):
@@ -988,12 +1169,31 @@ async def _reconciliar_desconocida(rec: Dict[str, Any]) -> None:
       · sólo respondió `actives` (o ninguna) → no hay prueba: sigue
         DESCONOCIDA (`live_desconocida_no_verificable`) — una orden ejecutada
         al instante no es una activa, y una consulta fallida no es evidencia.
-    Best-effort, en background; ante cualquier duda queda DESCONOCIDA."""
+    Best-effort, en background; ante cualquier duda queda DESCONOCIDA.
+
+    Dos casos más que NO prueban nada (revisión 09/12):
+      · la conexión al broker cambió desde el envío (`enviada_ctx` ≠ contexto
+        actual: otra sesión / otro broker) → la lista que responde no es la de
+        la cuenta por la que salió el pedido: `live_desconocida_no_verificable`;
+      · hay una orden con los MISMOS términos dada de alta hasta
+        `_VENTANA_DUDA_S` antes del envío según el reloj de esta PC (un reloj
+        adelantado alcanza para que la orden de este intento parezca anterior):
+        si no es una orden que esta app ya tiene registrada como otro intento,
+        queda `live_desconocida_posible` — no "NO ENTRÓ"."""
+    from backend.services import primary_ws
     from backend.services.primary_ws import get_ws_client
     cuenta = rec.get("account")
+    ctx_envio = rec.get("enviada_ctx")
+    otras = _ordenes_de_otros_intentos(rec)
     verificado_todo = False
+
+    def _cambio_de_broker() -> bool:
+        return ctx_envio is not None and int(ctx_envio) != primary_ws.context_version()
+
     for delay in _RECONCILE_DELAYS:
         await asyncio.sleep(delay)
+        if _cambio_de_broker():
+            break
         ambigua: Optional[Dict[str, Any]] = None
         for path in ("rest/order/all", "rest/order/actives"):
             try:
@@ -1012,30 +1212,41 @@ async def _reconciliar_desconocida(rec: Dict[str, Any]) -> None:
             for o in ordenes:
                 if not isinstance(o, dict):
                     continue
+                if str(o.get("clientId") or "") in otras:
+                    continue                # otro intento de esta app, ya registrado con su id
                 v = _es_nuestra(o, rec)
                 if v is True:
-                    await audit_async("live_estado", {**rec, "estado": str(o.get("status") or "NEW"),
-                                                      "texto": "encontrada en el broker tras la respuesta perdida",
-                                                      "broker_order_id": o.get("clientId")})
+                    if _cambio_de_broker():
+                        break
+                    await audit_post("live_estado", {**rec, "estado": str(o.get("status") or "NEW"),
+                                                     "texto": "encontrada en el broker tras la respuesta perdida",
+                                                     "broker_order_id": o.get("clientId")})
                     return
                 if v is None and ambigua is None:
-                    ambigua = o
+                    ambigua = o             # sin hora de alta, o dentro de la ventana de duda
             if path == "rest/order/all":
                 break                       # la lista completa alcanza; actives es subconjunto
+        if _cambio_de_broker():
+            break
         if ambigua is not None:
-            await audit_async("live_desconocida_posible",
-                              {**rec, "texto": ("hay una orden con los mismos términos pero sin hora de alta "
-                                                "(¿anterior?): verificá antes de reenviar"),
-                               "broker_order_id": ambigua.get("clientId")})
+            await audit_post("live_desconocida_posible",
+                             {**rec, "texto": ("hay una orden con los mismos términos que no se puede atribuir "
+                                               "a este intento por la hora de alta (sin hora, o de los minutos "
+                                               "previos según el reloj de esta PC): verificá antes de reenviar"),
+                              "broker_order_id": ambigua.get("clientId")})
             return
-    if verificado_todo:
-        await audit_async("live_desconocida_sin_rastro",
-                          {**rec, "texto": "no está en la lista completa de órdenes del día del broker "
-                                           f"({len(_RECONCILE_DELAYS)} consultas): no entró"})
+    if _cambio_de_broker():
+        await audit_post("live_desconocida_no_verificable",
+                         {**rec, "texto": "la conexión al broker cambió después del envío: no se puede buscar "
+                                          "la orden desde esta sesión — verificá en la Matriz antes de reenviar"})
+    elif verificado_todo:
+        await audit_post("live_desconocida_sin_rastro",
+                         {**rec, "texto": "no está en la lista completa de órdenes del día del broker "
+                                          f"({len(_RECONCILE_DELAYS)} consultas): no entró"})
     else:
-        await audit_async("live_desconocida_no_verificable",
-                          {**rec, "texto": "no se pudo consultar la lista completa del día en el broker: "
-                                           "sigue DESCONOCIDA — verificá en la Matriz antes de reenviar"})
+        await audit_post("live_desconocida_no_verificable",
+                         {**rec, "texto": "no se pudo consultar la lista completa del día en el broker: "
+                                          "sigue DESCONOCIDA — verificá en la Matriz antes de reenviar"})
 
 
 async def cancel(client_order_id: str, proprietary: str = "api") -> Dict[str, Any]:
@@ -1049,16 +1260,16 @@ async def cancel(client_order_id: str, proprietary: str = "api") -> Dict[str, An
         d = await get_ws_client().get_json_checked("rest/order/cancelById", {
             "clientOrderId": client_order_id, "proprietary": proprietary})
     except Exception as exc:  # noqa: BLE001
-        await audit_async("live_cancel_error", {**rec, "error": str(exc)})
+        await audit_post("live_cancel_error", {**rec, "error": str(exc)})
         return {"status": "ERROR", "motivo": str(exc), **rec}
     if isinstance(d, dict) and str(d.get("status") or "").upper() == "OK":
         # OK = el broker ACEPTÓ el pedido de cancelar; el estado final lo
         # confirma el seguimiento / la Matriz (CANCELLED), no esta respuesta.
-        await audit_async("live_cancel_respuesta", {**rec, "broker": d})
         olvidar_propia(client_order_id)      # si el broker la rechaza, la lista de vivas la devuelve en ≤ 15 s
+        await audit_post("live_cancel_respuesta", {**rec, "broker": d})
         return {"status": "OK", "broker": d, **rec}
     # HTTP 200 con JSON de rechazo: la orden SIGUE VIVA. Antes se auditaba
     # como live_cancel_respuesta y el blotter la mostraba CANCELADA (R03).
     msg = _broker_msg(d)
-    await audit_async("live_cancel_rechazo", {**rec, "broker": d, "motivo": msg})
+    await audit_post("live_cancel_rechazo", {**rec, "broker": d, "motivo": msg})
     return {"status": "ERROR", "motivo": f"el broker rechazó la cancelación: {msg}", "broker": d, **rec}

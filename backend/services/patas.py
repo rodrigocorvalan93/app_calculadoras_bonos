@@ -92,6 +92,15 @@ def _resolver_leg(c: str) -> Optional[Leg]:
         if bond_universe.get(base) is not None and _hd(base):
             calc = pricing.native_dollar_code(base) or base
             return Leg(c, calc, basis, pricing.bond_meta(calc)["moneda"], False)
+        # (2b) la pata dólar de una ON que sólo tiene cargada la especie "…O"
+        # (PLC4D / YMCJD ← PLC4O / YMCJO, CLEAN en dólares). Sin esto la pata
+        # quedaba sin resolver y `moneda_ticker` la daba por PESOS: una orden
+        # de YMCJD por USD 51 M se validaba contra el tope en pesos y el ticket
+        # decía "ARS" (revisión 09/12). 9 bonos del universo.
+        con_o = base + "O"
+        if bond_universe.get(con_o) is not None and _hd(con_o):
+            calc = pricing.native_dollar_code(con_o) or con_o
+            return Leg(c, calc, basis, pricing.bond_meta(calc)["moneda"], False)
     # (3) la especie en PESOS de una ON que sólo tiene cargada la nativa:
     # AEC3O → AEC3D (la pata reemplaza la O final), o base + D / C.
     raices = ([c[:-1]] if c[-1] == "O" else []) + [c]

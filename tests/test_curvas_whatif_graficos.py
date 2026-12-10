@@ -286,7 +286,8 @@ def test_charts_js_curvas_y_cuadro_en_node() -> None:
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
-    assert len(out) >= 19
+    out.pop("_nss", None)          # valores de la fórmula NSS: los compara test_curvas_regresion
+    assert len(out) >= 37
     malos = {k: v for k, v in out.items() if v is not True}
     assert not malos, malos
 

@@ -1045,7 +1045,10 @@ td[data-fwc]:hover { outline: 1px solid var(--accent); outline-offset: -1px; }
   .dolar-tables { grid-template-columns: 1fr; }
   .dolar-tables > .dolar-tbl + .dolar-tbl { border-left: 0; border-top: 1px solid var(--border-soft); }
 }
-.dolar-tbl { padding: 4px 10px 10px; }
+.dolar-tbl { padding: 4px 10px 10px; min-width: 0; }
+/* En pantallas angostas la tabla scrollea ADENTRO de su bloque: en Futuros y
+   Tasas ensanchaba el documento entero (917 px en un celular de 390). */
+@media (max-width: 980px) { .dolar-tbl { overflow-x: auto; -webkit-overflow-scrolling: touch; } }
 .dolar-tbl-h { font-size: var(--fs-md); font-weight: 600; color: var(--text-soft); padding: 8px 2px 4px; }
 
 .fx-oficial-kpis { display: flex; flex-wrap: wrap; gap: 24px; }
@@ -2315,6 +2318,9 @@ button:disabled, .btn:disabled, .btn-primary:disabled, .btn[aria-disabled="true"
 .cv-wi-bar { margin-left: 8px; font-size: var(--fs-sm); color: var(--red); white-space: nowrap; }
 .cv-wi-bar[hidden] { display: none; }
 .cv-chart-box { position: relative; }
+.cv-reg-toggle { cursor: pointer; white-space: nowrap; }
+.cv-reg-toggle input { vertical-align: -2px; margin: 0 3px 0 0; }
+.cv-reg-sw { display: inline-block; width: 16px; height: 0; margin: 0 4px 3px 0; border-top: 2px solid #a78bfa; }
 .cv-tip {
   position: absolute; pointer-events: none; display: none; z-index: 6; white-space: nowrap;
   background: var(--bg); color: var(--text); border: 1px solid var(--border);

@@ -213,6 +213,103 @@ def _save_locked(data: Dict[str, Any]) -> None:
 
 _disk_lock = threading.Lock()      # serializa las escrituras a disco; los LECTORES no lo tocan
 
+# ── El archivo lo comparten varias instancias (una app por PC, el mismo
+# auth_store.json por OneDrive). Hasta el 09/12 cada instancia lo leía UNA vez:
+# un usuario creado, una clave cambiada, "cerrar sesiones" o los fondos
+# visibles tocados en otra PC no se veían acá hasta reiniciar, y la primera
+# mutación local reescribía el archivo con la copia vieja (se perdía el alta,
+# volvía la clave anterior, las sesiones cerradas volvían a valer). Ahora se
+# guarda la FIRMA (ruta, mtime, tamaño) del archivo tal como lo leyó / escribió
+# este proceso: si en disco hay otra, se relee — siempre antes de escribir
+# (`_mutar`) y, para los lectores, a lo sumo cada `_CHECK_S` con un `stat`
+# (la relectura va en un thread: nunca en un request). `AUTH_STORE_WATCH=0`
+# apaga el chequeo periódico, no el de antes de escribir.
+_firma: Optional[Tuple[int, int]] = None
+_ruta_cargada: Optional[str] = None
+_CHECK_S = 3.0
+_chk_next = 0.0
+_recarga_viva = False
+_aviso_recarga = 0.0
+_VIGILAR = os.environ.get("AUTH_STORE_WATCH", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _firma_disco() -> Optional[Tuple[int, int]]:
+    try:
+        st = os.stat(_store_path())
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _cargar() -> Dict[str, Any]:
+    """`_load()` + la firma del archivo ANTES de leerlo (si alguien lo escribe
+    mientras se lee, la firma queda vieja y se relee en la próxima vuelta)."""
+    global _firma, _ruta_cargada
+    ruta, f = str(_store_path()), _firma_disco()
+    data = _load()
+    _firma, _ruta_cargada = f, ruta
+    return data
+
+
+def _recargar_si_cambio(estricto: bool = False) -> bool:
+    """Si el archivo cambió en disco desde que este proceso lo leyó / escribió
+    (otra instancia), lo relee y publica. `estricto` (antes de una escritura):
+    si cambió y no se puede leer, AuthError — escribir encima pisaría el cambio
+    de la otra máquina. Sin `estricto` un archivo a medio sincronizar se
+    reintenta en la vuelta siguiente y la memoria queda como estaba."""
+    global _cache, _excel_index, _firma, _aviso_recarga
+    if _cache is None or _ruta_cargada != str(_store_path()):
+        return False                       # sin cargar, o la ruta cambió (config): lo resuelve refresh()
+    f = _firma_disco()
+    if f is None or f == _firma:
+        return False
+    try:
+        data = _load()
+    except Exception as exc:  # noqa: BLE001
+        if estricto:
+            raise AuthError("El archivo de usuarios cambió en otra máquina y todavía no se puede leer "
+                            f"({exc}). Reintentá en unos segundos.") from exc
+        ahora = time.monotonic()
+        if ahora - _aviso_recarga > 300:
+            _aviso_recarga = ahora
+            logger.warning("[auth] el archivo de usuarios cambió en disco y no se puede leer todavía (%s): "
+                           "sigo con lo que tengo en memoria y reintento", exc)
+        return False
+    with _disk_lock:
+        with _lock:
+            _cache = data
+            _firma = f
+            _nav_cache.clear()
+            _feat_cache.clear()
+            _excel_index = None
+    logger.info("[auth] el archivo de usuarios cambió en disco (otra instancia): recargado — %d usuarios",
+                len(data.get("users") or {}))
+    return True
+
+
+def _recarga_de_fondo() -> None:
+    global _recarga_viva
+    try:
+        _recargar_si_cambio()
+    except Exception:  # noqa: BLE001
+        logger.exception("[auth] recarga del archivo de usuarios")
+    finally:
+        _recarga_viva = False
+
+
+def _chequear_disco() -> None:
+    """Un `stat` cada `_CHECK_S`; la relectura (JSON, quizá un marcador de
+    OneDrive que hay que bajar) va en un thread, nunca en el request."""
+    global _chk_next, _recarga_viva
+    _chk_next = time.monotonic() + _CHECK_S
+    if _recarga_viva or _ruta_cargada != str(_store_path()):
+        return
+    f = _firma_disco()
+    if f is None or f == _firma:
+        return
+    _recarga_viva = True
+    threading.Thread(target=_recarga_de_fondo, name="auth-store-reload", daemon=True).start()
+
 
 def _mutar(fn):
     """Copy-on-write del store: `fn(data)` muta una COPIA (bajo _lock, µs), la
@@ -230,8 +327,9 @@ def _mutar(fn):
     Dos mutaciones cruzadas: la segunda se reaplica sobre el resultado de la
     primera (`fn` se re-ejecuta, tiene que ser determinista sobre `data`; una
     AuthError sube sin escribir nada). Devuelve lo que devuelva `fn`."""
-    global _cache, _excel_index
+    global _cache, _excel_index, _firma, _ruta_cargada
     for _ in range(16):
+        _recargar_si_cambio(estricto=True)    # otra instancia escribió: mutar SOBRE lo que hay en disco
         with _lock:
             base = _store()
             nuevo = copy.deepcopy(base)
@@ -240,7 +338,10 @@ def _mutar(fn):
             with _lock:
                 if _cache is not base:        # se publicó otra versión: reaplicar
                     continue
+            if _ruta_cargada == str(_store_path()) and _firma is not None and _firma_disco() not in (None, _firma):
+                continue                      # cambió en disco entre la relectura y acá: otra vuelta
             _save_locked(nuevo)               # el disco, sin _lock tomado
+            _firma, _ruta_cargada = _firma_disco(), str(_store_path())
             with _lock:
                 _cache = nuevo
                 _nav_cache.clear()
@@ -256,17 +357,19 @@ def _store() -> Dict[str, Any]:
     global _cache
     c = _cache
     if c is not None:
+        if _VIGILAR and time.monotonic() >= _chk_next:
+            _chequear_disco()
         return c
     with _lock:
         if _cache is None:
-            _cache = _load()
+            _cache = _cargar()
         return _cache
 
 
 def refresh() -> None:
     global _cache, _excel_index
     with _lock:
-        _cache = _load()
+        _cache = _cargar()
         _nav_cache.clear()
         _feat_cache.clear()
         _excel_index = None

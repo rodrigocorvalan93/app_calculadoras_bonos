@@ -140,7 +140,8 @@ def seq_cached(ttl: float = 2.0, per_user: bool = False) -> Callable:
 
             from backend.services import marketdata_store
             seq = marketdata_store.get_store().seq()
-            key: Tuple = (request.url.path, str(request.query_params))
+            # la ruta del ROUTER (scope), no request.url.path: ver main._ruta
+            key: Tuple = (request.scope.get("path") or request.url.path, str(request.query_params))
             if per_user:
                 u = getattr(request.state, "user", None) or {}
                 key = key + (u.get("username"),)

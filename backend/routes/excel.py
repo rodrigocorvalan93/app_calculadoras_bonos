@@ -284,8 +284,31 @@ def _health_flag() -> str:
     return flag
 
 
+# ── Actividad del add-in (09/12) ─────────────────────────────────────────────
+# Para que /salud pueda decir "ningún Excel le está pidiendo nada a esta app":
+# cuándo fue el último sondeo (cada Excel con fórmulas OMS abierto sondea 1/s),
+# con qué versión del complemento, y el último cálculo. Memoria del proceso,
+# una asignación por pedido; nada de esto se persiste.
+_ACTIVIDAD: Dict[str, Any] = {"sondeo_ts": 0.0, "build": "", "sondeos": 0,
+                              "calc_ts": 0.0, "calc_items": 0, "calc_ms": 0.0, "calcs": 0}
+
+
+def _nota_sondeo(request: Request) -> None:
+    a = _ACTIVIDAD
+    a["sondeo_ts"] = time.time()
+    a["sondeos"] += 1
+    b = request.headers.get("x-oms-build")
+    if b is not None or not a["build"]:
+        a["build"] = _beacon_txt(b or "", 24)
+
+
+def actividad() -> Dict[str, Any]:
+    """Copia del estado de actividad del add-in (para /salud y /admin)."""
+    return dict(_ACTIVIDAD)
+
+
 @router.get("/v1/seq", response_class=PlainTextResponse)
-async def excel_seq() -> PlainTextResponse:
+async def excel_seq(request: Request) -> PlainTextResponse:
     """Secuencia del store (texto plano). El add-in la sondea 1/s y sólo baja
     el snapshot cuando avanzó — mismo contrato que /market/seq, pero bajo el
     esquema de auth por token del add-in.
@@ -294,6 +317,7 @@ async def excel_seq() -> PlainTextResponse:
     "123 down"): el seq NO avanza cuando BYMA se frena, así que sin esto el
     add-in mostraba "sin ticks" con precios viejos para siempre. Los add-ins
     viejos hacen parseInt() y siguen leyendo el entero."""
+    _nota_sondeo(request)
     flag = _health_flag()
     seq = str(mds.get_store().seq())
     return PlainTextResponse(seq + (" " + flag if flag else ""),
@@ -999,6 +1023,8 @@ async def excel_calc(request: Request) -> Response:
     t_in = time.perf_counter()
     results, espera, calculo, peor = await asyncio.get_running_loop().run_in_executor(
         None, _calc_batch_medido, items, t_in)
+    _ACTIVIDAD.update(calc_ts=time.time(), calc_items=len(items),
+                      calc_ms=(espera + calculo) * 1000.0, calcs=_ACTIVIDAD["calcs"] + 1)
     if espera + calculo >= _CALC_LENTO_S:
         _addin_log.warning(
             "[excel calc] lento: %d item(s) · espera del pool %.0f ms · cálculo %.0f ms · más lento: %s",

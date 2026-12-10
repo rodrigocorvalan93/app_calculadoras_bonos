@@ -7,7 +7,9 @@ Failure-silent: si el broker no está logueado o el campo no viene, None.
 """
 from __future__ import annotations
 
+import asyncio
 import threading
+import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from backend.config import settings
@@ -22,6 +24,13 @@ _cache_ctx: Optional[Tuple[str, int]] = None
 # tipea): sin tope, cada string nuevo era un REST al broker + una entrada
 # para siempre. Con tope, al llenarse se descarta la mitad más vieja.
 _MAX_CACHE = 4096
+# Fallo de transporte / sesión del REST (≠ "el broker respondió que no
+# existe", que es permanente): símbolo → monotonic hasta el que no se
+# reintenta. Y los pedidos en vuelo, uno por (contexto, símbolo).
+_NEG_TTL_S = 45.0
+_ESPERA_S = 0.5             # tope que un render del libro espera el REST del broker
+_fallos: Dict[str, float] = {}
+_vuelo: Dict[tuple, tuple] = {}
 
 # Nombres posibles en Primary (defensivo: varían entre versiones).
 _LAMINA_KEYS: Tuple[str, ...] = ("minTradeVol", "roundLot", "minLot", "lotSize", "minSize")
@@ -49,7 +58,53 @@ def _extract(inst: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-async def detail(symbol: str) -> Optional[Dict[str, Any]]:
+async def _traer(symbol: str, client: Any, ctx: Tuple[str, int]) -> Optional[Dict[str, Any]]:
+    """UN pedido REST del detalle y su resultado al cache (positivo, negativo
+    permanente o fallo con vencimiento). Corre como tarea compartida: no se
+    cancela aunque el render que la lanzó deje de esperarla."""
+    data = None
+    try:
+        data = await client.get_json(
+            "rest/instruments/detail", {"marketId": "ROFX", "symbol": symbol}
+        )
+    except Exception:  # noqa: BLE001 — failure-silent, como get_json
+        data = None
+    inst = (data or {}).get("instrument") if isinstance(data, dict) else None
+    result = _extract(inst) if isinstance(inst, dict) else None
+    with _lock:
+        if _cache_ctx != ctx:               # hot-swap / re-login en el medio: no vale para el nuevo
+            return result
+        # Cachear también el NEGATIVO cuando el broker RESPONDIÓ sin
+        # `instrument` (equities/CEDEARs, ONs fuera de ROFX): ese None es
+        # permanente para la sesión y antes se re-consultaba por REST en cada
+        # miss del seq-cache del book (~1/s con md-update) — un RTT de
+        # 20-80 ms por poll.
+        if result is not None or isinstance(data, dict):
+            if len(_cache) >= _MAX_CACHE:
+                for k in list(_cache)[: _MAX_CACHE // 2]:
+                    _cache.pop(k, None)
+            _cache[symbol] = result
+            _fallos.pop(symbol, None)
+        else:
+            # Fallo de TRANSPORTE / sesión (REST caído, lento, HTML de login):
+            # no es permanente, pero tampoco se reintenta en cada render — con
+            # el REST roto y el WS vivo eran un GET al broker por segundo y por
+            # libro abierto, y el libro tardaba lo que tardara el broker
+            # (auditoría 09/12). Se vuelve a probar pasado `_NEG_TTL_S`.
+            if len(_fallos) >= _MAX_CACHE:
+                for k in list(_fallos)[: _MAX_CACHE // 2]:
+                    _fallos.pop(k, None)
+            _fallos[symbol] = time.monotonic() + _NEG_TTL_S
+    return result
+
+
+async def detail(symbol: str, espera: Optional[float] = _ESPERA_S) -> Optional[Dict[str, Any]]:
+    """Specs del instrumento. En cache → lookup. Si no, UN pedido REST
+    compartido por símbolo (N renders simultáneos no mandan N GET) que el
+    llamador espera a lo sumo `espera` segundos (None = hasta que termine):
+    vencido el tope devuelve None y el pedido sigue de fondo, así el próximo
+    render lo encuentra en el cache. Un fallo de transporte / sesión no se
+    reintenta hasta `_NEG_TTL_S`."""
     global _cache_ctx
     if not symbol:
         return None
@@ -58,31 +113,46 @@ async def detail(symbol: str) -> Optional[Dict[str, Any]]:
 
     client = get_ws_client()
     ctx = (client.base_url, primary_ws.context_version())
+    if not getattr(client, "authenticated", True):
+        return None                          # sin sesión no hay a quién preguntar (ni fallo que recordar)
     with _lock:
         if _cache_ctx != ctx:
             _cache.clear()
+            _fallos.clear()
             _cache_ctx = ctx
         if symbol in _cache:
             return _cache[symbol]
+        hasta = _fallos.get(symbol)
+        if hasta is not None:
+            if time.monotonic() < hasta:
+                return None
+            _fallos.pop(symbol, None)
 
-    data = await client.get_json(
-        "rest/instruments/detail", {"marketId": "ROFX", "symbol": symbol}
-    )
-    inst = (data or {}).get("instrument") if isinstance(data, dict) else None
-    result = _extract(inst) if isinstance(inst, dict) else None
-    with _lock:
-        # Cachear también el NEGATIVO cuando el broker RESPONDIÓ sin
-        # `instrument` (equities/CEDEARs, ONs fuera de ROFX): ese None es
-        # permanente para la sesión y antes se re-consultaba por REST en cada
-        # miss del seq-cache del book (~1/s con md-update) — un RTT de
-        # 20-80 ms por poll. El fallo de TRANSPORTE / pre-login (data None)
-        # sigue sin cachearse: reintenta al próximo request.
-        if (result is not None or isinstance(data, dict)) and _cache_ctx == ctx:
-            if len(_cache) >= _MAX_CACHE:
-                for k in list(_cache)[: _MAX_CACHE // 2]:
-                    _cache.pop(k, None)
-            _cache[symbol] = result
-    return result
+    loop = asyncio.get_running_loop()
+    k = (ctx, symbol)
+    ent = _vuelo.get(k)
+    if ent is None or ent[0] is not loop or ent[1].done():
+        tarea = loop.create_task(_traer(symbol, client, ctx), name="instruments_detail")
+        ent = (loop, tarea)
+        _vuelo[k] = ent
+        tarea.add_done_callback(lambda t, k=k, ent=ent: _fin_vuelo(k, ent, t))
+    tarea = ent[1]
+    if espera is None:
+        return await asyncio.shield(tarea)
+    done, _pend = await asyncio.wait({tarea}, timeout=max(0.0, float(espera)))
+    if not done:
+        return None                          # sigue de fondo y deja el resultado en el cache
+    try:
+        return tarea.result()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _fin_vuelo(k: tuple, ent: tuple, tarea: "asyncio.Task") -> None:
+    if _vuelo.get(k) is ent:
+        _vuelo.pop(k, None)
+    if not tarea.cancelled():
+        tarea.exception()                    # consumida: sin "exception was never retrieved"
 
 
 # ── Universo de instrumentos del broker (validación de símbolo pre-trade) ──

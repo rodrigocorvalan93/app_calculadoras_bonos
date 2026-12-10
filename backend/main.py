@@ -589,6 +589,19 @@ async def lifespan(app: FastAPI):
         logger.exception("[main] executor pools shutdown failed")
 
 
+def _ruta(request) -> str:
+    """Ruta del pedido tal como la usa el ROUTER (`scope["path"]`), no
+    `request.url.path`: en Starlette ≤ 1.0.0 `request.url` se arma con el
+    header Host crudo, así que `Host: x/static/` hacía que el muro de login
+    viera una ruta pública mientras el router servía la privada (una
+    instalación vieja no actualiza Starlette sola: el launcher corre pip sólo
+    cuando cambia requirements.txt). Revisión 09/12."""
+    try:
+        return request.scope.get("path") or ""
+    except Exception:  # noqa: BLE001
+        return request.url.path
+
+
 def create_app() -> FastAPI:
     # Ring de errores para la tarjeta de /admin: engancha ANTES de todo para
     # capturar también los warnings del arranque. Sólo paga al emitir un
@@ -772,7 +785,7 @@ def create_app() -> FastAPI:
         if request.headers.get("hx-request"):
             resp: Response = HTMLResponse(f'<div class="alert alert-error"><b>{codigo} · {t}.</b> {d}</div>',
                                           status_code=codigo)
-        elif request.url.path.startswith(("/excel/", "/api/")) or "application/json" in (request.headers.get("accept") or ""):
+        elif _ruta(request).startswith(("/excel/", "/api/")) or "application/json" in (request.headers.get("accept") or ""):
             resp = JSONResponse({"error": f"{codigo} {titulo}", "detalle": detalle}, status_code=codigo)
         else:
             try:
@@ -794,7 +807,7 @@ def create_app() -> FastAPI:
         textos = {403: ("Sin acceso", "No tenés permiso para esta sección."),
                   404: ("No existe", "La página que pediste no está (o cambió de lugar)."),
                   405: ("Método no permitido", "Esa acción no se puede hacer así.")}
-        if exc.status_code in textos and not request.url.path.startswith("/static/"):
+        if exc.status_code in textos and not _ruta(request).startswith("/static/"):
             titulo, detalle = textos[exc.status_code]
             if exc.detail and isinstance(exc.detail, str) and exc.detail not in ("Not Found", "Forbidden", "Method Not Allowed"):
                 detalle = exc.detail
@@ -807,7 +820,7 @@ def create_app() -> FastAPI:
         # El detalle va al log (y al ring de /admin · Salud); al usuario una
         # página de la app con qué pasó, sin traceback. Starlette re-lanza
         # igual después de responder, así uvicorn lo registra como siempre.
-        logging.getLogger("backend.main").exception("500 en %s %s: %s", request.method, request.url.path, exc)
+        logging.getLogger("backend.main").exception("500 en %s %s: %s", request.method, _ruta(request), exc)
         # El mensaje de la excepción (rutas absolutas con el usuario de Windows,
         # URLs del broker…) sólo lo ve el superuser; el resto, qué hacer.
         if getattr(request.state, "is_superuser", False):
@@ -823,7 +836,7 @@ def create_app() -> FastAPI:
             r = Response(status_code=401)
             r.headers["HX-Redirect"] = "/login"
             return r
-        nxt = request.url.path
+        nxt = _ruta(request)
         return RedirectResponse(url=f"/login?next={quote(nxt, safe='')}", status_code=302)
 
     @app.middleware("http")
@@ -837,7 +850,7 @@ def create_app() -> FastAPI:
         request.state.is_superuser = False    # gatea widgets SU de la topbar (🔔)
         request.state.features = frozenset()  # features del rol (paneles opcionales)
 
-        path = request.url.path
+        path = _ruta(request)
         # ── API del add-in de Excel: token por usuario, sin cookie ────────────
         # El superuser habilita/corta cada token desde /admin (deshabilitar
         # invalida al instante). Sin token válido → 401 JSON: el add-in muestra

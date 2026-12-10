@@ -52,6 +52,20 @@ def _feed() -> Dict[str, Any]:
     if h.get("warn"):
         return _item("feed", t, "warn", "Precios posiblemente viejos",
                      f"{h['warn']}. Probá otro broker.", acc)
+    # El broker rechazó el último re-login automático (clave cambiada / sesión
+    # tomada por otra terminal): la app sigue con la sesión anterior y NO lo
+    # reintenta sola (bloquearía la cuenta). Los precios pueden seguir
+    # llegando, pero una orden puede salir sin sesión: se arregla a mano.
+    try:
+        from backend.services.primary_ws import get_ws_client
+        rech = (get_ws_client().stats() or {}).get("login_rechazado")
+    except Exception:  # noqa: BLE001
+        rech = None
+    if rech:
+        return _item("feed", t, "warn", "El broker rechazó el último ingreso automático",
+                     f"Hace {_hace(time.time() - float(rech))} la app quiso renovar la sesión y el broker dijo que "
+                     "no (¿clave cambiada o sesión abierta en otra terminal?). Sigue con la sesión anterior y no "
+                     "lo reintenta sola. Antes de operar, volvé a conectar.", acc)
     age = h.get("data_age_s")
     if h.get("feed_alive"):
         return _item("feed", t, "ok", "En vivo",
@@ -191,6 +205,102 @@ def _noticias() -> Dict[str, Any]:
     return _item("news", "Noticias", "ok", f"{n} titulares", f"{ok} de {len(fuentes)} fuentes respondiendo.")
 
 
+_addin_v_memo: Dict[str, Any] = {}
+
+
+def _addin_version() -> str:
+    """Versión corta del complemento que sirve ESTA app (`OMS_V` de
+    functions.js), memo por mtime; "" si no se puede leer."""
+    import re
+    from pathlib import Path
+
+    p = Path(__file__).resolve().parents[1] / "static" / "excel" / "functions.js"
+    try:
+        firma = p.stat().st_mtime_ns
+    except OSError:
+        return ""
+    if _addin_v_memo.get("firma") != firma:
+        try:
+            m = re.search(r'var OMS_BUILD = "(v\d{1,6})\b', p.read_text(encoding="utf-8")[:4000])
+        except OSError:
+            m = None
+        _addin_v_memo.update(firma=firma, v=m.group(1) if m else "")
+    return _addin_v_memo.get("v") or ""
+
+
+def _hace(seg: float) -> str:
+    if seg < 90:
+        return f"hace {int(seg)} s"
+    if seg < 5400:
+        return f"hace {int(seg // 60)} min"
+    return f"hace {int(seg // 3600)} h"
+
+
+_EXCEL_CONECTADO_S = 20.0     # un Excel con fórmulas OMS sondea 1 vez por segundo
+_EXCEL_PASOS = ("Para arreglarlo: cerrá la app y abrila con el lanzador (reinstala el certificado), "
+                "cerrá TODOS los Excel y volvé a abrir el libro. En una celda vacía, =OMS.PING() "
+                "tiene que contestar la versión y el servidor; si queda pensando, el complemento "
+                "no está llegando a esta app.")
+
+
+def _excel() -> Dict[str, Any]:
+    """Add-in de Excel: ¿está el puente https?, ¿hay un Excel conectado?, ¿con
+    qué versión?, ¿falla el saludo seguro? Un Excel que no confía en el
+    certificado (o apunta a otro servidor) deja las celdas en #¡OCUPADO! sin
+    que el log del server diga nada: acá es donde se ve (09/12)."""
+    from backend.routes import excel as excel_routes
+    from backend.services import tls_bridge
+
+    t = "Add-in de Excel"
+    port = tls_bridge.active_port()
+    if not port:
+        return _item("excel", t, "off", "Puente https apagado",
+                     "Sin el puente las funciones =OMS.* de Excel no arrancan (las celdas quedan pensando). "
+                     "Se prende solo cuando la app arranca con el lanzador y existen los certificados.")
+    now = time.time()
+    act = excel_routes.actividad()
+    sal = tls_bridge.saludos()
+    cert = tls_bridge.cert_info()
+    partes = [f"Puente en https://localhost:{port}"]
+    if cert:
+        partes.append(f"certificado hasta {cert['vence']:%d/%m/%Y}")
+    if cert and cert["dias"] < 0:
+        return _item("excel", t, "err", "Certificado vencido",
+                     " · ".join(partes) + ". " + _EXCEL_PASOS)
+    edad = (now - act["sondeo_ts"]) if act["sondeo_ts"] else None
+    conectado = edad is not None and edad <= _EXCEL_CONECTADO_S
+    if act["calc_ts"]:
+        partes.append(f"último cálculo {_hace(now - act['calc_ts'])} "
+                      f"({act['calc_items']} celda{'s' if act['calc_items'] != 1 else ''}, {act['calc_ms']:.0f} ms)")
+    else:
+        partes.append("ningún cálculo pedido desde que arrancó la app")
+    # Saludos seguros que fallan y nadie conectado: el caso que antes no se veía.
+    if sal["fallidos"] and not conectado:
+        pidio = ", ".join(sal["hosts"]) or "sin nombre"
+        cubre = ", ".join(cert["hosts"]) if cert else "?"
+        return _item("excel", t, "err",
+                     f"Excel intenta conectarse y falla ({sal['fallidos']} intentos en 10 min)",
+                     f"El saludo seguro (https) no se completa: Excel no confía en el certificado de esta PC, "
+                     f"o entra con un nombre que el certificado no cubre (pidió: {pidio}; cubre: {cubre}). "
+                     + _EXCEL_PASOS + " " + " · ".join(partes) + ".")
+    if conectado:
+        actual = _addin_version()
+        build = act.get("build") or "-"
+        if actual and build != actual:
+            return _item("excel", t, "warn", "Excel conectado con una versión vieja del complemento",
+                         f"Este Excel usa {'una versión anterior a v28' if build == '-' else build} y la app sirve {actual}: "
+                         "quedó en la caché de Office. Cerrá TODOS los Excel y volvé a abrir el libro. "
+                         + " · ".join(partes) + ".")
+        return _item("excel", t, "ok", f"Excel conectado · complemento {build}", " · ".join(partes) + ".")
+    if edad is None:
+        return _item("excel", t, "off", "Ningún Excel conectado desde que arrancó la app",
+                     " · ".join(partes) + ". Si tenés un Excel abierto con fórmulas OMS y las celdas quedan "
+                     "pensando, ese Excel no está llegando a esta app. " + _EXCEL_PASOS)
+    return _item("excel", t, "off", f"Sin Excel conectado · último contacto {_hace(edad)}",
+                 " · ".join(partes) + ". Si tenés un Excel abierto con fórmulas OMS, dejó de llegar a esta app. "
+                 + _EXCEL_PASOS)
+
+
 def _errores() -> Dict[str, Any]:
     from backend.services import errores
     corte = time.time() - 3600.0
@@ -208,7 +318,8 @@ def _errores() -> Dict[str, Any]:
                  {"href": "/admin", "label": "Ver el detalle"}, "admin")
 
 
-_FUENTES = ("_feed", "_cierre", "_datos", "_carteras", "_fondos", "_macro", "_mae", "_cafci", "_noticias", "_errores")
+_FUENTES = ("_feed", "_cierre", "_datos", "_carteras", "_fondos", "_macro", "_mae", "_cafci", "_noticias",
+            "_excel", "_errores")
 
 
 def resumen() -> List[Dict[str, Any]]:

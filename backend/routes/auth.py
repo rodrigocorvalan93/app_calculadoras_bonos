@@ -186,7 +186,24 @@ async def reset_submit(request: Request, token: str = Form(...),
 
 
 def _base_url(request: Request) -> str:
+    """Base del link de reset que viaja por MAIL. Con `APP_BASE_URL` manda la
+    config. Sin ella NO se usa el header Host a ciegas (lo elige el cliente:
+    un POST a /forgot con `Host: sitio-ajeno` hacía que la víctima recibiera
+    un link válido apuntando a ese sitio, que se quedaba con el token —
+    revisión 09/12): el Host vale sólo si es ESTA máquina (loopback o su IP de
+    LAN); si no, el link se arma con la IP de LAN y el puerto del server."""
+    import os
+
     from backend.config import settings
     if settings.app_base_url:
         return settings.app_base_url.rstrip("/")
-    return str(request.base_url).rstrip("/")
+    from backend.routes.excel import lan_ip
+    propia = lan_ip()
+    mias = {"localhost", "127.0.0.1", "::1"} | ({propia} if propia else set())
+    host = (request.url.hostname or "").lower()
+    if host in mias:
+        return str(request.base_url).rstrip("/")
+    puerto = os.environ.get("PORT") or (str(request.url.port) if request.url.port else "8000")
+    if not puerto.isdigit():
+        puerto = "8000"
+    return f"{request.url.scheme if request.url.scheme in ('http', 'https') else 'http'}://{propia or '127.0.0.1'}:{puerto}"

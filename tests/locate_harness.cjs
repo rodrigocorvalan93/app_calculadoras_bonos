@@ -35,6 +35,9 @@ const ctx = {
   window: {},
 };
 vm.createContext(ctx);
+// Cabecera compartida del archivo (yvEje: ejes es-AR · yvCharts: registro de
+// charts que htmx reemplaza): va antes del bloque, como en el navegador.
+vm.runInContext(js.slice(0, js.indexOf("\n(function () {")), ctx);
 vm.runInContext(js.slice(a, b + 5), ctx);
 
 const box = el("div");

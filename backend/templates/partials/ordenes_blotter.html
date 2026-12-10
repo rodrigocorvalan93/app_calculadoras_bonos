@@ -11,9 +11,9 @@
       <tbody>
         {% for o in blotter %}
         {# rojo: rechazos y errores (incluye CANCEL RECHAZADA / CANCEL ERROR — la orden sigue viva);
-           ámbar: DESCONOCIDA (pudo entrar: verificar antes de reenviar); verde: viva / ejecutada;
+           ámbar: DESCONOCIDA / SIN CONFIRMAR (pudo entrar: verificar antes de reenviar) y ENVIANDO (en vuelo); verde: viva / ejecutada;
            gris: PAPER cancelada, CANCEL ACEPTADA (el estado final lo confirma el seguimiento), NO ENTRÓ (verificado) #}
-        {% set scol = 'var(--red)' if ('RECHAZADA' in o.status or 'ERROR' in o.status) else ('#d29922' if o.status == 'DESCONOCIDA' else ('var(--green)' if o.status in ('PAPER','ENVIADA','EJECUTADA','PARCIAL','EN MERCADO') else 'var(--text-muted)')) %}
+        {% set scol = 'var(--red)' if ('RECHAZADA' in o.status or 'ERROR' in o.status) else ('#d29922' if o.status in ('DESCONOCIDA', 'SIN CONFIRMAR', 'ENVIANDO') else ('var(--green)' if o.status in ('PAPER','ENVIADA','EJECUTADA','PARCIAL','EN MERCADO') else 'var(--text-muted)')) %}
         <tr>
           <td class="u-left u-note u-nowrap" title="{{ o.ts }}">{{ o.ts | ar_hora }}</td>
           <td style="font-weight:600;color:{{ scol }}">{{ o.status }}</td>

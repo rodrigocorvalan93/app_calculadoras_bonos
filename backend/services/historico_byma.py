@@ -443,6 +443,53 @@ def _value_and_date_at(entry: Dict[str, Any], metric: str, target_iso: str
 _ref5d_cache: Optional[Tuple[tuple, Dict[str, tuple]]] = None
 
 
+# (día calendario pedido, calendario) → ancla ISO: `_es_habil` recorre el
+# calendario de feriados; la versión del 5D se pide por request.
+_ancla5d_memo: Optional[Tuple[tuple, str]] = None
+
+
+def _ancla_5d(hoy: Optional[date]) -> str:
+    """Ancla del 5D = último día HÁBIL ≤ hoy (ISO): un sábado/feriado el last
+    es el del viernes, y "5 ruedas" se cuentan desde ahí (si no daba 4). Las
+    ruedas de la base ANTERIORES al ancla: el cierre del ancla mismo no
+    cuenta. Memo por día: en el camino caliente es un lookup."""
+    global _ancla5d_memo
+    if hoy is None:
+        from backend.locale_ar import hoy_ba
+        hoy = hoy_ba()
+    try:
+        from backend.services.historico_writer import _es_habil
+    except Exception:  # noqa: BLE001 — sin calendario: sólo finde
+        _es_habil = None
+    mk = (hoy, _es_habil)
+    m = _ancla5d_memo
+    if m is not None and m[0] == mk:
+        return m[1]
+    d = hoy
+    try:
+        if _es_habil is None:
+            raise RuntimeError("sin calendario")
+        while not _es_habil(d):
+            d -= timedelta(days=1)
+    except Exception:  # noqa: BLE001 — sin calendario: sólo finde
+        d = hoy
+        while d.weekday() >= 5:
+            d -= timedelta(days=1)
+    iso = d.isoformat()
+    _ancla5d_memo = (mk, iso)
+    return iso
+
+
+def _ref5d_key(data: Dict[str, Any], hoy: Optional[date], ruedas: int) -> tuple:
+    """Identidad del 5D: (carga de la base, ancla, ruedas, carga de cierres)."""
+    try:
+        from backend.services import cierres as _cierres
+        cierres_id = id(_cierres.loaded())          # None → id(None): cambia al cargar/recargar
+    except Exception:  # noqa: BLE001
+        cierres_id = 0
+    return (_version_de(data), _ancla_5d(hoy), int(ruedas), cierres_id)
+
+
 def ref_5d(hoy: Optional[date] = None, ruedas: int = 5) -> Dict[str, tuple]:
     """{Código: (precio de pantalla, fecha)} de la `ruedas`-ésima fecha ANTERIOR a
     hoy con precio en la base. Un código con menos ruedas no entra (no se
@@ -452,29 +499,12 @@ def ref_5d(hoy: Optional[date] = None, ruedas: int = 5) -> Dict[str, tuple]:
     data = _cache
     if not data or not data.get("loaded"):
         return {}
-    if hoy is None:
-        from backend.locale_ar import hoy_ba
-        hoy = hoy_ba()
-    # Ancla = último día HÁBIL ≤ hoy: un sábado/feriado el last es el del
-    # viernes, y "5 ruedas" se cuentan desde ahí (si no daba 4). Ruedas de la
-    # base ANTERIORES al ancla: el cierre del ancla mismo no cuenta.
-    try:
-        from backend.services.historico_writer import _es_habil
-        while not _es_habil(hoy):
-            hoy -= timedelta(days=1)
-    except Exception:  # noqa: BLE001 — sin calendario: sólo finde
-        while hoy.weekday() >= 5:
-            hoy -= timedelta(days=1)
-    hoy_iso = hoy.isoformat()
-    try:
-        from backend.services import cierres as _cierres
-        cierres_id = id(_cierres.loaded())          # None → id(None): cambia al cargar/recargar
-    except Exception:  # noqa: BLE001
-        cierres_id = 0
-    key = (_version_de(data), hoy_iso, int(ruedas), cierres_id)
+    key = _ref5d_key(data, hoy, ruedas)
+    hoy_iso = key[1]
     c = _ref5d_cache
     if c is not None and c[0] == key:
         return c[1]
+    hoy = date.fromisoformat(hoy_iso)           # el ancla (día hábil), también para cierres
     out: Dict[str, tuple] = {}
     for code, entry in data["by_code"].items():
         vals = entry["vals"].get("Last Price")
@@ -513,10 +543,19 @@ def ref_5d(hoy: Optional[date] = None, ruedas: int = 5) -> Dict[str, tuple]:
 
 
 def ref_5d_version() -> Any:
-    """Clave del último ref_5d armado (base, día, ruedas, cierres): cambia
-    cuando cambia el 5D — la usan los memos de filas de Mercado."""
-    c = _ref5d_cache
-    return c[0] if c is not None else None
+    """Identidad ACTUAL del 5D (base cargada, día hábil ancla, ruedas,
+    cierres): cambia cuando cambia el 5D — la usan los memos de filas de
+    Mercado. None mientras la base no está en memoria.
+
+    Hasta el 09/12 devolvía la key del ÚLTIMO mapa armado: las filas que se
+    pedían antes de que el warmup cargara la base se memoizaban con 5D vacío
+    bajo la versión None, y la versión seguía None después (el mapa sólo se
+    arma en un miss) → columna 5D % vacía hasta que tickeara cada bono. Costo:
+    dos lookups y un `datetime.now` (µs); no arma el mapa ni toca disco."""
+    data = _cache
+    if not data or not data.get("loaded"):
+        return None
+    return _ref5d_key(data, None, 5)
 
 
 # ── Resumen semanal por segmento (Δprecio + ΔTIR) ────────────────────────────

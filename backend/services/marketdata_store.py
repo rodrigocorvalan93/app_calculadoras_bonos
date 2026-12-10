@@ -304,6 +304,12 @@ class MarketDataStore:
                 except (TypeError, ValueError):
                     continue
                 snap.symbol = sym
+                # La `seq` persistida es del proceso ANTERIOR (p. ej. 800.001)
+                # y la global de éste arranca en 0: con ella puesta, el delta
+                # de Mercado (`seq de la fila > since`) reenviaba la fila de
+                # todo símbolo restaurado en CADA tick hasta que la seq nueva
+                # la superara. Un snapshot repuesto no es un tick: seq 0.
+                snap.seq = 0
                 _sanear_snapshot(snap)
                 cur = self._data.get(sym)
                 if cur is not None and (cur.updated_at or 0) >= (snap.updated_at or 0):

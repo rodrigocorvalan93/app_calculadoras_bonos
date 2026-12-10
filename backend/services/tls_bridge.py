@@ -29,8 +29,9 @@ import asyncio
 import logging
 import ssl
 import time
+from collections import deque
 from pathlib import Path
-from typing import Optional
+from typing import Any, Deque, Dict, Optional, Tuple
 
 from backend.config import REPO_ROOT, settings
 from backend.tools.https_local import CA_CERT, LEAF_CERT, LEAF_KEY
@@ -138,6 +139,76 @@ async def _pump(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
         pass
 
 
+# ── Saludos TLS: intentados vs completos (09/12) ─────────────────────────────
+# asyncio traga EN SILENCIO un saludo TLS que falla (`ssl.SSLError` es un
+# OSError: ni log ni callback): un Excel que no confía en el certificado de
+# esta PC, o que entra con un host que el certificado no cubre, nunca llega a
+# `_handle` y el server no decía nada — celdas en #¡OCUPADO! con el log limpio
+# (desk 09/12). El `sni_callback` corre con CADA ClientHello y `_handle` sólo
+# con el saludo completo: la diferencia son los fallidos. Costo: un append.
+_SALUDOS: Deque[Tuple[float, str]] = deque(maxlen=512)      # (cuándo, host que pidió el cliente)
+_COMPLETOS: Deque[float] = deque(maxlen=512)
+_EN_CURSO_S = 5.0            # un saludo más nuevo que esto puede estar en curso: no cuenta como fallido
+
+
+def _nota_saludo(_sslobj, servername, _ctx) -> None:  # noqa: ANN001 — firma de ssl.sni_callback
+    try:
+        _SALUDOS.append((time.time(), str(servername or "")))
+    except Exception:  # noqa: BLE001 — la telemetría jamás corta un saludo
+        pass
+    return None
+
+
+def saludos(ventana_s: float = 600.0, ahora: Optional[float] = None) -> Dict[str, Any]:
+    """Saludos TLS de los últimos `ventana_s`: {intentados, completos,
+    fallidos, hosts (los que pidieron los clientes), ultimo_ok (epoch | None)}."""
+    now = time.time() if ahora is None else ahora
+    desde = now - ventana_s
+    hechos = [(t, h) for t, h in list(_SALUDOS) if desde <= t <= now - _EN_CURSO_S]
+    ok = [t for t in list(_COMPLETOS) if t >= desde]
+    return {"intentados": len(hechos), "completos": len(ok),
+            "fallidos": max(0, len(hechos) - len(ok)),
+            "hosts": sorted({h for _t, h in hechos if h}),
+            "ultimo_ok": (max(_COMPLETOS) if _COMPLETOS else None)}
+
+
+_cert_memo: Dict[str, Any] = {}
+
+
+def cert_info() -> Optional[Dict[str, Any]]:
+    """{vence (date), dias (que le quedan), hosts (SAN)} del certificado del
+    puente, o None si no hay / no se puede leer. Memo por mtime del archivo."""
+    path = cert_dir() / LEAF_CERT
+    try:
+        firma = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return None
+    if _cert_memo.get("firma") != firma:
+        info: Optional[Dict[str, Any]] = None
+        try:
+            import datetime as dt
+
+            from cryptography import x509
+
+            cert = x509.load_pem_x509_certificate(path.read_bytes())
+            vence = getattr(cert, "not_valid_after_utc", None)
+            if vence is None:
+                vence = cert.not_valid_after.replace(tzinfo=dt.timezone.utc)
+            san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+            hosts = [str(v) for v in san.get_values_for_type(x509.DNSName)]
+            hosts += [str(v) for v in san.get_values_for_type(x509.IPAddress)]
+            info = {"vence": vence.date(), "hosts": hosts}
+        except Exception:  # noqa: BLE001 — cert ilegible: sin datos, no un error de la página
+            info = None
+        _cert_memo.update(firma=firma, info=info)
+    info = _cert_memo.get("info")
+    if not info:
+        return None
+    import datetime as dt
+
+    return {**info, "dias": (info["vence"] - dt.datetime.now(dt.timezone.utc).date()).days}
+
+
 class TlsBridge:
     def __init__(self, certfile: Path, keyfile: Path, host: str, port: int,
                  target_host: str, target_port: int) -> None:
@@ -160,6 +231,7 @@ class TlsBridge:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(str(self.certfile), str(self.keyfile))
+        ctx.sni_callback = _nota_saludo           # cuenta los saludos intentados (ver `saludos`)
         self._server = await asyncio.start_server(
             self._handle, self.host, self.port, ssl=ctx, limit=_MAX_HEAD + _CHUNK)
         logger.info("[tls] puente HTTPS del add-in en https://localhost:%s → http://%s:%s "
@@ -194,6 +266,7 @@ class TlsBridge:
             self._server = None
 
     async def _handle(self, cr: asyncio.StreamReader, cw: asyncio.StreamWriter) -> None:
+        _COMPLETOS.append(time.time())            # llegar acá = saludo TLS completo
         task = asyncio.current_task()
         if task is not None:
             self._tasks.add(task)

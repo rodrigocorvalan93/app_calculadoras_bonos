@@ -459,12 +459,18 @@ window.lsSet = function (k, v) {
   var MAX_CELLS = 1500; // tope de trabajo por swap (tablas gigantes: skip)
 
   // '1.234,56' / '7,23%' / '▲ 0,33' → float (es-AR). null si no es número.
+  // Con los sufijos de ar_hum (k / M / MM / B): sin el multiplicador, un
+  // volumen que pasaba de 950,0k a 1,0M flasheaba en ROJO (950 → 1).
+  var SUF_HUM = { k: 1e3, M: 1e6, MM: 1e9, B: 1e12 };
   function num(txt) {
     if (!txt) return null;
-    var s = txt.replace(/[▲▼%\s]/g, '').replace(/\./g, '').replace(',', '.');
+    var s = txt.replace(/[▲▼%\s]/g, ''), mult = 1;
+    var m = /^([+\-]?\d[\d.]*(?:,\d+)?)(MM|B|M|k)$/.exec(s);
+    if (m) { s = m[1]; mult = SUF_HUM[m[2]]; }
+    s = s.replace(/\./g, '').replace(',', '.');
     if (s === '' || s === '—' || s === '-') return null;
     var v = parseFloat(s);
-    return isNaN(v) ? null : v;
+    return isNaN(v) ? null : v * mult;
   }
 
   // key por (índice de tabla | 1ª celda de la fila | nº de columna): en Dólares
@@ -629,6 +635,9 @@ window.lsSet = function (k, v) {
           if (was !== null && now !== null && was !== now) difs.push(j, now > was ? 'tick-up' : 'tick-down');
         }
       }
+      // Fila oculta por el filtro de la tabla: la nueva entra oculta (sin un
+      // frame a la vista) y el filtro se re-evalúa abajo con sus valores nuevos.
+      if (old.style && old.style.display === 'none') nu.style.display = 'none';
       old.replaceWith(nu);
       if (window.htmx) window.htmx.process(nu);   // hx-get del libro en la fila nueva
       for (var d = 0; d < difs.length; d += 2) {
@@ -640,6 +649,12 @@ window.lsSet = function (k, v) {
     flashFlush();
     // anchos congelados: una fila nueva más ancha que su columna la ensancha (ratchet)
     if (window.__anchosCol) window.__anchosCol.chequear(tbl, aplicadas);
+    // Los filtros de tabla sólo se re-aplicaban en htmx:afterSwap: con el
+    // delta, cada fila que operaba volvía sin `display:none` y las filtradas
+    // reaparecían de a una hasta el próximo swap completo.
+    if (aplicadas.length && typeof CustomEvent === 'function') {
+      try { document.body.dispatchEvent(new CustomEvent('tables:delta', { detail: { table: tbl } })); } catch (e) { /* noop */ }
+    }
     return true;
   }
   // Plazo total del delta (headers + cuerpo): un fetch que nunca vuelve
@@ -852,12 +867,27 @@ window.lsSet = function (k, v) {
     var inp = c.querySelector('input');
     return (inp ? inp.value : c.textContent || '').trim();
   }
+  // Valor de orden de una celda es-AR. Además del número: fechas DD/MM/AAAA
+  // (antes parseFloat("09/11/2026") = 9: ordenaba por día del mes), AAAA-MM-DD,
+  // horas HH:MM[:SS] y los sufijos de ar_hum (k / M / MM / B: "1,2M" valía 1,2
+  // y quedaba debajo de "950,0k").
+  var SUF = { k: 1e3, M: 1e6, MM: 1e9, B: 1e12 };
   function parseAr(txt) {
     if (!txt) return null;
-    var s = txt.replace(/[▲▼%\s]/g, '').replace(/\./g, '').replace(',', '.');
+    var t = String(txt).trim(), f;
+    if ((f = /^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})$/.exec(t))) {
+      var y = +f[3]; if (y < 100) y += 2000;
+      return y * 10000 + (+f[2]) * 100 + (+f[1]);
+    }
+    if ((f = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t))) return (+f[1]) * 10000 + (+f[2]) * 100 + (+f[3]);
+    if ((f = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(t))) return (+f[1]) * 3600 + (+f[2]) * 60 + (+(f[3] || 0));
+    var s = t.replace(/[▲▼%\s]/g, '').replace(/\u2212/g, '-'), mult = 1;
+    var m = /^([+\-]?\d[\d.]*(?:,\d+)?)(MM|B|M|k)$/.exec(s);
+    if (m) { s = m[1]; mult = SUF[m[2]]; }
+    s = s.replace(/\./g, '').replace(',', '.');
     if (s === '' || s === '—' || s === '-' || s === '·') return null;
     var v = parseFloat(s);
-    return isNaN(v) ? null : v;
+    return isNaN(v) ? null : v * mult;
   }
   function applySort(table) {
     var st = state[table.id];
@@ -1016,12 +1046,15 @@ window.lsSet = function (k, v) {
     st(sel).rules.push({ idx: +col.value, label: col.options[col.selectedIndex].text, op: op.value, val: num, valTxt: val.value.trim() });
     val.value = ''; apply(sel); chips(bar, sel);
   });
-  document.body.addEventListener('htmx:afterSwap', function () {
+  function reaplicar() {
     document.querySelectorAll('[data-table-filters]').forEach(function (bar) {
       var sel = bar.getAttribute('data-table-filters');
       if (state[sel] && (state[sel].text || state[sel].rules.length)) apply(sel);
     });
-  });
+  }
+  document.body.addEventListener('htmx:afterSwap', reaplicar);
+  // delta por filas de Mercado (no pasa por htmx): mismas reglas sobre las filas nuevas
+  document.body.addEventListener('tables:delta', reaplicar);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initAll);
   else initAll();
 })();
@@ -1391,7 +1424,7 @@ document.addEventListener('change', function (e) {
 // server con las prefs) arriba de todo cuando el campo está vacío. Iconos
 // del sprite SVG de la página (#i-…), no emojis.
 (function () {
-  var codes = null, box = null, inp = null, list = null, sel = 0, items = [];
+  var codes = null, codesBusy = false, box = null, inp = null, list = null, sel = 0, items = [];
   var RECENT_KEY = "ck_recent", RECENT_MAX = 8;
 
   function ico(name) { return '<svg class="ico ck-ico" aria-hidden="true"><use href="#i-' + name + '"/></svg>'; }
@@ -1466,9 +1499,14 @@ document.addEventListener('change', function (e) {
     ensureBox();
     box.style.display = "flex";
     inp.value = ""; sel = 0;
-    if (!codes) {
-      fetch("/market/codes").then(function (r) { return r.json(); })
-        .then(function (d) { codes = d.items || []; render(); }).catch(function () { codes = []; });
+    // Un fallo (503, corte) deja `codes` en null: la próxima apertura lo
+    // vuelve a pedir. Antes quedaba `[]` ("ya bajado") y el buscador no
+    // encontraba bonos hasta recargar la página.
+    if (!codes && !codesBusy) {
+      codesBusy = true;
+      fetch("/market/codes").then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+        .then(function (d) { codes = (d && d.items) || []; codesBusy = false; render(); })
+        .catch(function () { codes = null; codesBusy = false; });
     }
     render();
     inp.focus();
@@ -1635,14 +1673,20 @@ document.addEventListener('change', function (e) {
   var visto = {}, listo = false;
   function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-  function aplicar(prefs) {
+  // `sabido` = el GET respondió: una clave que este navegador YA tenía y el
+  // server no (guardada antes de que existiera /prefs) queda marcada para
+  // subirse una vez — antes nunca viajaba hasta que cambiaba, y una PC nueva
+  // no la recibía. Con el GET caído no se marca nada (no se pisa el server a
+  // ciegas) ni un valor que el server no guarda (> 4000: reintentaría siempre).
+  function aplicar(prefs, sabido) {
     KEYS.forEach(function (k) {
       var local = get(k), remoto = prefs[k];
       if (local === null && typeof remoto === "string") {
         set(k, remoto);
         if (k === "yas_theme") document.documentElement.setAttribute("data-theme", remoto);
       }
-      visto[k] = get(k);
+      var falta = sabido && local !== null && typeof remoto !== "string" && local.length <= 4000;
+      visto[k] = falta ? null : get(k);
     });
     listo = true;
   }
@@ -1669,8 +1713,11 @@ document.addEventListener('change', function (e) {
       .then(function (r) { if (r.ok) ok(); }).catch(function () {});
   }
   fetch("/prefs", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (d) { aplicar((d && d.prefs) || {}); push(false); })
-    .catch(function () { aplicar({}); });
+    .then(function (d) {
+      var ok = !!(d && d.prefs && typeof d.prefs === "object");
+      aplicar(ok ? d.prefs : {}, ok); push(false);
+    })
+    .catch(function () { aplicar({}, false); });
   setInterval(function () { push(false); }, 30000);
   document.addEventListener("visibilitychange", function () { if (document.hidden) push(true); });
   window.addEventListener("pagehide", function () { push(true); });

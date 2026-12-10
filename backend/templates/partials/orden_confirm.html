@@ -19,14 +19,15 @@
     <div class="card-title"><span>Multiorden enviada · {{ results | length }} órdenes</span></div>
     <div class="card-body" style="padding:0"><div class="table-scroll">
       <table class="cashflows curve-table" style="font-size:12px">
-        <thead><tr><th>Estado</th><th>Comitente</th><th>Lado</th><th>VN</th><th>Precio</th><th>ID</th></tr></thead>
+        <thead><tr><th>Estado</th><th>Comitente</th><th>Lado</th><th>VN</th><th>Precio</th><th>ID</th><th class="u-left">Detalle</th></tr></thead>
         <tbody>
           {% for r in results %}
-          <tr><td style="font-weight:600;color:{{ 'var(--green)' if r.status in ('PAPER','OK','ENVIADA') else 'var(--red)' }}">{{ r.status }}</td>
+          <tr><td style="font-weight:600;color:{{ 'var(--green)' if r.status in ('PAPER','OK','ENVIADA') else ('#d29922' if r.status == 'DESCONOCIDA' else 'var(--red)') }}">{{ r.status }}</td>
               <td class="u-left">{{ r.account }}</td><td>{{ r.side|upper }}</td>
               <td>{{ r.qty | ar_int }}</td>
               <td>{% if r.ordtype == 'market' %}mkt{% else %}{{ r.price | ar_num(2) }}{% endif %}</td>
-              <td class="muted u-xs">{{ r.client_order_id }}</td></tr>
+              <td class="muted u-xs">{{ r.client_order_id }}</td>
+              <td class="u-left u-note">{{ r.motivo or '' }}</td></tr>
           {% endfor %}
         </tbody>
       </table>

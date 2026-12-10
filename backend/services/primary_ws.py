@@ -48,6 +48,9 @@ BACKOFF_MAX = 30.0
 # feed caído. Cubre un connect + subscribe normal (1-3 s) y un reconnect con
 # backoff corto; un corte real supera esto enseguida.
 CONNECT_GRACE_S = 10.0
+# Gracia antes de cerrar el cliente REST que un re-login reemplazó: lo que
+# estaba en vuelo sobre él (timeout de 10 s) termina de responder.
+_CIERRE_HTTP_VIEJO_S = 15.0
 
 # Símbolos que el broker rechazó como inválidos, persistidos POR HOST en un
 # JSON local (fuera de OneDrive) para no volver a pedirlos en cada arranque:
@@ -305,6 +308,11 @@ class PrimaryWS:
         self._ws: Optional[websockets.ClientConnection] = None
         self._http: Optional[httpx.AsyncClient] = None
         self._cookies: Optional[httpx.Cookies] = None
+        # El broker RECHAZÓ el último login (credenciales): no se reintenta
+        # solo. Lo limpia un login OK. Y los clientes REST reemplazados por un
+        # re-login, que se cierran tras una gracia (ver _cerrar_luego).
+        self._login_rechazado = False
+        self._cierres_http: Set[asyncio.Task] = set()
         # Credenciales guardadas para re-login en reconexión (cookie vencida).
         self._username = ""
         self._password = ""
@@ -321,6 +329,9 @@ class PrimaryWS:
             "reconnects": 0,
             "last_message_at": 0.0,
             "last_error": None,
+            # epoch del último login que el broker RECHAZÓ (None = el último
+            # login anduvo): `last_error` lo pisa la desconexión siguiente.
+            "login_rechazado": None,
             "subscriptions": 0,
             # Visibilidad de respuestas que NO son MarketData (Md): el server
             # puede contestar al 'smd' con un error / confirmación de otro type
@@ -347,6 +358,12 @@ class PrimaryWS:
         self._rechazo_diario: Dict[str, float] = {}
         self._diario_avisado: Set[str] = set()          # un log por plazo y por día
         self._estreno_pendiente: Set[str] = set()       # emisiones nuevas sacadas del cache: a pedir
+        self._vencidos_pendiente: Set[str] = set()      # rechazos persistentes vencidos: a pedir
+        # Espía de UN símbolo (diagnóstico, /market/diag?md=…): los últimos
+        # `marketData` CRUDOS que mandó el broker para ese símbolo. Sirve para
+        # ver cómo codifica un lado del libro vacío antes de tocar el store.
+        self._espia_sym: Optional[str] = None
+        self._espia: List[Dict[str, Any]] = []
         self._reprobar_todo = False                      # cambió el día: pedir todos los plazos
         self._reprobar_universo = False                  # tormenta + cambio de día: pedir TODO de nuevo
         self._tormenta = False                           # ver _TORMENTA_FRAC
@@ -358,7 +375,17 @@ class PrimaryWS:
     # ── API ─────────────────────────────────────────────────────────
 
     async def login(self, username: str, password: str) -> bool:
-        """REST login. Cookies are kept in `self._cookies` for the WS handshake."""
+        """REST login. Cookies are kept in `self._cookies` for the WS handshake.
+
+        El login corre sobre un cliente CANDIDATO: recién con login OK se
+        publican `_http` / `_cookies` y se cierra el cliente anterior. Antes se
+        cerraba y reemplazaba `_http` ANTES de saber si el POST andaba: un
+        re-login que fallaba por un corte corto de red dejaba el REST (órdenes,
+        cuentas, reconciliación) con un cliente nuevo SIN cookies mientras el
+        WS volvía solo con las cookies viejas → feed verde, `authenticated`
+        True y cada orden salía DESCONOCIDA contra el HTML de login, hasta que
+        alguien apretaba Reconectar (auditoría 09/12). Un login que falla (red
+        o credenciales rechazadas) no toca la sesión que había."""
         if not username or not password:
             logger.info("[primary_ws] no credentials provided, skipping login")
             return False
@@ -367,21 +394,14 @@ class PrimaryWS:
         # -> /marketdata.html. requests (legacy) seguía el redirect por
         # defecto; httpx no. Sin esto, raise_for_status() trata el 302 como
         # error y descartamos las cookies de sesión válidas.
-        #
-        # Cerramos un cliente previo antes de reemplazarlo (re-login): si no, cada
-        # re-login filtra un AsyncClient con su pool de conexiones abierto.
-        if self._http is not None:
-            try:
-                await self._http.aclose()
-            except Exception:  # noqa: BLE001
-                pass
-        self._http = httpx.AsyncClient(
+        cand = httpx.AsyncClient(
             base_url=self.base_url,
             timeout=httpx.Timeout(10.0, connect=5.0),
             follow_redirects=True,
         )
+        ok = False
         try:
-            r = await self._http.post(
+            r = await cand.post(
                 "j_spring_security_check",
                 data={"j_username": username, "j_password": password},
             )
@@ -394,16 +414,51 @@ class PrimaryWS:
             final = str(r.url).lower()
             if any(k in final for k in ("login", "error", "authentication")):
                 self._stats["last_error"] = "login: credenciales rechazadas (redirect a login)"
-                self._cookies = None
-                logger.warning("[primary_ws] login RECHAZADO (redirect a %s)", r.url)
+                # Un login RECHAZADO no se reintenta solo (ver _run_loop): N
+                # intentos con una clave vencida pueden bloquear la cuenta.
+                # Queda a la vista en stats() hasta el próximo login OK.
+                self._login_rechazado = True
+                self._stats["login_rechazado"] = time.time()
+                logger.warning("[primary_ws] login RECHAZADO (redirect a %s)%s", r.url,
+                               " — conservo la sesión anterior y no reintento el login solo"
+                               if self._cookies is not None else "")
                 return False
-            self._cookies = self._http.cookies
-            logger.info("[primary_ws] login OK (%d cookies)", len(list(self._cookies.jar)))
-            return True
+            ok = True
         except httpx.HTTPError as exc:
             self._stats["last_error"] = f"login: {exc}"
             logger.warning("[primary_ws] login failed: %s", exc)
             return False
+        finally:
+            if not ok:                      # fallo, rechazo o cancelación: el candidato no se publica
+                try:
+                    await cand.aclose()
+                except Exception:  # noqa: BLE001
+                    pass
+        viejo, self._http = self._http, cand
+        self._cookies = cand.cookies
+        self._login_rechazado = False
+        self._stats["login_rechazado"] = None
+        logger.info("[primary_ws] login OK (%d cookies)", len(list(self._cookies.jar)))
+        if viejo is not None:
+            self._cerrar_luego(viejo)
+        return True
+
+    def _cerrar_luego(self, viejo: httpx.AsyncClient) -> None:
+        """Cierra el cliente REST reemplazado por un re-login DESPUÉS de una
+        gracia (`_CIERRE_HTTP_VIEJO_S`): un pedido en vuelo sobre él — una
+        orden que justo estaba viajando — termina en vez de morir con el
+        `aclose()` (un corte después de mandar es resultado DESCONOCIDO)."""
+        async def _cerrar() -> None:
+            try:
+                await asyncio.sleep(_CIERRE_HTTP_VIEJO_S)
+            finally:
+                try:
+                    await viejo.aclose()
+                except Exception:  # noqa: BLE001
+                    pass
+        t = asyncio.create_task(_cerrar(), name="primary_ws_cierre_http")
+        self._cierres_http.add(t)
+        t.add_done_callback(self._cierres_http.discard)
 
     async def get_json(self, path: str, params: Optional[Dict[str, Any]] = None) -> Optional[Any]:
         """GET REST autenticado (usa el httpx client con las cookies del login).
@@ -472,6 +527,11 @@ class PrimaryWS:
         if self._http is not None:
             await self._http.aclose()
             self._http = None
+        pend = list(self._cierres_http)         # clientes REST viejos en gracia: se cierran ya
+        for t in pend:
+            t.cancel()
+        if pend:
+            await asyncio.gather(*pend, return_exceptions=True)
         await self._flush_rechazados()
         logger.info("[primary_ws] stopped")
 
@@ -717,6 +777,12 @@ class PrimaryWS:
             self._rejected_fecha.pop(s, None)
             self._retried_individually.discard(s)
         if vencidos:
+            # Quedan PENDIENTES hasta la primera pasada conectada y dentro de
+            # la ventana: el vencimiento es por fecha, así que siempre cae en
+            # la pasada de las 00:00 (fuera de 7–18 h) y antes la lista local
+            # se perdía en el `return []` → no se volvían a pedir nunca con el
+            # proceso arriba (auditoría 09/12).
+            self._vencidos_pendiente.update(vencidos)
             self._programar_guardado()
         # Una emisión nueva que el cache traía como rechazada (o que entró a la
         # lista con el proceso arriba) se vuelve a pedir: queda pendiente
@@ -731,6 +797,7 @@ class PrimaryWS:
             self._reprobar_universo = self._reprobar_todo = False
             logger.info("[primary_ws] día nuevo tras una tormenta de rechazos: pido el universo entero de nuevo")
             self._estreno_pendiente.clear()
+            self._vencidos_pendiente.clear()
             await self._send_in_chunks(self._ws, self._subscriptions)
             return sorted(self._subscriptions)
         t = time.monotonic()
@@ -741,10 +808,11 @@ class PrimaryWS:
                         or (s in self._rechazo_diario
                             and t - self._rechazo_diario[s] >= _cooldown_de(s))):
                     due.append(s)
-            elif s in vencidos:
+            elif s in self._vencidos_pendiente:
                 due.append(s)
         self._reprobar_todo = False
         self._estreno_pendiente.clear()
+        self._vencidos_pendiente.clear()
         if not due:
             return []
         for s in due:
@@ -847,6 +915,18 @@ class PrimaryWS:
     # conexión muerta). 90 s cubre holgado un mercado ilíquido intradía.
     STALE_AFTER = 90.0
 
+    def espiar(self, symbol: Optional[str]) -> Dict[str, Any]:
+        """Elige el símbolo espiado (None / "" lo apaga) y devuelve lo que hay:
+        hasta 5 `marketData` crudos, del más nuevo al más viejo. El costo en el
+        camino por mensaje es UNA comparación de strings."""
+        sym = (symbol or "").strip() or None
+        if sym != self._espia_sym:
+            self._espia_sym, self._espia = sym, []
+        ahora = time.time()
+        return {"symbol": self._espia_sym, "suscripto": bool(sym and sym in self._subscriptions),
+                "mensajes": [{"hace_s": round(ahora - m["at"], 1), "marketData": m["md"]}
+                             for m in reversed(self._espia)]}
+
     def stats(self) -> Dict[str, Any]:
         s = dict(self._stats)
         s["subscriptions"] = len(self._subscriptions)
@@ -932,7 +1012,11 @@ class PrimaryWS:
                 # Caída rápida con credenciales: la sesión pudo vencer. Re-login
                 # para refrescar las cookies; si no, reconectaríamos para siempre
                 # con la MISMA cookie vencida y el feed quedaría muerto sin señal.
-                if self._username and self._password:
+                # Un login que el broker RECHAZÓ no se repite solo: cada caída
+                # rápida mandaría otro intento con la misma clave (bloqueo de
+                # la cuenta). Se sigue con las cookies que hay; si la sesión
+                # murió, el feed queda "caído" a la vista y se reconecta a mano.
+                if self._username and self._password and not self._login_rechazado:
                     try:
                         if await self.login(self._username, self._password):
                             logger.info("[primary_ws] re-login OK tras caída rápida")
@@ -989,6 +1073,8 @@ class PrimaryWS:
                     self._olvidar_en_memoria()
                     self._programar_guardado()
                 await self._send_in_chunks(ws, self._subscriptions)
+                # lo vencido ya no está en `_rejected`: acaba de pedirse con el lote
+                self._vencidos_pendiente.clear()
 
             try:
                 async for raw in ws:
@@ -1029,6 +1115,9 @@ class PrimaryWS:
         market_data = obj.get("marketData") or {}
         if not symbol or not isinstance(market_data, dict):
             return
+        if symbol == self._espia_sym:
+            self._espia.append({"at": time.time(), "md": market_data})
+            del self._espia[:-5]
         self.store.update_from_md(symbol, market_data)
         self._stats["messages"] += 1
         self._stats["last_message_at"] = time.time()
