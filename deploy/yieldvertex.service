@@ -7,14 +7,14 @@
 #   sudo -u yieldvertex git clone <repo> /opt/yieldvertex/app
 #   cd /opt/yieldvertex/app
 #   sudo -u yieldvertex python3 -m venv .venv
-#   sudo -u yieldvertex .venv/bin/pip install -r backend/requirements.txt
+#   sudo -u yieldvertex .venv/bin/pip install -r backend/requirements.txt -c backend/constraints.txt
 #   # credenciales en /opt/yieldvertex/app/.env (mismas claves que secrets.txt)
 #   sudo cp deploy/yieldvertex.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now yieldvertex
 #
 # Deploy de una versión nueva:
 #   cd /opt/yieldvertex/app && sudo -u yieldvertex git pull --ff-only \
-#     && sudo -u yieldvertex .venv/bin/pip install -q -r backend/requirements.txt \
+#     && sudo -u yieldvertex .venv/bin/pip install -q -r backend/requirements.txt -c backend/constraints.txt \
 #     && sudo systemctl restart yieldvertex
 #   curl -s http://127.0.0.1:8000/healthz
 

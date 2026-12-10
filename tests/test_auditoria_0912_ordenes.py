@@ -570,3 +570,150 @@ def test_salud_avisa_el_relogin_rechazado(monkeypatch):
     monkeypatch.setattr(primary_ws, "get_ws_client", lambda *a, **k: _C(time.time() - 90))
     it = salud._feed()
     assert it["estado"] == "warn" and "rechazó" in it["texto"] and it["accion"]["href"] == "/conexion"
+
+
+# ── 10/12 · "Mi posición" sólo para roles con Posiciones o Matriz ────────────
+async def test_tenencias_solo_para_roles_con_posiciones_o_matriz(auth_on):
+    from backend.services import bond_universe, positions
+    from backend.routes import posiciones as rpos
+    bond_universe.ensure_loaded()
+    saved = positions._cache
+    positions._cache = {
+        "error": None, "paths": {}, "loaded": True,
+        "holdings": [{"cod_fondo": 18, "cod_delta": "AL30", "especie": "BONAR 2030", "cantidad": 123456789.0,
+                      "valor": 987654321.0, "es_especie": True}],
+        "fondos": {18: "FONDO DE PRUEBA"}, "pn": {18: 5e9}, "monedas": {},
+        "by_code": {"AL30": {"especie": "AL30", "total_cantidad": 123456789.0, "total_valor": 987654321.0,
+                             "funds": [{"cod_fondo": 18, "cantidad": 123456789.0, "valor": 987654321.0}]}},
+    }
+    getattr(rpos, "_MATRIZ_CACHE", {}).clear() if hasattr(getattr(rpos, "_MATRIZ_CACHE", None), "clear") else None
+    try:
+        auth.create_user("sinpos", "clave123", "basico")
+        auth.create_user("conpos", "clave123", "premium")
+        assert not auth.ve_tenencias("basico") and auth.ve_tenencias("premium") and auth.ve_tenencias("superuser")
+
+        class _Req:
+            def __init__(self, u):
+                self.state = type("S", (), {"user": u})()
+
+        assert auth.visible_fondos_for(_Req({"username": "sinpos", "role": "basico"})) == frozenset()
+        assert auth.visible_fondos_for(_Req({"username": "conpos", "role": "premium"})) is None
+        assert auth.visible_fondos_for(_Req({"username": SU, "role": "superuser"})) is None
+        assert auth.visible_fondos_for(_Req(None)) is None                 # sin muro: todo, como siempre
+
+        async def ve(user, pwd):
+            async with _client() as ac:
+                await ac.post("/login", data={"username": user, "password": pwd, "next": "/yas"})
+                libro = await ac.get("/mercado/book/AL30")
+                yas = await ac.post("/yas/recompute", data={"code": "AL30", "mode": "precio", "value": "80",
+                                                             "plazo": "24hs"})
+                assert libro.status_code == 200 and yas.status_code == 200
+                return ("FONDO DE PRUEBA" in libro.text or "123.456.789" in libro.text,
+                        "FONDO DE PRUEBA" in yas.text or "123.456.789" in yas.text)
+
+        assert await ve("conpos", "clave123") == (True, True)
+        assert await ve("sinpos", "clave123") == (False, False)           # antes: (True, True)
+        # si /admin le tilda Matriz al rol, vuelve a verlas
+        auth.set_role_tabs("basico", list(auth.allowed_tabs("basico")) + ["matriz"])
+        assert auth.ve_tenencias("basico")
+        # el libro se cachea por usuario y por seq del feed: el cambio de rol se
+        # ve en el tick siguiente (acá, un tick de un símbolo que nadie usa)
+        from backend.services import marketdata_store
+        st = marketdata_store.get_store()
+        st.update_from_md("MERV - XMEV - ZZROL9 - 24hs", {"LA": {"price": 1.0}})
+        try:
+            assert await ve("sinpos", "clave123") == (True, True)
+        finally:
+            st._data.pop("MERV - XMEV - ZZROL9 - 24hs", None)
+    finally:
+        positions._cache = saved
+
+
+# ── 10/12 · reingreso rechazado: se prueba la sesión antes de enviar ─────────
+class _WSRech(_WS):
+    """Broker con el último reingreso automático rechazado."""
+    login_rechazado = True
+
+    def __init__(self, sesion):
+        super().__init__()
+        self.sesion = sesion            # "ok" | "html" | "cuelga"
+        self.pruebas = 0
+
+    async def get_json_checked(self, path, params=None):
+        if path == "rest/accounts":
+            self.pruebas += 1
+            if self.sesion == "ok":
+                return {"status": "OK", "accounts": [{"name": "C1"}]}
+            if self.sesion == "cuelga":
+                await asyncio.sleep(30)
+            from backend.services.primary_ws import BrokerRespuestaInvalida
+            raise BrokerRespuestaInvalida("rest/accounts → no devolvió JSON: <html>login</html>")
+        return await super().get_json_checked(path, params)
+
+
+async def test_reingreso_rechazado_con_sesion_viva_la_orden_sale(oms_tmp, monkeypatch):
+    from backend.services import primary_ws
+    ws = _WSRech("ok")
+    monkeypatch.setattr(primary_ws, "get_ws_client", lambda *a, **k: ws)
+    oms._live_override["v"] = True
+    res = await oms.place(_payload())
+    await _esperar_followups()
+    assert res["status"] == "OK" and ws.pruebas == 1 and len(ws.enviadas) == 1
+
+
+@pytest.mark.parametrize("sesion", ["html", "cuelga"])
+async def test_reingreso_rechazado_con_sesion_muerta_no_envia(oms_tmp, monkeypatch, sesion):
+    from backend.services import primary_ws
+    ws = _WSRech(sesion)
+    monkeypatch.setattr(primary_ws, "get_ws_client", lambda *a, **k: ws)
+    monkeypatch.setattr(oms, "_SESION_PRUEBA_S", 0.05)
+    oms._live_override["v"] = True
+    res = await oms.place(_payload())
+    await _esperar_followups()
+    assert res["status"] == "RECHAZADA" and "reconectá" in res["motivo"] and "NO se envió" in res["motivo"]
+    assert ws.enviadas == []                                      # antes: salía y quedaba DESCONOCIDA
+    assert [e["event"] for e in _eventos()][-1] == "rechazada_sesion"
+    assert oms.blotter(3)[0]["status"] == "RECHAZADA"
+
+
+async def test_sin_reingreso_rechazado_no_se_prueba_nada(oms_tmp, monkeypatch):
+    from backend.services import primary_ws
+    ws = _WSRech("html")
+    ws.login_rechazado = False
+    monkeypatch.setattr(primary_ws, "get_ws_client", lambda *a, **k: ws)
+    oms._live_override["v"] = True
+    res = await oms.place(_payload())
+    await _esperar_followups()
+    assert res["status"] == "OK" and ws.pruebas == 0             # el camino normal no suma un pedido al broker
+
+
+def test_primary_ws_expone_login_rechazado():
+    from backend.services.primary_ws import PrimaryWS
+    assert isinstance(PrimaryWS.login_rechazado, property)
+
+
+# ── 10/12 · VWAP del add-in en la escala del precio ──────────────────────────
+def test_vwap_del_addin_va_en_la_escala_del_precio():
+    from backend.routes import excel
+    from backend.services.marketdata_store import MarketSnapshot
+
+    bono = MarketSnapshot(symbol="MERV - XMEV - AL30D - 24hs")
+    bono.last, bono.volume, bono.nominal = 56.80, 567_700.0, 1_000_000.0      # efectivo / nominal = 0,5677
+    assert bono.vwap() == pytest.approx(0.5677)                                # el dato crudo (cierres) no cambia
+    assert excel._q(bono)["vwap"] == pytest.approx(56.77)                      # antes: 0,5677
+
+    pesos = MarketSnapshot(symbol="MERV - XMEV - AL30 - 24hs")
+    pesos.last, pesos.volume, pesos.nominal = 80_150.0, 801_000_000.0, 1_000_000.0
+    assert excel._q(pesos)["vwap"] == pytest.approx(80_100.0)
+
+    accion = MarketSnapshot(symbol="MERV - XMEV - GGAL - 24hs")
+    accion.last, accion.volume, accion.nominal = 7_450.0, 74_300_000.0, 10_000.0
+    assert excel._q(accion)["vwap"] == pytest.approx(7_430.0)                  # una acción ya venía en precio
+
+    sin_ultimo = MarketSnapshot(symbol="MERV - XMEV - GD30D - 24hs")
+    sin_ultimo.close, sin_ultimo.volume, sin_ultimo.nominal = 78.0, 77_900.0, 100_000.0
+    assert excel._q(sin_ultimo)["vwap"] == pytest.approx(77.9)                 # sin último, decide el cierre
+
+    sin_operar = MarketSnapshot(symbol="MERV - XMEV - GD35D - 24hs")
+    sin_operar.last = 70.0
+    assert "vwap" not in excel._q(sin_operar)

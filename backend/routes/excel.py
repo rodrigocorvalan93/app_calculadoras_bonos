@@ -63,6 +63,25 @@ _cache_lock = threading.Lock()
 _build_locks: Dict[str, threading.Lock] = {}
 
 
+def _vwap_precio(snap: mds.MarketSnapshot) -> Optional[float]:
+    """VWAP en la MISMA escala que el precio de la especie. `snap.vwap()` es
+    efectivo ÷ nominal: en una acción ya es el precio, pero en un bono (que
+    cotiza cada 100 de VN) sale ÷ 100 — 0,5677 al lado de un último de 56,77
+    (decisión del desk, 10/12: corregirlo en el add-in; los cierres guardados
+    no se tocan). Se decide por el dato, sin clasificar la especie: si el
+    último (o el cierre) está ~100 veces arriba del cociente, va × 100."""
+    v = snap.vwap()
+    if v is None:
+        return None
+    ref = snap.last if snap.last else snap.close
+    try:
+        if ref and v > 0 and 30.0 < float(ref) / v < 300.0:
+            return v * 100.0
+    except (TypeError, ValueError, ZeroDivisionError):
+        pass
+    return v
+
+
 def _q(snap: mds.MarketSnapshot) -> Dict[str, Any]:
     """Snapshot de una especie en dict compacto (sin None: el JSON de ~2k
     símbolos baja a la mitad y Excel trata ausente == sin dato)."""
@@ -73,7 +92,7 @@ def _q(snap: mds.MarketSnapshot) -> Dict[str, Any]:
         ("last_size", snap.last_size), ("open", snap.open), ("close", snap.close),
         ("high", snap.high), ("low", snap.low), ("vol", snap.volume),
         ("nominal", snap.nominal), ("trades", snap.trade_count),
-        ("vwap", snap.vwap()), ("last_ts", snap.last_ts), ("close_date", snap.close_ts),
+        ("vwap", _vwap_precio(snap)), ("last_ts", snap.last_ts), ("close_date", snap.close_ts),
     ):
         if v is not None:
             d[k] = v

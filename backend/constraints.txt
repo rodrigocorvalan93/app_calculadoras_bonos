@@ -1,0 +1,77 @@
+# Versiones FIJAS de las dependencias (todo el cierre de backend/requirements.txt,
+# indirectas incluidas): las del entorno que pasa la suite. NO editar a mano:
+#     python -m backend.tools.fijar_versiones            (regenera y muestra que cambio)
+#     python -m backend.tools.fijar_versiones --comparar (solo muestra)
+# Es un archivo de constraints de pip (no instala nada por si solo):
+#     pip install -r backend/requirements.txt -c backend/constraints.txt
+# Lo usan los lanzadores, deploy/deploy.ps1 y el CI. Si pip no puede con estas
+# versiones (un Python sin paquete compilado para alguna), los lanzadores y el
+# deploy reintentan SIN este archivo y avisan; el CI falla.
+#   sin nota     = esta en requirements.txt
+#   <- x, y      = no esta en requirements.txt: lo arrastran x, y
+#   solo win32   = hace falta solo en esa plataforma (donde no esta instalado no se
+#                  puede leer su version: se conserva la anterior o va con --fijar)
+# ASCII puro a proposito (pip viejo en Windows lo lee con cp1252).
+# Entorno de referencia: CPython 3.12.3 en linux
+annotated-doc==0.0.6            # <- fastapi
+annotated-types==0.8.0          # <- pydantic
+anyio==4.16.0                   # <- fastapi, httpx, starlette, watchfiles
+cachetools==5.5.2
+certifi==2026.10.23             # <- httpcore, httpx, requests
+cffi==2.1.1                     # <- cryptography
+charset-normalizer==3.5.2       # <- requests
+click==8.5.1                    # <- uvicorn
+colorama==0.4.6                 # solo win32
+contourpy==1.4.0                # <- matplotlib
+cryptography==50.0.2
+cycler==0.12.1                  # <- matplotlib
+et-xmlfile==2.0.0               # <- openpyxl
+fastapi==0.163.1
+feedparser==6.0.14
+feedparser-sgmllib==2.1.0       # <- feedparser
+fonttools==4.68.0               # <- matplotlib
+h11==0.16.0                     # <- httpcore, uvicorn
+holidays==0.108
+httpcore==1.0.9                 # <- httpx
+httptools==0.9.0
+httpx==0.28.1
+idna==3.20                      # <- anyio, httpx, requests
+iniconfig==2.3.1                # <- pytest
+itsdangerous==2.2.0
+jinja2==3.1.6
+kiwisolver==1.5.1               # <- matplotlib
+markupsafe==3.0.4               # <- jinja2
+matplotlib==3.11.2
+numpy==2.5.5
+openpyxl==3.1.5
+opentelemetry-api==1.45.2
+packaging==26.3                 # <- matplotlib, pytest
+pandas==3.1.1
+pillow==13.0.0                  # <- matplotlib
+pluggy==1.7.0                   # <- pytest
+pyarrow==26.0.1
+pycparser==3.12                 # <- cffi
+pydantic==2.14.3                # <- fastapi, pydantic-settings
+pydantic-core==2.50.4           # <- pydantic
+pydantic-settings==2.16.3
+pygments==2.21.0                # <- pytest
+pyparsing==3.3.3                # <- matplotlib
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pytest-timeout==2.4.0
+python-dateutil==2.9.0.post0
+python-dotenv==1.2.4            # <- pydantic-settings
+python-multipart==0.0.34
+requests==2.34.2
+ruff==0.17.5
+scipy==1.18.1
+six==1.17.0                     # <- python-dateutil
+starlette==1.10.0               # <- fastapi
+typing-extensions==4.16.0       # <- anyio, fastapi, opentelemetry-api, pydantic (+5)
+typing-inspection==0.4.5        # <- fastapi, pydantic, pydantic-settings
+tzdata==2026.6                  # solo win32 ; <- pandas
+urllib3==2.8.0                  # <- requests
+uvicorn==0.54.0
+uvloop==0.23.0                  # solo darwin / linux
+watchfiles==1.3.0
+websockets==17.4

@@ -8,7 +8,8 @@ Uso (PowerShell, no requiere admin si el servicio corre con permisos de la cuent
 Qué hace:
   1. git fetch + chequeo de working tree limpio (aborta si hay cambios locales).
   2. git merge --ff-only (nunca merges implícitos en el server).
-  3. pip install -r backend\requirements.txt (por si cambiaron dependencias).
+  3. pip install -r backend\requirements.txt -c backend\constraints.txt (las versiones
+     fijas probadas; si pip no puede con ellas reintenta sin el archivo y avisa).
   4. Renueva cert/CRL del add-in si hace falta (idempotente, no toca nada vigente).
   5. Reinicia el servicio y espera /healthz hasta 45 s.
   6. Si /healthz no responde: muestra el log y deja impreso el comando de ROLLBACK.
@@ -44,7 +45,16 @@ function Check-Exit([string]$paso) {
   if ($LASTEXITCODE -ne 0) { throw "$paso fallo (exit $LASTEXITCODE) - deploy abortado, el servicio sigue con la version anterior." }
 }
 git merge --ff-only "origin/$Branch"; Check-Exit "git merge --ff-only"
-& $py -m pip install -q -r backend\requirements.txt; Check-Exit "pip install"
+# Versiones fijas (backend\constraints.txt): las EXACTAS con las que pasa la suite,
+# para todo el cierre de dependencias. Si pip no puede con ellas (el Python del
+# server no tiene paquete compilado para alguna) se reintenta SIN el archivo y se
+# avisa: el deploy no se corta por eso (el merge ya esta hecho).
+& $py -m pip install -q -r backend\requirements.txt -c backend\constraints.txt
+if ($LASTEXITCODE -ne 0) {
+  Write-Warning "pip no pudo instalar las versiones fijas de backend\constraints.txt (exit $LASTEXITCODE): reintento SIN versiones fijas."
+  & $py -m pip install -q -r backend\requirements.txt; Check-Exit "pip install"
+  Write-Warning "Dependencias SIN versiones fijas: quedan las que ya tenia el entorno o las ultimas publicadas (constraints.txt esta probado con Python 3.12)."
+}
 & $py -m backend.tools.https_local --quiet; Check-Exit "https_local"
 
 & nssm restart $ServiceName; Check-Exit "nssm restart"

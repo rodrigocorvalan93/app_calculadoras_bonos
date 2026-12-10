@@ -8,7 +8,7 @@ Uso (PowerShell COMO ADMINISTRADOR, desde cualquier carpeta):
 Prerrequisitos (ver DEPLOY.md):
   - Repo clonado FUERA de OneDrive (ej. C:\apps\yieldvertex) con el venv creado:
       python -m venv .venv
-      .venv\Scripts\pip install -r backend\requirements.txt
+      .venv\Scripts\pip install -r backend\requirements.txt -c backend\constraints.txt
   - NSSM en el PATH (https://nssm.cc  o  choco install nssm).
   - secrets.txt / .env en la raíz del repo (credenciales; la app los lee sola).
 
@@ -30,7 +30,7 @@ $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if (-not $PythonExe) { $PythonExe = Join-Path $repo ".venv\Scripts\python.exe" }
 if (-not (Test-Path $PythonExe)) {
-  throw "No existe $PythonExe - crear el venv primero: python -m venv .venv ; .venv\Scripts\pip install -r backend\requirements.txt"
+  throw "No existe $PythonExe - crear el venv primero: python -m venv .venv ; .venv\Scripts\pip install -r backend\requirements.txt -c backend\constraints.txt"
 }
 if (-not (Get-Command nssm -ErrorAction SilentlyContinue)) {
   throw "NSSM no esta en el PATH. Instalar desde https://nssm.cc o 'choco install nssm'."

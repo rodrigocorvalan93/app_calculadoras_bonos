@@ -19,6 +19,17 @@ on:
         description: "Versión de Python (default 3.12)"
         default: "3.12"
         required: false
+      # "ultimas" = instalar SIN backend/constraints.txt: lo último que publica
+      # cada dependencia. Es la prueba previa a subir versiones a propósito
+      # (después: python -m backend.tools.fijar_versiones). Sólo a mano: los
+      # push y los PR corren siempre con las versiones fijas.
+      versiones:
+        description: "Dependencias: fijas (backend/constraints.txt) o ultimas (sin constraints)"
+        type: choice
+        default: fijas
+        options:
+          - fijas
+          - ultimas
 
 jobs:
   pytest:
@@ -44,9 +55,25 @@ jobs:
         with:
           python-version: ${{ github.event.inputs.python || '3.12' }}
           cache: pip
-          cache-dependency-path: backend/requirements.txt
-      - name: Instalar dependencias
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/constraints.txt
+      # Versiones FIJAS (backend/constraints.txt): las mismas en las tres
+      # plataformas y las mismas de ayer. El 04/12 una versión nueva de una
+      # dependencia indirecta puso el CI en rojo sin que cambiara una línea del
+      # repo. Acá, si pip no puede con las versiones fijas, el job FALLA (los
+      # lanzadores del desk reintentan sin el archivo; el CI no: es el que avisa).
+      - name: Instalar dependencias (versiones fijas)
+        if: github.event.inputs.versiones != 'ultimas'
+        run: python -m pip install -r backend/requirements.txt -c backend/constraints.txt
+      - name: Instalar dependencias (lo último, sin constraints)
+        if: github.event.inputs.versiones == 'ultimas'
         run: python -m pip install -r backend/requirements.txt
+      # Informativo: qué versiones quedaron instaladas contra las fijadas (con
+      # "ultimas" es la lista de lo que subiría; con "fijas" no debería haber diferencias).
+      - name: Versiones instaladas vs. fijadas
+        continue-on-error: true
+        run: python -m backend.tools.fijar_versiones --comparar
       - name: Lint (ruff F/E9)
         if: runner.os == 'Linux'
         run: python -m ruff check backend/ --select F,E9

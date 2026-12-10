@@ -943,6 +943,12 @@ class PrimaryWS:
         return s
 
     @property
+    def login_rechazado(self) -> bool:
+        """El broker rechazó el último reingreso automático y la app sigue con
+        la sesión anterior (que puede haber muerto). Lo limpia un login OK."""
+        return bool(self._login_rechazado)
+
+    @property
     def authenticated(self) -> bool:
         """Tenemos cookies de sesión para el REST del OMS. NO implica que el feed
         de market data esté vivo — para eso, `feed_alive`."""
