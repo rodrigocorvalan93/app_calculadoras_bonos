@@ -63,11 +63,17 @@ async def test_graficos_data_muestra_los_dos_bonos_de_la_misma_duration(monkeypa
         return [dict(r) for r in filas], {}
 
     monkeypatch.setattr(cr, "_rows_for", fake)
+    cr._REG_MEMO.clear()
     async with _client() as ac:
+        # La regresión se ajusta de fondo (10/12): la primera respuesta de una
+        # selección trae los puntos sin curva y el pedido siguiente, la curva.
+        r = await ac.get("/graficos/data", params={"curve": "todos_ars_proyectado", "dmin": "0,01"})
+        assert r.json()["nss_pend"] is True and r.json()["n"] == 6 and len(r.json()["xs"]) == 6
+        await cr.regresiones_en_curso()
         r = await ac.get("/graficos/data", params={"curve": "todos_ars_proyectado", "dmin": "0,01"})
         j = r.json()
         codes = [c for c in j["codes"] if c]
-        assert r.status_code == 200 and j["n"] == 6
+        assert r.status_code == 200 and j["n"] == 6 and "nss_pend" not in j
         assert sorted(codes) == ["AL30D", "M30A7", "S31L7", "T30A7", "TMG27", "TML27"]
         assert j["xs"] == sorted(j["xs"]) and len(set(j["xs"])) == len(j["xs"])
         i_m, i_t, i_a = j["codes"].index("M30A7"), j["codes"].index("T30A7"), j["codes"].index("AL30D")

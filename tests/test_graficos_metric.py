@@ -164,13 +164,20 @@ async def test_graficos_data_margen_floaters() -> None:
         store.update_from_md(syms.md_symbol(c, "24hs"),
                              {"LA": {"price": 100.0 + i * 0.1}, "CL": {"price": 99.9 + i * 0.1},
                               "EV": 2e7, "NV": 2e5})
+    cr._REG_MEMO.clear()            # sin la regresión que haya dejado otro test para esta curva
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         j = (await ac.get("/graficos/data?curve=corp_tamar&only_quoting=false&metric=margen")).json()
-        est = await ac.get("/graficos/estimate?curve=corp_tamar&only_quoting=false&duration=1,0&metric=margen")
+        # la regresión se ajusta de fondo (10/12): el primer pedido de la
+        # selección la lanza y el siguiente ya la trae
+        url_est = "/graficos/estimate?curve=corp_tamar&only_quoting=false&duration=1,0&metric=margen"
+        await ac.get(url_est)
+        await cr.regresiones_en_curso()
+        est = await ac.get(url_est)
     assert j["metric"] == "margen" and j["ylabel"] == "Margen TNA" and j["n"] > 0
     ys = [v for v in j["ars"] + j["usd"] if v is not None]
     assert ys and all(v == v for v in ys)            # y de margen, todos finitos
-    assert est.status_code == 200 and "argen" in est.text   # card o alerta de margen
+    assert est.status_code == 200 and "data-nss-pend" not in est.text
+    assert "Margen" in est.text or "margen" in est.text     # card o alerta de margen
 
 
 @pytest.mark.asyncio
@@ -179,9 +186,17 @@ async def test_graficos_nss_y_estimate_tem_http() -> None:
 
     from backend.main import app
     _seed_cer()
+    url_nss = "/graficos/nss?curve=cer&only_quoting=false&metric=tem"
+    url_est = "/graficos/estimate?curve=cer&only_quoting=false&duration=1,5&metric=tem&dmin=0,1"
+    cr._REG_MEMO.clear()            # sin la regresión que haya dejado otro test para esta curva
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        nss_html = await ac.get("/graficos/nss?curve=cer&only_quoting=false&metric=tem")
-        est = await ac.get("/graficos/estimate?curve=cer&only_quoting=false&duration=1,5&metric=tem&dmin=0,1")
+        # la regresión se ajusta de fondo (10/12): el primer pedido de cada
+        # selección la lanza y responde "ajustando"; el siguiente ya la trae
+        await ac.get(url_nss)
+        await ac.get(url_est)
+        await cr.regresiones_en_curso()
+        nss_html = await ac.get(url_nss)
+        est = await ac.get(url_est)
     assert nss_html.status_code == 200 and "Traceback" not in nss_html.text
     assert est.status_code == 200 and "TIR (TIREA)" in est.text
     # el subtítulo del nss marca el espacio del ajuste cuando hay fit

@@ -2,9 +2,17 @@
 TIR / TEM / TNA a una duration dada.
 
 Portado *lean* de `plotter.estimar_dur_tirtem_nss` (numpy + scipy, **sin
-matplotlib** ni el resto del plotter legacy, que es pesado de importar). Sólo lo
-usa la pestaña Gráficos. El ajuste se cachea por fingerprint de los puntos para
-no re-fitear en cada refresh de 5 s.
+matplotlib** ni el resto del plotter legacy, que es pesado de importar). El
+ajuste se cachea por fingerprint de los puntos.
+
+Dos familias de funciones:
+
+  - las que reciben los PUNTOS (`eval_at`, `estimate`, `eval_clamped`,
+    `params`, `sample`, `level_slope_convex`): ajustan (`fit`, scipy) y leen;
+  - las `*_de`, que reciben un AJUSTE ya hecho — `(popt, x_min, x_max)`, lo
+    que devuelve `fit` — y sólo evalúan la fórmula (µs, sin scipy). Son las
+    que usan los pedidos de Gráficos y Curvas: el ajuste lo hace de fondo
+    `routes/curves` (`_REG_MEMO`) y ningún pedido lo espera.
 """
 from __future__ import annotations
 
@@ -63,8 +71,8 @@ def _mad_mask(resid: np.ndarray, k: float = 3.0) -> np.ndarray:
 # tabla esperaba hasta 5 ms (medido: /curves/table p95 5 → 100 ms). El modelo
 # pausado duerme `_PAUSA_S` cada `_TRABAJO_S` de cálculo: el GIL queda libre
 # de verdad y el que esperaba entra enseguida. Mismos valores → mismo ajuste,
-# bit a bit; sólo tarda más en reloj. Es para los ajustes que NADIE espera
-# (el re-ajuste de fondo del gráfico de Curvas); Gráficos sigue sin pausas.
+# bit a bit; sólo tarda más en reloj. Es para los ajustes que NADIE espera:
+# el re-ajuste de fondo de los gráficos de Curvas y de Gráficos (10/12).
 _TRABAJO_S = 0.001
 _PAUSA_S = 0.002
 
@@ -157,11 +165,8 @@ def _tna(tirea: float, freq: float, base: float) -> Optional[float]:
         return None
 
 
-def sample(xs: List[float], ys: List[float], threshold: float = 3.0, n: int = 80):
-    """Puntos (x, y%) de la curva NSS sobre el rango de datos → overlay del scatter."""
-    f = fit(xs, ys, threshold)
-    if f is None:
-        return None
+def sample_de(f, n: int = 80):
+    """Puntos (x, y%) de la curva de un ajuste sobre su rango → overlay del scatter."""
     popt, x_min, x_max = f
     if not (x_max > x_min):
         return None
@@ -170,19 +175,31 @@ def sample(xs: List[float], ys: List[float], threshold: float = 3.0, n: int = 80
     return [(float(a), float(b)) for a, b in zip(xx, yy)]
 
 
-def eval_at(xs: List[float], ys: List[float], xq: List[float], threshold: float = 3.0):
-    """Ajusta NSS a (xs, ys) y evalúa en cada x de `xq` (% pp). None fuera del
-    rango fiteado, para que la línea no extrapole. Devuelve None si no fitea."""
+def sample(xs: List[float], ys: List[float], threshold: float = 3.0, n: int = 80):
+    """Puntos (x, y%) de la curva NSS sobre el rango de datos → overlay del scatter."""
     f = fit(xs, ys, threshold)
-    if f is None:
-        return None
+    return None if f is None else sample_de(f, n)
+
+
+def eval_de(f, xq: List[float]) -> list:
+    """La curva de un ajuste en cada x de `xq` (% pp). None fuera del rango
+    ajustado, para que la línea no extrapole."""
     popt, x_min, x_max = f
+    if not len(xq):
+        return []
     yq = model(np.asarray(xq, dtype=np.float64), *popt)
     # Un fit divergente (betas desbocados) puede dar inf/nan DENTRO del rango.
     # Este array va a una JSONResponse y Starlette serializa con allow_nan=False
     # → un solo punto no-finito 500-eaba /graficos/data y se llevaba el gráfico.
     return [float(v) if (x_min <= float(x) <= x_max and np.isfinite(v)) else None
             for x, v in zip(xq, yq)]
+
+
+def eval_at(xs: List[float], ys: List[float], xq: List[float], threshold: float = 3.0):
+    """Ajusta NSS a (xs, ys) y evalúa en cada x de `xq` (% pp). None fuera del
+    rango fiteado, para que la línea no extrapole. Devuelve None si no fitea."""
+    f = fit(xs, ys, threshold)
+    return None if f is None else eval_de(f, xq)
 
 
 def estimate(duration: float, xs: List[float], ys: List[float],
@@ -195,8 +212,11 @@ def estimate(duration: float, xs: List[float], ys: List[float],
     recupera la TIREA anual ((1+TEM)^12 − 1) para derivar TNAs y mostrar ambas.
     """
     f = fit(xs, ys, threshold)
-    if f is None:
-        return None
+    return None if f is None else estimate_de(f, duration, clip=clip, metric=metric)
+
+
+def estimate_de(f, duration: float, clip: bool = True, metric: str = "tirea") -> Dict[str, Any]:
+    """`estimate` sobre un ajuste ya hecho (sin scipy)."""
     popt, x_min, x_max = f
     d = float(duration)
     d_used = float(np.clip(d, x_min, x_max)) if clip else d
@@ -234,8 +254,11 @@ def eval_clamped(duration: float, xs: List[float], ys: List[float],
     que NO son un yield (p.ej. margen sobre TAMAR/BADLAR), donde no aplican
     TEM/TNAs: devuelve sólo el valor interpolado (en las unidades de `ys`)."""
     f = fit(xs, ys, threshold)
-    if f is None:
-        return None
+    return None if f is None else eval_clamped_de(f, duration)
+
+
+def eval_clamped_de(f, duration: float) -> Dict[str, Any]:
+    """`eval_clamped` sobre un ajuste ya hecho (sin scipy)."""
     popt, x_min, x_max = f
     d = float(duration)
     d_used = float(np.clip(d, x_min, x_max))
@@ -250,8 +273,11 @@ def level_slope_convex(xs: List[float], ys: List[float], anchor: float,
     imaginada' del Total Return (nivel/pendiente/convexidad). Réplica del legacy
     `OMSweb_app._nss_defaults_level_slope_convex`. None si no fitea."""
     f = fit(xs, ys, threshold)
-    if f is None:
-        return None
+    return None if f is None else level_slope_convex_de(f, anchor)
+
+
+def level_slope_convex_de(f, anchor: float) -> tuple:
+    """`level_slope_convex` sobre un ajuste ya hecho (sin scipy)."""
     popt = f[0]
     a, h = float(anchor), 0.02
     g = lambda x: float(model(np.array([x], dtype=np.float64), *popt)[0])  # noqa: E731
@@ -266,16 +292,19 @@ def params(xs: List[float], ys: List[float], anchor: Optional[float] = None,
     """Parámetros NSS fiteados (β0..β3, τ1, τ2) + lecturas legibles + el
     nivel/pendiente/convexidad en `anchor`. None si no fitea. y de entrada en %."""
     f = fit(xs, ys, threshold)
-    if f is None:
-        return None
+    return None if f is None else params_de(f, len(xs), anchor)
+
+
+def params_de(f, n: int, anchor: Optional[float] = None) -> Dict[str, Any]:
+    """`params` sobre un ajuste ya hecho (sin scipy); `n` = bonos del ajuste."""
     popt, x_min, x_max = f
     b0, b1, b2, b3, t1, t2 = (float(v) for v in popt)
     if anchor is None:
         anchor = round((x_min + x_max) / 2.0, 2)
-    lsc = level_slope_convex(xs, ys, anchor, threshold)
+    lsc = level_slope_convex_de(f, anchor)
     return {
         "b0": b0, "b1": b1, "b2": b2, "b3": b3, "t1": t1, "t2": t2,
-        "x_min": x_min, "x_max": x_max, "n": len(xs),
+        "x_min": x_min, "x_max": x_max, "n": n,
         "y_corto": float(model(np.array([0.0]), *popt)[0]),   # TIREA @ duration→0
         "y_largo": b0,                                         # asintótica (β0)
         "anchor": float(anchor),

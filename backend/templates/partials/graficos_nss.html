@@ -1,4 +1,15 @@
-{% if p %}
+{% if pend %}
+{# La regresión se ajusta de fondo (nunca en un pedido): si todavía no hay para
+   esta selección, la tarjeta se vuelve a pedir sola (hasta 8 veces; después
+   queda el cartel con Reintentar). El gráfico de arriba hace lo mismo. #}
+{% if reintento %}
+<p class="muted u-sm u-m0" data-nss-pend hx-get="{{ reintento }}" hx-trigger="load delay:{{ reintento_ms }}ms"
+   hx-target="#grafico-nss" hx-swap="innerHTML" hx-include="unset">Ajustando la curva…</p>
+{% else %}
+<div class="alert" data-nss-pend>La curva todavía se está ajustando.
+  <button type="button" class="lnk" hx-get="{{ reintento_manual }}" hx-target="#grafico-nss" hx-swap="innerHTML" hx-include="unset">Reintentar</button></div>
+{% endif %}
+{% elif p %}
 <div class="card">
   <div class="card-title"><span>Curva NSS ajustada</span>
     <span class="card-title-aux">{{ p.n }} bonos · Nelson-Siegel-Svensson · ajuste en {{ metric_label or 'TIREA' }}</span></div>

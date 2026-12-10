@@ -130,6 +130,12 @@ async def test_graficos_nss_params() -> None:
     bond_universe.ensure_loaded()
     for c in curves.build_curve_codes()["cer"]:
         mds.get_store().update_from_md(syms.md_symbol(c, "24hs"), {"LA": {"price": round(random.uniform(100, 2000), 2)}})
+    from backend.routes import curves as rc
+    rc._REG_MEMO.clear()            # sin la regresión que haya dejado otro test para esta curva
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as ac:
+        # La regresión se ajusta de fondo (10/12): el primer pedido de una
+        # curva la lanza (tarjeta "ajustando") y el siguiente ya la trae.
+        await ac.get("/graficos/nss?curve=cer&plazo=24hs")
+        await rc.regresiones_en_curso()
         r = await ac.get("/graficos/nss?curve=cer&plazo=24hs")
     assert r.status_code == 200 and "β0" in r.text and "τ1" in r.text

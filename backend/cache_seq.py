@@ -104,7 +104,10 @@ def seq_cached(ttl: float = 2.0, per_user: bool = False) -> Callable:
         async def _build(args: tuple, kwargs: dict, key: Tuple, seq: int) -> Tuple[Any, Optional[Dict[str, Any]]]:
             resp = await fn(*args, **kwargs)
             body = getattr(resp, "body", None)
-            if getattr(resp, "status_code", 200) != 200 or not body:
+            # `sin_cache_seq`: el handler marca una respuesta PROVISORIA (p. ej.
+            # /graficos/data mientras la regresión todavía se ajusta de fondo):
+            # sale tal cual y el pedido siguiente vuelve a armarla.
+            if getattr(resp, "status_code", 200) != 200 or not body or getattr(resp, "sin_cache_seq", False):
                 return resp, None
             etag = '"' + hashlib.md5(body).hexdigest() + '"'
             gz = None

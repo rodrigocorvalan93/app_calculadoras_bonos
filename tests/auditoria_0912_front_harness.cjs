@@ -293,6 +293,141 @@ async function main() {
     out.g_despues_no_recrea = eq([m.uplots.length, u2.sets], [2, 1]);
   }
 
+  // ═══ 10/12 · Gráficos: la curva NSS llega "cuando está" ══════════════════
+  // El server ya no ajusta la regresión en el pedido: la primera vez de una
+  // selección responde los puntos con `nss_pend` y sin curva. El gráfico se
+  // dibuja igual, avisa "Ajustando la curva…" y vuelve a pedir (300 ms, después
+  // cada 700), a lo sumo 8 veces seguidas por selección. Casos `gn_*`
+  // (tests/test_graficos_nss_fondo.py).
+  {
+    const m = mundo(), { h } = m.dom;
+    const curve = h("select", { name: "curve", value: "globales" }), metric = h("select", { name: "metric", value: "tirea" });
+    const box = m.marcar(h("div", { id: "grafico-uplot" }, [h("div", { class: "skel" })]));
+    m.dom.body.appendChild(h("form", { id: "graf-controls" }, [curve, metric]));
+    m.dom.body.appendChild(box);
+    m.dom.body.appendChild(h("textarea", { id: "graf-emis" }));
+    m.ls.graf_emis = "X1; 15; 1,5";
+    vm.runInContext(chartsJs, m.ctx);
+    const PEND = (ars, extra) => P(ars, Object.assign({ nss: [], nss_pend: true }, extra || {}));
+    const abiertos = () => m.abiertos("/graficos/data");
+    const URL0 = "/graficos/data?curve=globales&metric=tirea&curve2=";
+    m.pend[0].ok(PEND([10, 11, 12])); await flushN();
+    const u = m.uplots[0], nota = box.querySelector(".graf-nss-pend");
+    // serie 5 = la línea NSS; la ★ (duration 1,5) mete su x en el eje
+    out.gn_sin_curva_dibuja_los_puntos = t(() => eq([m.uplots.length, u.data[0], u.data[1], u.data[5], box.querySelectorAll(".skel").length],
+                                                      [1, [1, 1.5, 2, 3], [10, null, 11, 12], [null, null, null, null], 0]));
+    out.gn_cartel_ajustando = t(() => eq([nota.textContent, nota.style.display], ["Ajustando la curva…", "block"]));
+    // la ★ sin curva: no inventa un premio contra la NSS (queda la distancia al bono más cercano)
+    const tip = box.children.filter((c) => c.tagName === "DIV" && !c._cls.has("uplot") && !c._cls.has("graf-nss-pend"))[0];
+    u.cursor = { idx: 1, top: u.valToPos(15, "y"), left: u.valToPos(1.5, "x") };
+    u.opts.hooks.setCursor[0](u);
+    out.gn_estrella_sin_premio_contra_la_curva = (tip.innerHTML.indexOf("<b>X1</b>") === 0 && tip.innerHTML.indexOf("vs curva NSS") < 0 && tip.innerHTML.indexOf("vs A ") > 0)
+      ? true : { got: tip.innerHTML };
+    // vuelve a pedir solo: a los 300 ms y, si sigue sin curva, cada 700
+    m.avanzar(299); const a0 = abiertos().length; m.avanzar(2);
+    out.gn_reintenta_a_los_300 = eq([a0, abiertos().map((p) => p.url)], [0, [URL0]]);
+    abiertos()[0].ok(PEND([10, 11, 12])); await flushN();
+    m.avanzar(699); const a1 = abiertos().length; m.avanzar(2);
+    out.gn_despues_cada_700 = eq([a1, abiertos().length], [0, 1]);
+    // llega la curva: MISMO chart (setData), la línea con valores (interpolada en la ★), sin cartel ni más pedidos
+    abiertos()[0].ok(P([10, 11, 12])); await flushN();
+    out.gn_llega_la_curva = t(() => eq([m.uplots.length, u.data[5], nota.style.display], [1, [10.5, 11, 11.5, 12.5], "none"]));
+    u.opts.hooks.setCursor[0](u);
+    out.gn_estrella_con_premio_contra_la_curva = (tip.innerHTML.indexOf("vs curva NSS 11,00% → +4,00 pp") > 0) ? true : { got: tip.innerHTML };
+    const n1 = m.pend.length; m.avanzar(6000);
+    out.gn_con_curva_no_insiste = eq(m.pend.length, n1);
+    // tope: una selección que no termina de ajustar se pide 1 + 8 veces y para (sin loop)
+    curve.value = "tamar"; curve.dispatchEvent({ type: "change" });
+    let pedidos = 0;
+    for (let i = 0; i < 14; i++) {
+      const ab = abiertos();
+      if (!ab.length) break;
+      pedidos++; ab[0].ok(PEND([20, 21, 22])); await flushN(); m.avanzar(800);
+    }
+    out.gn_tope_de_reintentos = eq([pedidos, abiertos().length], [9, 0]);
+    // el refresh en vivo sigue (y la trae cuando esté), pero no vuelve a insistir por su cuenta
+    m.avanzar(2500); m.evento("md-update");
+    const vivo = abiertos().length;
+    abiertos()[0].ok(PEND([20, 21, 22])); await flushN();
+    const n2 = m.pend.length; m.avanzar(6000);
+    out.gn_tick_pendiente_no_reinsiste = eq([vivo, m.pend.length - n2], [1, 0]);
+    m.evento("md-update");
+    abiertos()[0].ok(P([20, 21, 22])); await flushN();
+    const u2 = m.uplots[m.uplots.length - 1];
+    out.gn_tick_trae_la_curva = t(() => eq([u2.data[5], nota.style.display, m.vivos().length], [[10.5, 11, 11.5, 12.5], "none", 1]));
+    // con la curva el contador vuelve a cero: otra selección insiste de nuevo
+    m.avanzar(2500); curve.value = "lecap"; curve.dispatchEvent({ type: "change" });
+    abiertos()[0].ok(PEND([30, 31, 32])); await flushN();
+    m.avanzar(301);
+    out.gn_otra_seleccion_insiste_de_nuevo = eq(abiertos().length, 1);
+    // un cambio de selección antes de que venza el reintento lo cancela (no sale un pedido de más)
+    abiertos()[0].ok(PEND([30, 31, 32])); await flushN();              // agenda el de 700 ms
+    m.avanzar(100); metric.value = "tem"; metric.dispatchEvent({ type: "change" });
+    const n3 = m.pend.length; m.avanzar(900);
+    out.gn_cambio_cancela_el_reintento = eq([abiertos().length, m.pend.length - n3], [1, 0]);
+    // con la pestaña oculta no pide
+    abiertos()[0].ok(PEND([60, 61, 62], { ylabel: "TEM", metric: "tem" })); await flushN();
+    m.dom.document.hidden = true;
+    const n4 = m.pend.length; m.avanzar(900);
+    out.gn_oculta_no_pide = eq(m.pend.length, n4);
+    m.dom.document.hidden = false;
+    // sin puntos no hay nada que esperar (ni cartel ni reintento)
+    m.avanzar(2500); m.evento("md-update");
+    abiertos()[0].ok({ n: 0, xs: [], ars: [], usd: [], nss: [], codes: [], bid: [], off: [], cmps: [], meta: {}, nss_pend: true }); await flushN();
+    const n5 = m.pend.length; m.avanzar(900);
+    out.gn_sin_puntos_no_reintenta = eq([m.pend.length - n5, nota.style.display], [0, "none"]);
+  }
+  {
+    // YAS / Comparador · ubicación en la curva: misma respuesta sin curva
+    const m = mundo(), { h } = m.dom;
+    const res = h("div", { id: "yas-result" });
+    m.dom.body.appendChild(res);
+    vm.runInContext(chartsJs, m.ctx);
+    const pts = JSON.stringify([{ c: "S9", d: 0.8, t: 32.5 }]);
+    const caja = m.marcar(h("div", { "data-locate": "", "data-curve": "lecap", "data-plazo": "24hs", "data-pts": pts }));
+    caja.dataset = { curve: "lecap", plazo: "24hs", pts: pts };
+    res.appendChild(caja);
+    m.evento("htmx:afterSwap", res, { target: res });
+    await flushN(3);
+    const base = { n: 3, xs: [0.5, 1.0, 1.5], ars: [30, null, 31], usd: [null, 8, null], codes: ["S1", "AL30C", "T1"], ylabel: "TIREA" };
+    const ab = () => m.abiertos("/graficos/data");
+    const series = () => m.vivos()[0].opts.series.map((s) => s.label);
+    ab()[0].ok(Object.assign({ nss: [], nss_pend: true }, base)); await flushN();
+    out.gn_locate_sin_curva_dibuja = t(() => eq([m.vivos().length, series()], [1, ["Dur", "ARS", "USD", "S9"]]));
+    // la respuesta pendiente NO queda en el cache de 4 s del widget: se vuelve a pedir a los 300 ms
+    m.avanzar(299); const b0 = ab().length; m.avanzar(2);
+    out.gn_locate_vuelve_a_pedir = eq([b0, ab().length], [0, 1]);
+    ab()[0].ok(Object.assign({ nss: [29.5, 30.2, 30.9] }, base)); await flushN();
+    out.gn_locate_con_curva = t(() => eq([m.vivos().length, series(), caja.children[0].textContent.indexOf("S9 32,50% vs curva NSS (TIREA)") === 0],
+                                         [1, ["Dur", "ARS", "USD", "NSS", "S9"], true]));
+    const k0 = m.pend.length; m.avanzar(4000);
+    out.gn_locate_con_curva_no_insiste = eq(m.pend.length, k0);
+    // tope por caja: 1 + 4 pedidos si la curva no llega
+    const caja2 = m.marcar(h("div", { "data-locate": "", "data-curve": "tamar", "data-plazo": "24hs", "data-pts": pts }));
+    caja2.dataset = { curve: "tamar", plazo: "24hs", pts: pts };
+    res.children.slice().forEach((c) => res.removeChild(c));
+    res.appendChild(caja2);
+    m.evento("htmx:afterSwap", res, { target: res });
+    await flushN(3);
+    let veces = 0;
+    for (let i = 0; i < 9; i++) {
+      if (!ab().length) break;
+      veces++; ab()[0].ok(Object.assign({ nss: [], nss_pend: true }, base)); await flushN(); m.avanzar(800);
+    }
+    out.gn_locate_tope = eq([veces, ab().length], [5, 0]);
+    // una caja que htmx ya reemplazó no se vuelve a dibujar
+    const caja3 = m.marcar(h("div", { "data-locate": "", "data-curve": "cer", "data-plazo": "24hs", "data-pts": pts }));
+    caja3.dataset = { curve: "cer", plazo: "24hs", pts: pts };
+    res.children.slice().forEach((c) => res.removeChild(c));
+    res.appendChild(caja3);
+    m.evento("htmx:afterSwap", res, { target: res });
+    await flushN(3);
+    ab()[0].ok(Object.assign({ nss: [], nss_pend: true }, base)); await flushN();
+    res.removeChild(caja3);
+    const k1 = m.pend.length; m.avanzar(900);
+    out.gn_locate_caja_reemplazada_no_pide = eq(m.pend.length, k1);
+  }
+
   // ═══ 6 · 7a: cuadro de todas las curvas ══════════════════════════════════
   {
     const m = mundo(), { h } = m.dom;
