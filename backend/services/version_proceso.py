@@ -75,6 +75,23 @@ class Estatico:
         self.modificado = email.utils.formatdate(mtime, usegmt=True)
 
 
+# Tipos fijos para lo que la app sirve: en Windows `mimetypes` lee el registro
+# y hay PCs donde `.js` figura como text/plain; con `X-Content-Type-Options:
+# nosniff` el navegador no ejecuta un script servido así.
+_TIPOS = {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".html": "text/html",
+          ".json": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml",
+          ".png": "image/png", ".ico": "image/vnd.microsoft.icon", ".xml": "application/xml", ".txt": "text/plain",
+          ".md": "text/markdown", ".woff2": "font/woff2"}
+
+
+def _tipo_de(nombre: str) -> str:
+    ext = os.path.splitext(nombre)[1].lower()
+    tipo = _TIPOS.get(ext) or mimetypes.guess_type(nombre)[0] or "application/octet-stream"
+    if tipo.startswith("text/"):          # como Starlette: charset sólo en los text/*
+        tipo += "; charset=utf-8"
+    return tipo
+
+
 def foto_estaticos(directorio: Path) -> Dict[str, Estatico]:
     """{ruta relativa con `/`: Estatico} de todo lo que hay bajo `directorio`.
     Un archivo que no se puede leer (marcador de OneDrive sin bajar) queda
@@ -91,11 +108,7 @@ def foto_estaticos(directorio: Path) -> Dict[str, Estatico]:
             except OSError:
                 continue
             rel = p.relative_to(base).as_posix()
-            tipo = mimetypes.guess_type(nombre)[0] or "application/octet-stream"
-            if tipo.startswith("text/") or tipo in ("application/javascript", "application/json",
-                                                    "application/manifest+json", "image/svg+xml"):
-                tipo += "; charset=utf-8"
-            foto[rel] = Estatico(cuerpo, tipo, mtime)
+            foto[rel] = Estatico(cuerpo, _tipo_de(nombre), mtime)
     return foto
 
 

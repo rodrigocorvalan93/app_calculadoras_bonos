@@ -85,6 +85,11 @@ def test_foto_estaticos_lee_todo_el_arbol(tmp_path: Path) -> None:
     assert set(foto) == {"js/a.js", "css/b.css", "icono.png"}
     assert foto["js/a.js"].cuerpo == b"var a;" and "charset=utf-8" in foto["js/a.js"].tipo
     assert foto["css/b.css"].tipo.startswith("text/css") and foto["icono.png"].tipo == "image/png"
+    # tipos fijos, no los del registro de Windows (un .js como text/plain no se ejecuta con nosniff)
+    assert vp._tipo_de("app.js") == "text/javascript; charset=utf-8" and vp._tipo_de("x.CSS") == "text/css; charset=utf-8"
+    assert vp._tipo_de("functions.json") == "application/json" and vp._tipo_de("favicon.ico") == "image/vnd.microsoft.icon"
+    assert vp._tipo_de("manifest.webmanifest").startswith("application/manifest+json")
+    assert vp._tipo_de("raro.zzz") == "application/octet-stream"
     assert foto["js/a.js"].etag.startswith('"') and foto["js/a.js"].etag != foto["css/b.css"].etag
     (tmp_path / "js" / "a.js").write_text("var cambiado;", encoding="utf-8")       # el disco cambia…
     assert foto["js/a.js"].cuerpo == b"var a;"                                      # …la foto no
@@ -127,6 +132,15 @@ def test_congelado_se_apaga_en_desarrollo(monkeypatch) -> None:
 
 
 # ── vigilante del código en disco ────────────────────────────────────────────
+def _otra_fecha(p: Path) -> None:
+    """Un archivo reescrito con el MISMO tamaño en el mismo instante que la
+    foto puede quedar con la misma fecha (en Windows la fecha de un archivo
+    tiene la resolución del reloj del sistema, ~15 ms). En la vida real el
+    cambio llega minutos después; acá se le corre la fecha."""
+    t = time.time() + 5
+    os.utime(p, (t, t))
+
+
 def _arbol(raiz: Path) -> None:
     (raiz / "backend" / "services").mkdir(parents=True)
     (raiz / "backend" / "templates").mkdir()
@@ -161,6 +175,7 @@ def test_foto_y_comparar_por_contenido_no_por_fecha(tmp_path: Path) -> None:
     assert vp.comparar(foto, tmp_path) == []
     # contenido distinto (mismo tamaño) y un archivo que desaparece: sí
     (tmp_path / "backend" / "templates" / "base.html").write_text("<nav>v2</nav>", encoding="utf-8")
+    _otra_fecha(tmp_path / "backend" / "templates" / "base.html")
     (tmp_path / "backend" / "services" / "a.py").unlink()
     (tmp_path / "especies.py").write_text("BONOS = [1]  # ficha nueva\n", encoding="utf-8")
     assert sorted(vp.comparar(foto, tmp_path)) == ["backend/services/a.py", "backend/templates/base.html", "especies.py"]
@@ -239,6 +254,7 @@ def test_el_vigilante_arranca_marca_el_latido_y_para(tmp_path: Path, monkeypatch
             time.sleep(0.02)
         assert vp.estado()["activo"] and vp.estado()["arranque"]
         (tmp_path / "backend" / "main.py").write_text("x = 2\n", encoding="utf-8")
+        _otra_fecha(tmp_path / "backend" / "main.py")
         while not vp.estado()["cambio"] and time.monotonic() < fin:
             time.sleep(0.02)
         assert vp.estado()["cambio"] and vp.estado()["ejemplos"] == ["backend/main.py"]
