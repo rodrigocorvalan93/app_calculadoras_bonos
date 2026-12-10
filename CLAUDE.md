@@ -1669,6 +1669,30 @@ un párrafo de 2 a 4 renglones que mezclaba qué se ve con cómo está hecho
   correrlos (los tests los verifican contra los `<th>`). La convención de la
   TNA va al título cuando es una sola en toda la curva (`data-conv`: "TNA
   180/360"; `mixta` si no).
+- **Una columna que vuelve tiene que medirse** (10/12, desk: "en Curvas no
+  aparece el margen de los TAMAR ni de los duales en su pata TAMAR"). El
+  server la mandaba bien; en el navegador quedaba con ancho CERO si antes se
+  había visto una curva con la columna oculta (LECAP → TAMAR). Los anchos
+  congelados se guardan por id de tabla + cabecera, que son iguales en todas
+  las curvas: la columna volvía sin ancho guardado y con layout fijo se
+  quedaba con el sobrante, que puede ser cero. Dos causas: una celda de ancho
+  cero no "desborda" (`scrollWidth` = `clientWidth` = 0), así que el ratchet
+  no la medía; y htmx deja en la `<table id>` nueva las clases de la VIEJA
+  hasta el settle, así que en `afterSwap` la columna todavía figuraba oculta.
+  Ahora `faltaAncho(cab, ws)` (columna a la vista sin ancho guardado) dispara
+  una medida fresca (`fresco`: las ocultas conservan la guardada) en
+  `congelar` y en la fase de lectura de `congelarVarias`, y `asentadas` vuelve
+  a mirar en `htmx:afterSettle` SÓLO la tabla cuyas clases cambiaron en el
+  settle (`tbl.__clsAlCongelar`, una comparación de strings: el tick normal no
+  lee nada del layout). Vale para toda columna que se muestre después de
+  medir: `oc-N`, `ver-N` cuando llega el dato, OCLH / MAE. **Nunca asumir que
+  una columna sin ancho "desborda y el ratchet la arregla".** Medido en
+  navegador (20 curvas ida y vuelta + Mercado con sus tildes, a 1280 / 1500 /
+  1920 px, 237 estados): columnas a la vista con ancho cero 17 → 0; por tick,
+  anchos constantes y 0 corrimientos, igual que antes. Regresión:
+  `tests/test_columna_oculta_vuelve.py` + `tests/anchos_columna_harness.cjs`
+  (el bloque real de app.js con un layout de mentira; falla con el código
+  anterior).
 - El ⧉ y el CSV copian sólo las columnas VISIBLES (`window.yvColsOcultas`);
   antes los tildes OCLH / MAE apagados se copiaban igual. `button.tbl-copy {
   z-index: 5 }`: el ⧉ quedaba tapado por la cabecera pegajosa de las tablas en

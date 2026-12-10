@@ -996,9 +996,19 @@ window.lsSet = function (k, v) {
 // de tabla + textos de la cabecera (sobreviven al swap completo: se reaplican
 // en afterSwap, antes del primer paint) y se descartan cuando cambia el
 // juego de columnas (otro panel, TIREA↔Margen). Columnas ocultas por CSS
-// (OCLH / MAE) no se miden ni cuentan: table-layout fixed sólo mira las
-// celdas visibles de la primera fila. Con width: 100 % el sobrante se
-// reparte igual que antes; si la suma supera el ancho, scrollea como siempre.
+// (OCLH / MAE, las que se ocultan solas con `oc-N`) no se miden ni cuentan:
+// table-layout fixed sólo mira las celdas visibles de la primera fila. Con
+// width: 100 % el sobrante se reparte igual que antes; si la suma supera el
+// ancho, scrollea como siempre.
+// Una columna que estaba OCULTA cuando se midió y ahora se ve (Margen al pasar
+// de LECAP a TAMAR con el mismo id y la misma cabecera; 5D % o MAE cuando
+// llega el dato; OCLH al tildarlo) no tiene ancho guardado: con layout fijo
+// se queda con el sobrante, que puede ser CERO — la columna está, con sus
+// valores, y no se ve (desk 10/12: "en Curvas no aparece el margen de los
+// TAMAR"). Una celda de ancho cero tampoco "desborda" (scrollWidth =
+// clientWidth = 0), así que el ratchet no la veía: se detecta aparte
+// (`faltaAncho`) y se mide de nuevo, fresco, porque cambió el juego de
+// columnas a la vista.
 (function () {
   var memo = {};
   // Mercado / Curvas / matriz de forwards + toda tabla de un panel live
@@ -1033,8 +1043,22 @@ window.lsSet = function (k, v) {
     if (p) p.removeAttribute('data-cols-fijas');
     for (var i = 0; i < cab.length; i++) cab[i].style.width = '';
     var ws = [];
-    for (var j = 0; j < cab.length; j++) ws.push(visible(cab[j]) ? cab[j].getBoundingClientRect().width : 0);
+    // 0 = columna oculta; una a la vista que midiera 0 lleva un mínimo, para
+    // que `faltaAncho` no la tome por "sin medir" en cada swap.
+    for (var j = 0; j < cab.length; j++) ws.push(visible(cab[j]) ? (cab[j].getBoundingClientRect().width || 0.01) : 0);
     return ws;
+  }
+  // ¿Hay una columna a la vista sin ancho guardado (estaba oculta al medir)?
+  function faltaAncho(cab, ws) {
+    for (var i = 0; i < cab.length; i++) { if (!(ws[i] > 0) && visible(cab[i])) return true; }
+    return false;
+  }
+  // Medida nueva para las columnas a la vista; las que ahora están ocultas
+  // conservan la guardada (cuando vuelvan no hace falta medir otra vez).
+  function fresco(ws, medida) {
+    var out = [];
+    for (var i = 0; i < Math.max(ws.length, medida.length); i++) out.push(medida[i] > 0 ? medida[i] : (ws[i] || 0));
+    return out;
   }
   function aplicar(tbl, cab, ws) {
     for (var i = 0; i < cab.length; i++) { if (ws[i] > 0) cab[i].style.width = ws[i] + 'px'; }
@@ -1067,6 +1091,10 @@ window.lsSet = function (k, v) {
       memo[k] = ws;
     }
     aplicar(tbl, cab, ws);
+    if (faltaAncho(cab, ws)) {                    // apareció una columna que estaba oculta al medir
+      ws = memo[k] = fresco(ws, medir(tbl, cab));
+      aplicar(tbl, cab, ws);
+    }
     var filas = rows || (tbl.tBodies[0] ? tbl.tBodies[0].rows : []);
     if (desborda(filas)) {
       memo[k] = maximo(ws, medir(tbl, cab));
@@ -1094,16 +1122,22 @@ window.lsSet = function (k, v) {
         if (!ws.some(function (w) { return w > 0; })) continue;   // sin layout (pestaña oculta): no tocar
         memo[k] = ws;
       }
-      pend.push({ tbl: tbl, cab: cab, k: k, ws: ws, desb: false });
+      pend.push({ tbl: tbl, cab: cab, k: k, ws: ws, desb: false, falta: false });
+      tbl.__clsAlCongelar = tbl.className;         // para `asentadas`: ¿el settle de htmx le cambió las clases?
     }
     for (i = 0; i < pend.length; i++) aplicar(pend[i].tbl, pend[i].cab, pend[i].ws);
-    for (i = 0; i < pend.length; i++) {
+    for (i = 0; i < pend.length; i++) {            // fase de LECTURA: las dos preguntas, una pasada de layout
       p = pend[i];
-      p.desb = desborda(p.tbl.tBodies[0] ? p.tbl.tBodies[0].rows : []);
+      p.falta = faltaAncho(p.cab, p.ws);
+      p.desb = !p.falta && desborda(p.tbl.tBodies[0] ? p.tbl.tBodies[0].rows : []);
     }
     for (i = 0; i < pend.length; i++) {
       p = pend[i];
-      if (!p.desb) continue;
+      if (p.falta) {                               // apareció una columna que estaba oculta al medir
+        p.ws = memo[p.k] = fresco(p.ws, medir(p.tbl, p.cab));
+        aplicar(p.tbl, p.cab, p.ws);
+        if (!desborda(p.tbl.tBodies[0] ? p.tbl.tBodies[0].rows : [])) continue;
+      } else if (!p.desb) continue;
       memo[p.k] = maximo(p.ws, medir(p.tbl, p.cab));
       aplicar(p.tbl, p.cab, memo[p.k]);
     }
@@ -1127,7 +1161,25 @@ window.lsSet = function (k, v) {
     var t = evt.detail && evt.detail.target;
     return (t && t.isConnected) ? t : evt.target;
   }
+  // htmx 2 asienta (settle, 20 ms después del swap) los atributos de los nodos
+  // nuevos CON id: durante afterSwap la <table id> nueva lleva todavía las
+  // clases de la VIEJA. Al pasar de una curva con Margen oculta (`oc-16`) a
+  // una que la usa, en afterSwap la columna seguía oculta (no se medía, o se
+  // aplicaban anchos sin ella) y recién el settle la mostraba: sin ancho. Se
+  // vuelve a mirar al asentar, y sólo la tabla cuyas clases cambiaron en el
+  // settle (una comparación de strings: en el tick normal no se lee nada).
+  function asentadas(root) {
+    if (!root || !root.querySelectorAll) return;
+    var q = root.querySelectorAll(SEL);
+    for (var i = 0; i < q.length; i++) {
+      var tbl = q[i];
+      if (tbl.__clsAlCongelar === undefined || tbl.__clsAlCongelar === tbl.className) continue;
+      tbl.__clsAlCongelar = tbl.className;
+      congelar(tbl);
+    }
+  }
   document.body.addEventListener('htmx:afterSwap', function (evt) { todas(vivo(evt)); });
+  document.body.addEventListener('htmx:afterSettle', function (evt) { asentadas(vivo(evt)); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { todas(document); });
   else todas(document);
   // Cambió el ancho de la ventana: los anchos medidos eran para ese ancho
@@ -1144,7 +1196,7 @@ window.lsSet = function (k, v) {
       }, 150);
     });
   }
-  window.__anchosCol = { congelar: congelar, chequear: congelar, todas: todas, _memo: memo };
+  window.__anchosCol = { congelar: congelar, chequear: congelar, todas: todas, asentadas: asentadas, _memo: memo };
 })();
 
 // ── Scroll horizontal de las tablas a través de un swap completo ──────────
@@ -3439,8 +3491,8 @@ document.addEventListener('change', function (e) {
     }
     if (!cambio) return false;
     nota(tbl, quedan);
-    // La columna que vuelve entra a los anchos congelados (su ancho guardado
-    // era 0: la celda desborda y el ratchet la mide una vez).
+    // La columna que vuelve entra a los anchos congelados: no tenía ancho
+    // guardado (estaba oculta al medir) y `congelar` la mide (`faltaAncho`).
     if (window.__anchosCol) window.__anchosCol.congelar(tbl);
     return true;
   }

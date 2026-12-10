@@ -364,8 +364,10 @@ def test_app_js_bloque_al_final_y_toques_minimos_a_los_otros() -> None:
     copiar = JS[JS.index("function tsvOf(tables)"):JS.index("function feedback(b)")]
     assert "window.yvColsOcultas ? window.yvColsOcultas(table) : null" in copiar
     assert "if (oc && tr.cells.length === oc.n && oc.idx[c.cellIndex]) return;" in copiar
-    # el bloque de anchos congelados no se tocó: sigue exponiendo lo que usa el bloque nuevo
-    assert "window.__anchosCol = { congelar: congelar, chequear: congelar, todas: todas, _memo: memo };" in JS
+    # el bloque de anchos congelados sigue exponiendo lo que usa el bloque nuevo (desde el 10/12 suma
+    # `asentadas`: la columna que vuelve después del settle, tests/test_columna_oculta_vuelve.py)
+    assert ("window.__anchosCol = { congelar: congelar, chequear: congelar, todas: todas, asentadas: asentadas, "
+            "_memo: memo };") in JS
 
 
 def test_tablas_densas_harness_js() -> None:
