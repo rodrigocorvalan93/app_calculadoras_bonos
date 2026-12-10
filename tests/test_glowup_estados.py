@@ -63,7 +63,8 @@ async def test_topbar_iconos_svg_marca_y_sprite() -> None:
     t = r.text
     assert "<title>Inicio · ΔYieldVertex</title>" in t
     assert '<symbol id="i-search"' in t and '<use href="#i-search"/>' in t      # sprite + uso
-    assert 'aria-label="Buscar (Ctrl+K)"' in t and 'aria-label="Conexión del feed"' in t
+    # 10/12: el buscador va a la vista y la conexión vive en el menú de usuario
+    assert 'aria-label="Buscar bono o pantalla (Ctrl+K)"' in t and '<use href="#i-plug"/></svg>Conexión al broker' in t
     for emoji in ("🔔", "🔍", "👤", "🔌", "⎋", "💵"):
         assert emoji not in t.split("<main", 1)[0], emoji                        # topbar sin emojis
     assert "FastAPI rewrite" not in t and "sub-50 ms" not in t                  # pie sin texto de desarrollo

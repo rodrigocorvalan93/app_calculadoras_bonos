@@ -79,6 +79,8 @@ window.lsSet = function (k, v) {
   var feedDown = false;       // el broker tiene sesión pero el WS está caído
   var staleWarn = null;       // WS conectado pero SIN market data (precios viejos)
   var connecting = false;     // sesión recién abierta, WS del broker en handshake
+  var feedAlive = false;      // el server recibió market data del broker hace < 90 s (/market/health)
+  var armedAt = 0;            // cuándo se armó el motor (carga / volver a la pestaña)
   var linkDown = false;       // ESTE browser no llega al server (poll/SSE caídos) → dot 'off'
   var sse = null;             // EventSource activo (null = modo polling)
   var sseEverOk = false;      // llegó a conectar al menos una vez
@@ -118,14 +120,35 @@ window.lsSet = function (k, v) {
     if (a.getAttribute('href') !== href) a.setAttribute('href', href);
     if (a.title !== title) a.title = title;
   }
+  // Estado del feed EN PALABRAS junto al dot (#live-meta, 10/12; antes decía
+  // "5 t/min"). Mismas condiciones y prioridad que el dot (renderEstado):
+  //   Feed caído · Precios viejos   (rojo, link a /conexion)
+  //   Sin conexión                  (este navegador no llega al server: dot 'off')
+  //   En vivo · HH:MM               (hora del último tick que vio esta pestaña)
+  //   Conectando…                   (sesión abierta, WS del broker en handshake)
+  //   En vivo                       (recién abierta la pestaña, todavía sin un
+  //                                  tick propio, y el server dice que el feed
+  //                                  manda market data: no se anuncia "quieto"
+  //                                  un mercado que está operando)
+  //   Mercado quieto                (sin ticks hace más de 20 s)
+  // Antes de la primera seq no se escribe nada. Los ticks por minuto (y el
+  // RTT del sondeo, si no hay SSE) van al title del link. Sin escrituras al
+  // DOM si el texto no cambió (el de "En vivo" cambia una vez por minuto).
+  function hhmm(ms) {
+    var d = new Date(ms);
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  function metaTxt(el, txt, alarma) {
+    if (el.textContent !== txt) el.textContent = txt;
+    if (alarma) el.classList.add('feed-down-txt'); else el.classList.remove('feed-down-txt');
+  }
   function meta(rtt) {
     var el = document.getElementById('live-meta');
     if (!el) return;
     // Feed caído: aviso explícito en la topbar (el dot rojo solo puede pasar
     // desapercibido; el trader tiene que SABER que ve precios congelados).
     if (feedDown) {
-      el.textContent = '⚠ Feed caído';
-      el.classList.add('feed-down-txt');
+      metaTxt(el, 'Feed caído', true);
       liveLink('/conexion', 'Feed caído — click para reconectar o cambiar de broker');
       return;
     }
@@ -133,18 +156,24 @@ window.lsSet = function (k, v) {
     // los precios pueden ser los persistidos de la última rueda — avisar
     // igual de fuerte que la caída, porque a la vista parecen normales.
     if (staleWarn) {
-      el.textContent = '⚠ Precios viejos';
-      el.classList.add('feed-down-txt');
+      metaTxt(el, 'Precios viejos', true);
       liveLink('/conexion', 'Precios posiblemente viejos — click para reconectar o cambiar de broker');
       return;
     }
-    el.classList.remove('feed-down-txt');
-    liveLink('/salud', 'Estado del feed y de los datos — click para ver la salud de la app');
     var now = Date.now();
     while (advances.length && now - advances[0] > 60000) advances.shift();
+    var txt = '';
+    if (linkDown) txt = 'Sin conexión';
+    else if (lastAdvance && now - lastAdvance <= QUIET_AFTER_MS) txt = 'En vivo · ' + hhmm(lastAdvance);
+    else if (connecting) txt = 'Conectando…';
+    else if (feedAlive && now - armedAt <= QUIET_AFTER_MS) txt = 'En vivo';
+    else if (lastSeq !== null) txt = 'Mercado quieto';
+    metaTxt(el, txt, false);
     // rtt sólo aplica al fallback de polling; con SSE (push) no hay RTT que medir.
-    var rttTxt = (rtt !== null && rtt !== undefined) ? ' · ' + Math.round(rtt) + ' ms' : '';
-    el.textContent = advances.length ? (advances.length + ' t/min' + rttTxt) : '';
+    var det = advances.length ? advances.length + (advances.length === 1 ? ' tick' : ' ticks') + ' en el último minuto' : '';
+    if (det && rtt !== null && rtt !== undefined) det += ' · ' + Math.round(rtt) + ' ms';
+    liveLink('/salud', (txt ? txt + (det ? ' · ' + det : '') : 'Estado del feed y de los datos') +
+                       ' — click para ver la salud de la app');
   }
   // Estado real del feed del broker (liviano, cada ~15s): distingue "feed caído"
   // (sesión abierta pero WS del broker desconectado → precios congelados) de
@@ -184,6 +213,7 @@ window.lsSet = function (k, v) {
         // `connecting`: sesión recién abierta, WS en handshake — no es caída
         // (el server lo manda como feed_down=false igual; por las dudas manda acá).
         connecting = !!(h && h.connecting);
+        feedAlive = !!(h && h.feed_alive);
         feedDown = !!(h && h.feed_down && !h.connecting);
         staleWarn = (h && !feedDown && h.warn) ? h.warn : null;
         checkVersion(h);
@@ -316,7 +346,7 @@ window.lsSet = function (k, v) {
       .catch(function () {
         failures += 1;
         nextPollAt = Date.now() + Math.min(POLL_BACKOFF_MAX_MS, POLL_MS * Math.pow(2, failures - 1));
-        if (failures >= 3) { linkDown = true; dot('off', 'Sin conexión con el feed'); }
+        if (failures >= 3) { linkDown = true; dot('off', 'Sin conexión con el feed'); meta(null); }
       })
       .then(done, done);
   }
@@ -408,7 +438,7 @@ window.lsSet = function (k, v) {
     function caerAPolling(motivo) {
       try { es.close(); } catch (e) { /* noop */ }
       if (sse === es) sse = null;
-      if (motivo) { linkDown = true; dot('off', motivo); }
+      if (motivo) { linkDown = true; dot('off', motivo); meta(null); }
       armPoll();
     }
     es.onopen = function () {
@@ -432,6 +462,7 @@ window.lsSet = function (k, v) {
       }
       linkDown = true;
       dot('off', 'Reconectando al feed…'); // transitorio: EventSource reintenta solo
+      meta(null);
       vigilar();                           // …y si el retry no abre en 8 s, polling
     };
     vigilar();
@@ -440,6 +471,7 @@ window.lsSet = function (k, v) {
   function arm() {
     stopAll();
     if (document.hidden) return;   // nadie mira: el visibilitychange arma al mostrarse
+    armedAt = Date.now();
     checkHealth();
     healthTimer = setInterval(function () { if (!document.hidden) checkHealth(); }, HEALTH_MS);
     // live → idle a los 20 s y los cambios de salud se ven aunque no llegue
@@ -1454,19 +1486,24 @@ document.addEventListener('change', function (e) {
     do { i += d; } while (items[i] && items[i].kind === "hdr");
     if (i >= 0 && i < items.length) { sel = i; paint(); }
   }
+  // Las pestañas salen del nav ya renderizado (respeta el rol). La barra las
+  // agrupa en desplegables (Mercado / Análisis / …) pero acá se listan en el
+  // orden de siempre, el de auth.TABS: cada link lleva su posición en data-ord.
   function tabs() {
     var out = [];
-    document.querySelectorAll(".topbar nav a[href]").forEach(function (a) {
+    document.querySelectorAll(".topbar nav a[href]").forEach(function (a, i) {
       var label = (a.textContent || "").trim();
-      if (label) out.push({ kind: "tab", label: label, href: a.getAttribute("href"), ico: "table" });
+      var ord = parseInt(a.getAttribute("data-ord"), 10);
+      if (label) out.push({ kind: "tab", label: label, href: a.getAttribute("href"), ico: "table", ord: isNaN(ord) ? 1000 + i : ord });
     });
+    out.sort(function (x, y) { return x.ord - y.ord; });
     return out;
   }
+  // El menú de usuario (Alpine, base.html themeSwitcher) sigue al atributo
+  // data-theme con un MutationObserver: alcanza con escribirlo acá.
   function setTheme(name) {
     document.documentElement.setAttribute("data-theme", name);
     try { localStorage.setItem("yas_theme", name); } catch (e) {}
-    var b = document.querySelector('.theme-switch button[title^="' + (name === "dark" ? "Dark" : name === "light" ? "Light" : "Delta") + '"]');
-    if (b) b.click();                                   // Alpine queda sincronizado
   }
   function actions() {
     var out = [
@@ -1476,8 +1513,8 @@ document.addEventListener('change', function (e) {
       { kind: "act", label: "Tema oscuro", sub: "Bloomberg", run: function () { setTheme("dark"); }, ico: "settings" },
       { kind: "act", label: "Tema claro", sub: "light", run: function () { setTheme("light"); }, ico: "settings" },
       { kind: "act", label: "Tema Delta", sub: "delta", run: function () { setTheme("delta"); }, ico: "settings" },
-      { kind: "act", label: "Mostrar / ocultar el riel de dólar", sub: "panel izquierdo", ico: "dollar",
-        run: function () { var b = document.querySelector('.rail-toggle[title^="Mostrar/ocultar"]'); if (b) b.click(); } },
+      { kind: "act", label: "Mostrar / ocultar el panel del dólar", sub: "riel de la izquierda", ico: "dollar",
+        run: function () { try { window.dispatchEvent(new CustomEvent("yv-rail")); } catch (e) {} } },
       { kind: "act", label: "Atajos de teclado", sub: "tecla ?", run: function () { if (window.yvShortcuts) window.yvShortcuts(); }, ico: "keyboard" }
     ];
     if (document.querySelector('.topbar nav a[href="/posiciones"]')) {
@@ -1620,7 +1657,7 @@ document.addEventListener('change', function (e) {
   }
   function permitida(path) {
     if (SIEMPRE[path]) return true;
-    return !!document.querySelector('.topbar nav a[href="' + path + '"], .tab-menu a[href="' + path + '"]');
+    return !!document.querySelector('.topbar nav a[href="' + path + '"]');
   }
   function filas() {
     var out = [["Ctrl / Cmd + K", "Buscar: bono, pestaña, acción · +BONO = a mi pizarra"], ["?", "Esta leyenda"], ["Esc", "Cerrar"]];
@@ -1835,81 +1872,143 @@ document.addEventListener('change', function (e) {
   else tick();
 })();
 
-// ── Topbar priority+: las pestañas que no entran colapsan en "⋯" ──────────
-// Con 20+ pestañas la nav desbordaba y se cortaba. Acá se mide cuántas caben
-// (más el ancho del botón ⋯) y el resto pasa a un dropdown. La ACTIVA queda
-// siempre a la vista (si cayó en el desborde, desplaza a la última visible).
-// Corre en load y en resize (debounced) — costo: una pasada de offsetWidth
-// sobre ~20 anchors, nada por tick.
+// ── Menús desplegables de la barra (grupos de pestañas + menú de usuario) ──
+// 10/12: la nav ya no mide cuántas pestañas entran para mandar el resto a un
+// "⋯" sin texto (se veían 8 de 24). El server la manda agrupada
+// (auth.nav_groups_for → base.html) y cada grupo es un desplegable
+// `[data-dd]` = un botón `[data-dd-btn]` + un `.dd-menu` con items
+// `[role^="menuitem"]`. El menú de usuario usa el mismo mecanismo. Hay uno
+// abierto a la vez (`.open` en el contenedor, aria-expanded en el botón).
+//   · click en el botón: abre / cierra. Click o toque afuera y Esc: cierra
+//     (Esc devuelve el foco al botón). Un link, o un item con data-dd-close,
+//     cierra al activarse; el tema y el panel del dólar lo dejan abierto.
+//   · teclado en el botón: Enter / Espacio / ↓ abren con el foco en el primer
+//     item, ↑ en el último. En la barra, ← → pasan al vecino (y lo abren si
+//     había un menú abierto, como una barra de menús).
+//   · teclado adentro: ↑ ↓ con vuelta, Inicio / Fin; Tab cierra y sigue.
+//   · al abrir se corre el menú lo necesario para que no se salga de la
+//     pantalla (celular / ventana angosta) y se le pone tope de alto.
+// Delegación en document: ningún listener por menú, nada por tick.
 (function () {
-  var t = null;
-  function layout() {
-    var nav = document.getElementById('nav-tabs');
-    var more = document.getElementById('nav-more');
-    var menu = document.getElementById('nav-more-menu');
-    if (!nav || !more || !menu) return;
-    var links = Array.prototype.slice.call(nav.querySelectorAll('a.tab'));
-    if (!links.length) return;
-    // reset: todo visible para medir anchos reales. El ⋯ vive FUERA del nav
-    // (overflow:hidden recortaría su dropdown): mostrarlo achica el nav solo,
-    // así el ancho disponible ya lo descuenta.
-    more.hidden = false;
-    links.forEach(function (a) { a.classList.remove('tab-overflow'); });
-    var avail = nav.clientWidth - 2;
-    var used = 0, cut = links.length;
-    for (var i = 0; i < links.length; i++) {
-      used += links[i].offsetWidth + 4;        // gap
-      if (used > avail) { cut = i; break; }
+  var abierto = null;                       // el [data-dd] abierto
+  var MARGEN = 8;                           // px contra el borde de la ventana
+  function lista(nodos) { return Array.prototype.slice.call(nodos || []); }
+  function btnDe(dd) { return dd.querySelector('[data-dd-btn]'); }
+  function menuDe(dd) { return dd.querySelector('.dd-menu'); }
+  function itemsDe(dd) { var m = menuDe(dd); return m ? lista(m.querySelectorAll('[role^="menuitem"]')) : []; }
+  function foco(el) { if (el && el.focus) el.focus(); }
+  function ubicar(dd) {
+    var m = menuDe(dd);
+    if (!m || !m.getBoundingClientRect || !m.style) return;
+    m.style.transform = '';
+    m.style.maxHeight = '';
+    var r = m.getBoundingClientRect();
+    var de = document.documentElement || {};
+    var vw = de.clientWidth || window.innerWidth || 0, vh = window.innerHeight || de.clientHeight || 0;
+    var dx = 0;
+    if (vw) {
+      if (r.right > vw - MARGEN) dx = vw - MARGEN - r.right;
+      if (r.left + dx < MARGEN) dx = MARGEN - r.left;
     }
-    if (cut >= links.length) {                 // entran todas → sin ⋯
-      more.hidden = true;
-      menu.classList.remove('open');
+    if (dx) m.style.transform = 'translateX(' + Math.round(dx) + 'px)';
+    if (vh && r.bottom > vh - MARGEN) m.style.maxHeight = Math.max(140, Math.round(vh - MARGEN - r.top)) + 'px';
+  }
+  function cerrar(dd, devolverFoco) {
+    dd = dd || abierto;
+    if (!dd) return;
+    dd.classList.remove('open');
+    var b = btnDe(dd);
+    if (b) { b.setAttribute('aria-expanded', 'false'); if (devolverFoco) foco(b); }
+    if (abierto === dd) abierto = null;
+  }
+  // focoEn: 'first' | 'last' | null (con el mouse el foco queda en el botón)
+  function abrir(dd, focoEn) {
+    if (abierto && abierto !== dd) cerrar(abierto, false);
+    dd.classList.add('open');
+    var b = btnDe(dd);
+    if (b) b.setAttribute('aria-expanded', 'true');
+    abierto = dd;
+    ubicar(dd);
+    if (focoEn) { var its = itemsDe(dd); foco(focoEn === 'last' ? its[its.length - 1] : its[0]); }
+  }
+  // ← → entre los items de primer nivel de la barra (links sueltos y botones
+  // de grupo: todos llevan .tab; los de adentro de un menú, .dd-item).
+  function vecino(el, d, e, focoEn) {
+    var nav = el.closest ? el.closest('.tabs') : null;
+    if (!nav) return;                       // el menú de usuario no tiene vecinos
+    var tops = lista(nav.querySelectorAll('.tab'));
+    var i = tops.indexOf(el);
+    if (i < 0 || tops.length < 2) return;
+    e.preventDefault();
+    var n = tops[(i + d + tops.length) % tops.length];
+    var habia = !!abierto;
+    if (abierto) cerrar(abierto, false);
+    foco(n);
+    if (habia && n.hasAttribute('data-dd-btn')) abrir(n.closest('[data-dd]'), focoEn || null);
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var b = t.closest('[data-dd-btn]');
+    if (b) {
+      var dd = b.closest('[data-dd]');
+      if (!dd) return;
+      // detail 0 = click que viene del teclado (Enter / Espacio): foco al primer item
+      if (dd === abierto) cerrar(dd, false); else abrir(dd, e.detail === 0 ? 'first' : null);
       return;
     }
-    links.slice(cut).forEach(function (a) { a.classList.add('tab-overflow'); });
-    // la activa siempre a la vista: si cayó en el desborde, entra en lugar
-    // de la última que cabía — y si es más ancha que esa, se esconden las
-    // que hagan falta (antes quedaba recortada en el borde: "Total Retur").
-    var act = nav.querySelector('a.tab.active.tab-overflow');
-    if (act && cut > 0) {
-      act.classList.remove('tab-overflow');
-      var vis = links.slice(0, cut);
-      var total = act.offsetWidth + 4;
-      vis.forEach(function (a) { total += a.offsetWidth + 4; });
-      while (vis.length && total > avail) {
-        var last = vis.pop();
-        var lw = last.offsetWidth;             // medir ANTES de ocultar (display:none → 0)
-        last.classList.add('tab-overflow');
-        total -= lw + 4;
-      }
-    }
-    // menú = clones de las ocultas (los originales quedan para re-medir)
-    menu.innerHTML = '';
-    links.forEach(function (a) {
-      if (!a.classList.contains('tab-overflow')) return;
-      var c = a.cloneNode(true);
-      c.classList.remove('tab-overflow');
-      menu.appendChild(c);
-    });
-  }
-  function arm() {
-    var btn = document.getElementById('nav-more-btn');
-    var menu = document.getElementById('nav-more-menu');
-    if (btn && menu) {
-      btn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        menu.classList.toggle('open');
-      });
-      document.addEventListener('click', function () { menu.classList.remove('open'); });
-    }
-    layout();
-  }
-  window.addEventListener('resize', function () {
-    if (t) clearTimeout(t);
-    t = setTimeout(layout, 120);
+    if (!abierto) return;
+    if (!abierto.contains(t)) { cerrar(abierto, false); return; }          // click afuera
+    if (t.closest('a[href], [data-dd-close]')) cerrar(abierto, false);     // navegó, o acción que cierra
   });
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arm);
-  else arm();
+  // Toque / click afuera: en iOS un `click` sobre un elemento no interactivo
+  // no llega a document — pointerdown sí.
+  document.addEventListener('pointerdown', function (e) {
+    if (abierto && e.target && !abierto.contains(e.target)) cerrar(abierto, false);
+  });
+  document.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (k === 'Escape' || k === 'Esc') {
+      if (abierto) cerrar(abierto, abierto.contains(document.activeElement));
+      return;
+    }
+    var t = e.target;
+    if (!t || !t.closest || e.ctrlKey || e.metaKey || e.altKey) return;
+    var lado = (k === 'ArrowRight' || k === 'Right') ? 1 : ((k === 'ArrowLeft' || k === 'Left') ? -1 : 0);
+    var abajo = k === 'ArrowDown' || k === 'Down', arriba = k === 'ArrowUp' || k === 'Up';
+    var b = t.closest('[data-dd-btn]');
+    if (b) {
+      var dd = b.closest('[data-dd]');
+      if (!dd) return;
+      if (abajo) { e.preventDefault(); abrir(dd, 'first'); }
+      else if (arriba) { e.preventDefault(); abrir(dd, 'last'); }
+      else if (lado) vecino(b, lado, e, null);
+      return;
+    }
+    var m = t.closest('.dd-menu');
+    if (m && abierto && abierto.contains(m)) {
+      var its = itemsDe(abierto), i = its.indexOf(t.closest('[role^="menuitem"]'));
+      if (abajo) { e.preventDefault(); foco(its[(i + 1) % its.length]); }
+      else if (arriba) { e.preventDefault(); foco(its[(i < 0 ? 0 : i - 1 + its.length) % its.length]); }
+      else if (k === 'Home') { e.preventDefault(); foco(its[0]); }
+      else if (k === 'End') { e.preventDefault(); foco(its[its.length - 1]); }
+      else if (k === 'Tab') cerrar(abierto, false);                        // el foco sigue su camino
+      else if (lado) { var bt = btnDe(abierto); if (bt) vecino(bt, lado, e, 'first'); }
+      return;
+    }
+    var top = lado ? t.closest('.tab') : null;                             // link suelto de la barra (Inicio)
+    if (top) vecino(top, lado, e, null);
+  });
+  // Cambió el ANCHO de la ventana (girar el celular, achicar la ventana): el
+  // menú quedaría mal ubicado → se cierra. Un resize de sólo alto no cuenta:
+  // en el celular la barra de direcciones lo dispara al scrollear.
+  var anchoVisto = window.innerWidth;
+  window.addEventListener('resize', function () {
+    if (window.innerWidth === anchoVisto) return;
+    anchoVisto = window.innerWidth;
+    if (abierto) cerrar(abierto, false);
+  });
+  window.yvMenus = { cerrar: function () { cerrar(abierto, false); }, abierto: function () { return abierto; } };
 })();
 
 // ── Copiar tabla al portapapeles (TSV → pega como celdas en Excel) ──────────
