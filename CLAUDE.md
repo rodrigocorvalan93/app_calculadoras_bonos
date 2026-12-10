@@ -2588,6 +2588,50 @@ qué versiones instaló (`Successfully installed …` del log). Y un test que
 compare contra "hoy" fija la fecha: `test_fondos` medía el atraso de la
 cuotaparte con el reloj real y dejó de pasar a los 6 días (`fondos._hoy`).
 
+## Latido del servidor (10/12)
+
+No había dónde ver si el proceso se trabó unos segundos ni si una tarea de
+fondo murió en silencio. `backend/services/latido.py` (stdlib, sin locks):
+
+- **Demora del event loop**: `iniciar()` / `parar()` (lifespan de `main.py`,
+  al FINAL del arranque: el arranque bloquea el loop y no es demora para nadie)
+  manejan una tarea que duerme `INTERVALO_S` (0,1 s) y anota cuánto de más
+  tardó en despertar. Guarda `VENTANA_S` (10 min) en arrays circulares: última,
+  peor, p99, esperas de más de `UMBRAL_S` (250 ms) y de más de `UMBRAL_LOG_S`
+  (1 s). Una demora ≥ 1 s deja UNA línea por minuto, `[latido] el servidor
+  estuvo N ms sin atender (de HH:MM:SS a HH:MM:SS)`. Un hueco ≥ `PAUSA_S`
+  (2 min) sin CPU consumida es la PC suspendida: no cuenta. La demora es un
+  piso (un bloqueo se mide hasta 100 ms de menos). `LATIDO=0` apaga el medidor
+  y el ítem de /salud; las marcas siguen.
+- **Tareas de fondo**: `latido.marcar("nombre", periodo_s)` adentro del `while`
+  de cada loop (una asignación a un dict: ~150 ns, sin lock ni I/O, nunca
+  tira); `apagar(nombre, motivo)` cuando el loop termina solo o está apagado
+  por configuración (si no, queda como atrasado). Atrasada = `periodo + gracia`
+  sin marcar (gracia = 2 períodos, piso 120 s, techo 1 h; el autosave lleva la
+  suya porque después de las 17:01 trabaja ~2 h sin marcar). Nombres: `feed`
+  (lo marca `_reprobar_loop` mientras el lector vive: nada en el camino por
+  mensaje), `warmup`, `news`, `mae`, `siopel`, `cafci`, `riesgo_pais`, `bna`,
+  `autosave`, `store`, `proyecciones`, `datos_nube`, `watchdog`, `alertas`,
+  `paneles`, `ust`. **Un loop de fondo nuevo lleva su marca y su título en
+  `latido.TITULOS`** (`test_cada_loop_de_fondo_tiene_su_marca` lo exige para
+  los que hay).
+- **/salud · «Servidor»** (`salud._servidor`): "Responde normal" con la peor
+  demora de 10 min; warn con 3 o más esperas de más de 250 ms o una de más de
+  1 s ("Hubo N momentos de espera; el peor de N ms a las HH:MM") y con tareas
+  sin actividad ("Noticias: sin actividad hace 12 min (lo normal: cada 2
+  min)"). Detalle completo: clave `latido` de `/market/diag` y dos secciones en
+  /admin · Salud. `estado()` devuelve un dict memoizado 1 s: sólo lectura.
+- **Cómo leerlo con el add-in**: `[tls] lento` junto a un `[latido] … sin
+  atender` a la misma hora = event loop ocupado; `[tls] lento` sin `[latido]`
+  apunta al pool o a la red.
+- Medido: server con ticks cada 1 s y warmup, 60 s sin clientes: peor demora
+  66 ms, p99 5,7 ms, 0 esperas; con tres pestañas 120 ms · 10,6 ms · 0. El
+  medidor usa 0,13 % de un núcleo. A/B (ms p50 · p95): `/market/seq` 4,9 · 7,8
+  → 4,1 · 7,6; `/salud/body` 5,9 · 10,5 → 5,8 · 9,3 (dentro del ruido).
+  Anotado sin arreglar: el primer pedido después de arrancar traba el loop
+  entre 120 y 350 ms.
+- Regresión: `tests/test_latido.py`.
+
 ## Versiones fijas de las dependencias (10/12)
 
 `backend/requirements.txt` tiene pisos y casi ningún techo: el 04/12 una
