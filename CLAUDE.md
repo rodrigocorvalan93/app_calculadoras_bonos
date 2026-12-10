@@ -1396,9 +1396,8 @@ pizarra; `FONDOS_PREFS_PATH`).
 
 ## Inicio y orden de pestañas (07/10)
 
-`auth.TABS` manda el orden de las pestañas (en /admin, en Ctrl+K y adentro de
-cada grupo de la barra; cómo se AGRUPAN en la barra: "Barra superior", más
-abajo): **Inicio** (`home`, `/inicio`),
+`auth.TABS` manda el orden de las pestañas (en la barra, en /admin y en
+Ctrl+K): **Inicio** (`home`, `/inicio`),
 Mercado, Curvas, YAS, Futuros, Dólares, Históricos, Gráficos, Posiciones,
 **Matriz Tenencias** (`matriz`, antes "Matriz") y recién ahí el resto.
 `auth.ALWAYS_TABS = ("home",)`: la ve TODO rol aunque no esté en su
@@ -1755,59 +1754,58 @@ pestaña oculta 65 s: /inicio/body ×2, /dolares/rail ×2, /tape, /cierre/chip.
 - Regresión: `tests/live_engine_harness.cjs` caso 10 (`sondeos`), vía
   `test_auditoria_eficiencia`.
 
-**Barra superior: navegación por grupos y menú de usuario (10/12)**. La nav
-pintaba las 24 pestañas en fila: entraban 8 y el resto quedaba detrás de un
-"···" sin texto (priority+, retirado entero de `app.js` y del CSS). Ahora
-Inicio va suelto y el resto en desplegables con nombre: Mercado, Análisis,
-Historia, Cartera, Operar.
-- **Grupos en el server** (`services/auth.py`): `NAV_SUELTAS`, `NAV_GROUPS`
-  (grupo → pestañas en el orden en que se listan adentro), `NAV_RESTO` ("Más")
-  y `TAB_GROUP` (derivado). `nav_groups_for(rol)`: sólo las pestañas del rol,
-  un grupo con UNA pestaña sale como link directo con el nombre de la pestaña,
-  uno vacío no sale, y una pestaña que nadie agrupó cae en "Más" (nunca
-  desaparece). Cache por rol validado por IDENTIDAD de la lista de `nav_for`:
-  no hay otro punto que limpiar. **Una pestaña nueva se agrupa sumando su key
-  a `NAV_GROUPS`.** `auth.TABS` y `nav_for` no cambiaron.
-- **Render**: el middleware deja `request.state.nav_groups` y `base.html` pega
-  `nav_html(grupos, activa)` (global de Jinja en `main.py`): renderiza
-  `partials/_nav.html` UNA vez por (grupos del rol, pestaña activa), memo por
-  identidad con tope 256. En ese partial no puede entrar nada del usuario ni
-  del request (el string se comparte entre usuarios del mismo rol). Los
-  atributos extra van ANTES de `class` y `href` queda último: hay tests que
-  leen `class="tab active" href="…">Label<`. `data-ord` = posición en
-  `auth.TABS` (Ctrl+K lista las pestañas en ese orden).
+**Barra superior: pestañas en fila, buscador y menú de usuario (10/12)**.
+- **Las pestañas van en FILA, a un click, en el orden de `auth.TABS`.** El
+  10/12 se probó una barra por GRUPOS con desplegables (Mercado / Análisis /
+  Historia / Cartera / Operar) y duró horas: al desk no le gustó ("les gustaban
+  las pestañas como antes"). **No volver a agrupar las pestañas en
+  desplegables sin pedido explícito.** `auth.NAV_GROUPS` / `nav_groups_for` ya
+  no existen (`test_no_hay_grupos_en_el_server`).
+- **Las que no entran pasan a «Más»** (`app.js`, "Pestañas que no entran";
+  `#nav-more`, FUERA del `<nav>` porque `.tabs` recorta con `overflow:
+  hidden`): se mide cuántas caben con el botón ya puesto, el resto va a su
+  menú como CLONES en el mismo orden (los originales siguen en el nav con
+  `.tab-overflow`: Ctrl+K y los atajos `g` + letra leen el nav) y la ACTIVA
+  queda siempre a la vista (entra en lugar de las últimas que cabían, las que
+  haga falta). Se vuelve a medir con el ancho de la ventana y con el del
+  propio nav (`ResizeObserver`); un resize que no cambia el corte no toca el
+  DOM. A 1920 px entran 14 de 24, a 1500 10, a 1280 7, a 390 5.
+- **Render**: `base.html` pega `nav_html(tabs, activa)` (global de Jinja en
+  `main.py`): renderiza `partials/_nav.html` UNA vez por (pestañas del rol,
+  pestaña activa), memo por identidad de la lista de `nav_for` con tope 256.
+  En ese partial no puede entrar nada del usuario ni del request (el string
+  se comparte entre usuarios del mismo rol). `aria-current` va ANTES de
+  `class` y `href` queda último: hay tests que leen `class="tab active"
+  href="…">Label<`.
 - **Desplegables** (`app.js`, "Menús desplegables de la barra",
-  `window.yvMenus`): `[data-dd]` > `[data-dd-btn]` + `.dd-menu` con items
-  `[role^="menuitem"]`; `data-dd-close` cierra al activarse. Uno abierto a la
-  vez; click afuera / Esc cierran (Esc devuelve el foco); Enter / Espacio / ↓
-  abren con el foco en el primer item, ↑ ↓ con vuelta, Inicio / Fin, ← → pasan
-  al grupo vecino; al abrir se corre lo necesario para no salirse de la
-  pantalla. Delegación en `document`: nada por menú ni por tick. Un resize de
-  sólo ALTO no cierra (la barra de direcciones del celular).
-- **Barra**: buscador a la vista (`.tb-search`, abre Ctrl+K; es lo único que
-  cede ancho antes de que la nav baje de renglón), estado del feed EN PALABRAS
-  (`meta()`: "En vivo · HH:MM", "Mercado quieto", "Conectando…", "Feed caído",
-  "Precios viejos", "Sin conexión"; los ticks por minuto van al `title`; la
-  lógica del dot, `renderEstado`, no cambió; `feedAlive` + `armedAt` evitan
-  anunciar "Mercado quieto" un segundo en cada navegación en rueda) y UN menú
-  de usuario (`#user-menu-btn` / `#user-menu`): Administración (superuser),
-  Conexión al broker, Salud, Novedades, Tema, Panel del dólar (`#um-rail`),
-  Atajos y Salir. Tema y panel siguen en Alpine con las claves `yas_theme` /
+  `window.yvMenus`): los usan el menú de usuario y «Más». `[data-dd]` >
+  `[data-dd-btn]` + `.dd-menu` con items `[role^="menuitem"]`; `data-dd-close`
+  cierra al activarse. Uno abierto a la vez; click afuera / Esc cierran (Esc
+  devuelve el foco); Enter / Espacio / ↓ abren con el foco en el primer item,
+  ↑ ↓ con vuelta, Inicio / Fin; al abrir se corre lo necesario para no salirse
+  de la pantalla. Delegación en `document`: nada por menú ni por tick. Un
+  resize de sólo ALTO no cierra (la barra de direcciones del celular).
+- **Barra**: buscador a la vista (`.tb-search`, dice «Buscar» + `Ctrl K` y
+  abre Ctrl+K), estado del feed EN PALABRAS (`meta()`: "En vivo · HH:MM",
+  "Mercado quieto", "Conectando…", "Feed caído", "Precios viejos", "Sin
+  conexión"; los ticks por minuto van al `title`; la lógica del dot,
+  `renderEstado`, no cambió; `feedAlive` + `armedAt` evitan anunciar "Mercado
+  quieto" un segundo en cada navegación en rueda) y UN menú de usuario
+  (`#user-menu-btn` / `#user-menu`): Administración (superuser), Conexión al
+  broker, Salud, Novedades, Tema, Panel del dólar (`#um-rail`), Atajos y
+  Salir. Tema y panel siguen en Alpine con las claves `yas_theme` /
   `fx_rail`: `themeSwitcher()` sigue al atributo `data-theme` con un
   MutationObserver (Ctrl+K y la sincronización de prefs sólo escriben el
   atributo) y el panel se cambia con el evento `yv-rail` en `window`
   (`yvRail().toggleRail()`). Nunca hacer click en un botón por su `title`.
 - **Anchos**: ≤ 980 px el buscador es sólo la lupa y los targets miden 36 px;
   ≤ 900 el menú de usuario muestra sólo las iniciales; ≤ 820 el texto del feed
-  se oculta SALVO las dos alarmas; ≤ 720 la nav va en su propio renglón; ≤ 400
-  compacto. `.tabs::after` es un colchón (sin él una fracción de píxel mandaba
-  el último grupo al segundo renglón). En Delta `--panel-3` es igual a
-  `--accent-soft`: el menú usa `--panel` salvo en oscuro.
-- Medido (A/B alternado, mediana de 5 rondas × 150 llamadas, warm; avg · p50 ·
-  p95 · p99 ms): `/inicio` 8,6 · 8,1 · 16,4 · 17,4 → 8,2 · 8,0 · 13,3 · 16,6;
-  `/curves` 4,4 · 3,7 · 8,5 · 10,8 → 4,4 · 3,9 · 7,3 · 11,4 (dentro del ruido).
-  Cada página lleva +4,7 KB de HTML (+0,8 KB gzip), por carga, no por tick.
-- Regresión: `tests/test_ui_shell_1012.py` + `tests/ui_shell_harness.cjs`.
+  se oculta SALVO las dos alarmas; ≤ 720 las pestañas bajan a su propio
+  renglón con «Más» al final del mismo (`.tabs { flex: 1 1 calc(100% - 76px)
+  }`: sin esa base el botón caía a un tercer renglón). En Delta `--panel-3`
+  es igual a `--accent-soft`: el menú usa `--panel` salvo en oscuro.
+- Regresión: `tests/test_ui_shell_1012.py` + `tests/ui_shell_harness.cjs`
+  (caso `pestanas`: qué pasa a «Más»), `test_ux_batch.test_topbar_overflow_y_boton_buscar`.
 
 ## Live engine (paneles de mercado)
 
@@ -2967,7 +2965,7 @@ fondo murió en silencio. `backend/services/latido.py` (stdlib, sin locks):
   (lo marca `_reprobar_loop` mientras el lector vive: nada en el camino por
   mensaje), `warmup`, `news`, `mae`, `siopel`, `cafci`, `riesgo_pais`, `bna`,
   `autosave`, `store`, `proyecciones`, `datos_nube`, `watchdog`, `alertas`,
-  `paneles`, `ust`. **Un loop de fondo nuevo lleva su marca y su título en
+  `paneles`, `ust`, `version`. **Un loop de fondo nuevo lleva su marca y su título en
   `latido.TITULOS`** (`test_cada_loop_de_fondo_tiene_su_marca` lo exige para
   los que hay).
 - **/salud · «Servidor»** (`salud._servidor`): "Responde normal" con la peor
@@ -3252,6 +3250,96 @@ default porque el `.git` también viaja por OneDrive. Sin git / sin `.git` /
 `backfill_historico.bat` lo corre `--quiet`. Revisión adversarial del 12/11
 (10 hallazgos, todos con test). Regresión: `tests/test_repo_sano.py` (repo
 git real en tmp).
+
+## Versiones mezcladas entre PCs (10/12) — nunca bajar de versión, un proceso = una versión
+
+El desk mandó dos capturas de la barra: la plantilla de una versión con el
+JavaScript de otra, y al rato al revés; "cuando otro abre la app en su PC se
+me ve mal". Dos causas, las dos de tener el clon (con su `.git`) en OneDrive:
+
+**1. Una PC le bajaba la versión a todas** (`backend/tools/repo_sano.py`). El
+`.git` viaja por OneDrive igual que los archivos, pero no al mismo tiempo: una
+PC puede tener ya los archivos de la versión nueva (los trajo OneDrive desde
+la PC que hizo `git pull`) y todavía el repositorio de la anterior. Para ESA
+PC los archivos nuevos "difieren del repo", y el paso 1 de `repo_sano` los
+devolvía a la versión VIEJA — que OneDrive repartía a todas, la que había
+actualizado incluida, y cada arranque de cada PC volvía a tirar para su lado.
+- **Sólo se restaura desde un repositorio que tiene la última versión**:
+  `referencia(root)` = `git ls-remote origin refs/heads/main` (un pedido de
+  ~1 s, tope `_RED_TIMEOUT_S` 8 s, SÓLO si hay algo que restaurar) y `al_dia`
+  si el HEAD local CONTIENE ese commit (es ése o uno posterior: la PC que
+  desarrolla). `atrasado` (HEAD viejo, u otra rama que no lo contiene) o
+  `sin_verificar` (sin red, GitHub bloqueado) → no se toca NADA y se explica
+  ("otra PC actualizó y OneDrive todavía está trayendo los archivos: cuando
+  termine, cerrá y volvé a abrir"). `--forzar` restaura igual. Un clon sin
+  remoto `origin` (copia suelta, tests) se comporta como siempre.
+  `REPO_RAMA_PRINCIPAL` cambia la rama de referencia (default `main`).
+- Los `git` del paso corren con `GIT_OPTIONAL_LOCKS=0` (`git status` ya no
+  reescribe `.git/index`: cada PC lo reescribía en cada arranque con los
+  mtimes de SU disco y OneDrive dejaba copias en conflicto adentro de `.git`)
+  y `GIT_TERMINAL_PROMPT=0`.
+- especies.py, lo que la app reescribe y los lanzadores siguen como estaban.
+- **La PC del desk se queda en `main`.** La rama de trabajo de Claude se
+  reescribe después de cada merge (squash + reinicio): un clon parado ahí
+  queda con commits que ya no existen y el próximo `git pull` choca (pasó el
+  10/12, conflicto en CLAUDE.md). Arreglo: `git merge --abort`, `git fetch
+  origin`, `git checkout -B main origin/main`.
+- Regresión: `tests/test_repo_sano.py` (un "GitHub" bare y dos clones: el
+  caso del 10/12, al día, adelantado, otra rama, sin red, `--forzar`, índice
+  intacto).
+
+**2. Una app abierta mezclaba versiones** (`backend/services/version_proceso.py`).
+El Python de un proceso está en memoria, pero las plantillas se releían del
+disco (Jinja `auto_reload`) y el CSS / JS se servían del disco: cuando los
+archivos cambiaban debajo, la app quedaba con el Python de una versión y el
+HTML / CSS / JS de otra (y una plantilla nueva que usa algo que el Python
+viejo no tiene es un 500 en todas las pantallas).
+- **Estáticos en memoria**: `foto_estaticos(STATIC_DIR)` al crear la app (860
+  KB, 20 archivos) y `_StaticInmutable.get_response` sirve de ahí (ETag, 304,
+  HEAD, mismo `Cache-Control` de siempre); lo que no está en la foto cae al
+  disco. `app.state.estaticos_foto`. Los archivos del add-in de Excel
+  (`/static/excel/*`) también: el `functions.js` que baja Excel es el de la
+  versión del server que lo atiende, y `/salud` compara el complemento de cada
+  Excel contra ESE (`version_proceso.estatico("excel/functions.js")` en
+  `salud._addin_version`), no contra el que haya en disco. **Quien necesite
+  leer un estático tal como se sirve usa `version_proceso.estatico(rel)`.**
+- **Plantillas fijas**: `templates.env.auto_reload = False` y el lifespan las
+  precarga TODAS en un thread (`precargar_plantillas`: 128; el cache de Jinja
+  es de 400). Sin la precarga, una plantilla usada por primera vez a las dos
+  horas se compilaría del disco de ese momento. De paso hay un test que
+  compila todas las plantillas.
+- **Vigilante** (`iniciar()` al EMPEZAR el lifespan, thread, cada `CADA_S` 45
+  s, marca `latido` `version`): foto del código al arrancar (los `.py` de la
+  raíz y `backend/` menos tests / tools / docs y sin los `.md`: tamaño, mtime
+  y huella blake2b; 288 archivos, 40 ms la foto y 2,5 ms cada comparación) y
+  `comparar` por CONTENIDO (OneDrive retoca fechas sin cambiar nada; un
+  archivo nuevo —copia en conflicto, temporal— no cuenta; uno del mismo
+  tamaño que no se puede leer en ese momento tampoco). Un cambio se avisa
+  cuando dura más de `_GRACIA_S` (20 s: una escritura a medias no cuenta) y
+  el aviso se retira si el disco vuelve a ser el del arranque. `estado()` →
+  `/market/health` lleva `reiniciar: true` (cartel fijo de `app.js
+  checkReinicio`: "La app se actualizó en esta PC · para tomar la versión
+  nueva hay que cerrarla y volver a abrirla", click = Salud) y `/salud` suma
+  «Versión de la app» (`salud._version`). Una edición a mano de `especies.py`
+  también lo dispara: a propósito, la ficha nueva recién entra al reiniciar.
+- **Desarrollo**: `OMS_RELOAD=1` (uvicorn `--reload`) o `APP_VERSION_FIJA=0`
+  vuelven a leer plantillas y estáticos del disco en cada pedido. **Si
+  trabajás una plantilla o un CSS con un server de prueba (`dev_ticks`,
+  Playwright), arrancalo con `APP_VERSION_FIJA=0` o reinicialo después de
+  cada cambio**: sin eso vas a ver la versión del arranque.
+- Queda afuera: un módulo de Python que el proceso importa por primera vez
+  DESPUÉS de que el disco cambió se carga con el código nuevo (los imports
+  perezosos); para ese momento el cartel de reinicio ya está en pantalla. Y
+  una app que ARRANCA con OneDrive a medio traer la versión corre lo que haya:
+  `repo_sano` lo avisa en la ventana, pero no hay con qué saber qué falta.
+- Si el desk quiere que cada PC se actualice sola al abrir (sin esperar a
+  OneDrive ni a que alguien haga `git pull`): es `REPO_AUTOPULL=1`, hoy
+  apagado porque todas las PCs escribirían el `.git` compartido. La salida de
+  fondo es un clon LOCAL por PC (fuera de OneDrive, como en las Mac) con los
+  archivos compartidos (secrets, auth_store, data/, certs/) en la carpeta de
+  OneDrive: cambia cómo trabaja el desk con `especies.py`, se decide con ellos.
+- Regresión: `tests/test_version_proceso.py` + caso `reiniciar` de
+  `tests/ui_shell_harness.cjs`.
 
 ## Estado por máquina fuera de OneDrive (15/10)
 
