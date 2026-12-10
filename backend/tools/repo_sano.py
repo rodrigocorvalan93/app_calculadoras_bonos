@@ -12,7 +12,9 @@ Corre en el .bat DESPUÉS del pre-flight de OneDrive (los archivos ya están
 bajados) y ANTES de pip / uvicorn, con la biblioteca estándar sola:
 
   1. `git status` del clon: los archivos VERSIONADOS que difieren del repo
-     (HEAD) se restauran con `git checkout` — menos los PROTEGIDOS:
+     (HEAD) se restauran con `git checkout` — SÓLO si el repositorio de esta
+     PC tiene la última versión de GitHub (ver "Nunca bajar de versión") y
+     menos los PROTEGIDOS:
      `especies.py` (lo edita el desk a mano: fichas nuevas), lo que la app
      reescribe a propósito (`bcra_data_backup.json`, `bymaprices.xlsx`) y
      los LANZADORES (`.bat` / `.command`: cmd.exe relee el .bat que está
@@ -36,6 +38,25 @@ bajados) y ANTES de pip / uvicorn, con la biblioteca estándar sola:
      roto: ahí hay que corregirlo en git). Nunca se restaura solo: puede
      tener trabajo del desk.
 
+Nunca bajar de versión (10/12). El `.git` viaja por OneDrive igual que los
+archivos, pero no al mismo tiempo: una PC puede tener ya los archivos de la
+versión nueva (los trajo OneDrive desde la PC que hizo `git pull`) y todavía
+el repositorio de la anterior. Para ESA PC los archivos nuevos "difieren del
+repo", y el paso 1 los devolvía a la versión VIEJA — que OneDrive repartía a
+todas las demás, la que había actualizado incluida (el 10/12 el desk veía la
+barra de una versión con el JavaScript de otra, y cambiaba cada vez que
+alguien abría la app). Ahora el paso 1 sólo restaura cuando el HEAD de esta
+PC CONTIENE el `main` de GitHub de este momento (`git ls-remote`, un pedido
+de ~1 s, sólo si hay algo que restaurar): ése es el único repositorio del que
+se puede decir "lo que difiere está roto". Si el HEAD está atrasado, es otra
+rama que no lo contiene o no se pudo consultar (sin red, GitHub bloqueado),
+no se toca nada y se explica: lo normal es que OneDrive esté a medio traer la
+versión nueva. `--forzar` restaura igual (a mano, sabiendo lo que se hace). Un
+clon sin remoto `origin` (una copia suelta, los tests) no tiene con qué
+comparar y se comporta como siempre. Los `git` de este paso corren con
+`GIT_OPTIONAL_LOCKS=0`: `git status` ya no reescribe `.git/index` en cada
+arranque de cada PC (era un conflicto de OneDrive asegurado).
+
 `REPO_AUTOPULL=1` (secrets.txt) suma un `git fetch` + fast-forward de la
 rama actual cuando el clon quedó limpio (lo que la app reescribe y el pull
 también trae se repone antes: la app lo vuelve a escribir); apagado por
@@ -47,6 +68,7 @@ un problema propio (sólo `--restaurar-especies` devuelve 1 si no pudo).
     python -m backend.tools.repo_sano               # lo que corre el .bat
     python -m backend.tools.repo_sano --listar      # sólo informar
     python -m backend.tools.repo_sano --restaurar-especies
+    python -m backend.tools.repo_sano --forzar      # restaurar aunque el repo no esté al día
 """
 from __future__ import annotations
 
@@ -94,12 +116,25 @@ def dir_conflictos() -> Path:
 
 
 # ── git ──────────────────────────────────────────────────────────────────────
+def _entorno_git() -> dict:
+    """Entorno de los `git` de este paso. `GIT_OPTIONAL_LOCKS=0`: `git status`
+    no reescribe `.git/index` para guardar los stat refrescados (el índice
+    viaja por OneDrive: cada PC lo reescribía en cada arranque con los mtimes
+    de SU disco y OneDrive dejaba copias en conflicto adentro de `.git`).
+    `GIT_TERMINAL_PROMPT=0`: un remoto que pida credenciales falla en vez de
+    dejar el lanzador esperando una respuesta que nadie va a tipear."""
+    env = dict(os.environ)
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    return env
+
+
 def _git(root: Path, *args: str, timeout: float = 60.0,
          run: Callable[..., "subprocess.CompletedProcess[bytes]"] = subprocess.run) -> Tuple[int, bytes, str]:
     """(returncode, stdout, stderr) de `git -C root …`; (-1, b"", motivo) si
     git no está o no contesta. Bytes: las rutas pueden traer cualquier cosa."""
     try:
-        r = run(["git", "-C", str(root), *args], capture_output=True, timeout=timeout)
+        r = run(["git", "-C", str(root), *args], capture_output=True, timeout=timeout, env=_entorno_git())
     except Exception as e:  # noqa: BLE001 — sin git / timeout
         return -1, b"", f"{type(e).__name__}: {e}"
     return r.returncode, r.stdout or b"", (r.stderr or b"").decode("utf-8", "replace").strip()
@@ -163,6 +198,63 @@ def estado(root: Path) -> Estado:
         else:
             est.modificados.append(ruta)
     return est
+
+
+# ── ¿el repositorio de esta PC tiene la última versión? ──────────────────────
+REMOTO = "origin"
+_RED_TIMEOUT_S = 8.0              # tope del pedido a GitHub (el lanzador no espera más que esto)
+AL_DIA, ATRASADO, SIN_VERIFICAR, SIN_REMOTO = "al_dia", "atrasado", "sin_verificar", "sin_remoto"
+
+
+def rama_principal() -> str:
+    return (os.getenv("REPO_RAMA_PRINCIPAL") or "main").strip() or "main"
+
+
+@dataclass
+class Referencia:
+    """Cómo está el HEAD de esta PC respecto del `main` del remoto AHORA.
+    `al_dia`: HEAD lo contiene (es ese commit o uno posterior: la PC que
+    desarrolla). `atrasado`: no lo contiene (HEAD viejo, u otra rama).
+    `sin_verificar`: no se pudo consultar. `sin_remoto`: el clon no tiene
+    `origin`."""
+    estado: str = SIN_VERIFICAR
+    local: str = ""               # HEAD de esta PC (sha corto)
+    remoto: str = ""              # main del remoto (sha corto)
+    motivo: str = ""
+
+    @property
+    def restaurable(self) -> bool:
+        """¿Se puede decir "lo que difiere de HEAD está roto"? Sólo con el
+        repositorio al día, o en un clon sin remoto (no hay otra versión)."""
+        return self.estado in (AL_DIA, SIN_REMOTO)
+
+
+def referencia(root: Path) -> Referencia:
+    ref = Referencia()
+    rc, out, _e = _git(root, "rev-parse", "--short", "HEAD", timeout=10.0)
+    ref.local = out.decode("ascii", "replace").strip() if rc == 0 else ""
+    rc, out, _e = _git(root, "remote", timeout=10.0)
+    remotos = out.decode("utf-8", "replace").split() if rc == 0 else []
+    if REMOTO not in remotos:
+        ref.estado = SIN_REMOTO
+        return ref
+    rama = rama_principal()
+    rc, out, err = _git(root, "ls-remote", "--quiet", REMOTO, f"refs/heads/{rama}", timeout=_RED_TIMEOUT_S)
+    campos = out.decode("ascii", "replace").split()
+    sha = campos[0] if rc == 0 and campos else ""
+    if not re.fullmatch(r"[0-9a-f]{40,64}", sha):
+        ref.motivo = (err.splitlines()[-1] if err else f"el remoto no tiene la rama {rama}")[:200]
+        return ref
+    ref.remoto = sha[:7]
+    # ¿Ese commit está en este repositorio, y HEAD lo contiene?
+    rc, _o, _e = _git(root, "cat-file", "-e", sha + "^{commit}", timeout=15.0)
+    if rc == 0:
+        rc, _o, _e = _git(root, "merge-base", "--is-ancestor", sha, "HEAD", timeout=30.0)
+        if rc == 0:
+            ref.estado = AL_DIA
+            return ref
+    ref.estado = ATRASADO
+    return ref
 
 
 def _nombre(ruta: str) -> Tuple[bool, str]:
@@ -396,6 +488,8 @@ def _main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--restaurar-especies", action="store_true",
                     help="reponer especies.py desde el repo (el actual se guarda en la carpeta local)")
     ap.add_argument("--quiet", action="store_true", help="sólo problemas")
+    ap.add_argument("--forzar", action="store_true",
+                    help="restaurar lo que difiere aunque el repositorio de esta PC no esté al día con GitHub")
     args = ap.parse_args(argv)
     root = Path(args.carpeta).resolve() if args.carpeta else default_root()
     say = (lambda m: None) if args.quiet else _say   # noqa: E731
@@ -419,7 +513,13 @@ def _main(argv: Optional[List[str]] = None) -> int:
 
     # 1) versionados que difieren del repo (menos protegidos, lo que la app escribe y los lanzadores)
     rutas = restaurables(est)
-    if rutas:
+    # Sólo se restaura desde un repositorio que tiene la última versión: con el
+    # `.git` atrasado, "difiere del repo" son los archivos NUEVOS que trajo
+    # OneDrive, y restaurarlos es bajarle la versión a todas las PCs.
+    ref = referencia(root) if rutas else Referencia(estado=AL_DIA)
+    if rutas and not ref.restaurable and not args.forzar:
+        _avisar_sin_restaurar(rutas, est, ref, args.listar)
+    elif rutas:
         if args.listar:
             _say(f"[repo] {len(rutas)} archivo(s) versionados difieren del repo (rama {est.rama}):")
             for r in rutas:
@@ -486,6 +586,30 @@ def _main(argv: Optional[List[str]] = None) -> int:
     if (os.getenv("REPO_AUTOPULL") or "0").strip() == "1" and not args.listar:
         _autopull(root, est, say)
     return 0
+
+
+def _avisar_sin_restaurar(rutas: List[str], est: Estado, ref: Referencia, listar: bool) -> None:
+    """Hay archivos que difieren del repositorio de esta PC y ese repositorio
+    no es la última versión (o no se pudo saber): no se toca nada. Dice qué
+    pasa y qué hacer, en criollo: lo lee quien abre la app."""
+    n = len(rutas)
+    muestra = ", ".join(rutas[:6]) + (" …" if n > 6 else "")
+    if ref.estado == ATRASADO:
+        _say(f"[repo] {n} archivo(s) del código son distintos a los del repositorio de esta PC (rama {est.rama}, "
+             f"versión {ref.local or '?'}), y ese repositorio NO es la última versión de GitHub "
+             f"({rama_principal()} {ref.remoto}): no toco nada.")
+        _say("[repo]   Lo normal: otra PC actualizó la app y OneDrive todavía está trayendo los archivos a ésta. "
+             "Cuando OneDrive diga \"al día\", cerrá esta ventana y volvé a abrir la app.")
+        _say("[repo]   Si esta es la PC que actualiza: git pull.")
+    else:
+        _say(f"[repo] {n} archivo(s) del código son distintos a los del repositorio de esta PC (rama {est.rama}) y no "
+             f"pude consultar GitHub para saber si ese repositorio está al día ({ref.motivo or 'sin respuesta'}): "
+             "no toco nada.")
+        _say("[repo]   Si la app arranca rara, esperá a que OneDrive termine de sincronizar y volvé a abrirla.")
+    _say(f"[repo]   Archivos: {muestra}")
+    if not listar:
+        _say("[repo]   Para dejarlos igual como los de este repositorio (sólo si sabés que es lo correcto): "
+             "python -m backend.tools.repo_sano --forzar")
 
 
 def _restaurar_especies(root: Path, especies: Path, est: Estado, say: Callable[[str], None]) -> int:
