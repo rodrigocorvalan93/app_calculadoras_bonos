@@ -860,6 +860,69 @@ ser el cálculo (plazo 10 s + reintento 20 s): es un JS anterior en caché o
 Excel que no carga el runtime. Regresión: `tests/test_excel_salud.py`
 (handshake TLS real contra `TlsBridge` con certificados de `https_local`).
 
+## Add-in de Excel — el snapshot baja por diferencias (10/12, v29)
+
+Cada Excel abierto bajaba `/excel/v1/snapshot` ENTERO en cada sondeo: ~548 KB
+(48 KB gzip) con ~2.000 símbolos, de los que entre dos sondeos cambian pocos.
+Desde v29 el primero es completo y después viaja sólo lo que cambió.
+
+- **Contrato**: `GET /excel/v1/snapshot?since=<seq>&ts=<ts>` (los dos campos
+  del último snapshot que recibió el cliente; el `ts` porque dos armados
+  pueden compartir seq y un proceso reiniciado puede volver a pasar por la
+  misma). Respuesta `{"seq", "ts", "delta": true, "base", "base_ts", "quotes",
+  "extras", <secciones que cambiaron>, "drop": […]}`. Cada fila va ENTERA
+  (`_q`) y reemplaza a la anterior. Sin `since` (complementos ≤ v28 en caché)
+  y con `?codes=` responde el completo de siempre, byte a byte.
+- **Server** (`routes/excel.py`, "Snapshot por diferencias"): UNA generación
+  por ventana (`_Gen`: barrido del store + secciones chicas; misma regla
+  `_MIN_BUILD_INTERVAL` / `_STALE_TTL`; vive en `_cache[""]`). De ahí salen el
+  completo (perezoso: el JSON grande se arma sólo si alguien lo pide) y los
+  deltas, cacheados por base y ya gzipeados (`_DELTA_BASES_MAX` 16). `_bases`
+  (600) recuerda las generaciones entregadas. Lo ya armado se responde desde
+  el event loop (`_delta_entry(…, solo_cache=True)`: sólo lookups); el armado
+  va al executor.
+- **Cae al completo**, con el motivo en el header `X-OMS-Snap:
+  completo:<motivo>` (sólo en pedidos con `since`): `sin_base` (falta o no
+  parsea), `desconocida` / `vieja` (no la entregó este proceso o salió de
+  `_bases`), `reinicio` (la seq volvió a empezar), `restore` (entraron
+  símbolos en seq 0: sube la `epoca`) y `grande` (cambió más de
+  `_DELTA_MAX_FRAC` = la mitad del store, con piso `_DELTA_MIN_FILAS`).
+- **Invariantes**: la seq se lee ANTES que los símbolos (un tick que entra
+  durante el barrido vuelve a viajar: repetido, nunca perdido); el delta
+  fusionado sobre su base da EXACTAMENTE el completo de la generación (test de
+  propiedad con tandas al azar); las secciones chicas se comparan por bytes
+  serializados y viajan sólo si cambiaron (una que deja de existir va en
+  `drop`); una sección nueva en `_secciones` viaja sola salvo que su nombre
+  choque con `DELTA_META` del cliente. Un Excel que ya tiene la generación
+  vigente y vuelve con la seq adelantada recibe una nueva
+  (`_DELTA_REFRESCO_MIN` 0,5 s): con la ventana y el sondeo los dos en 1 s, un
+  solo Excel recibía un delta vacío de cada dos y las celdas se movían cada
+  2 s.
+- **Cliente** (`functions.js` v29): `baseDelta` / `snapUrl` / `recibir` en
+  `OMSFeed`; `snapFusionar(base, d)` es PURA (devuelve un snapshot nuevo: con
+  fusión en el lugar la hoja cruda perdía un delta que llegaba mientras Excel
+  escribía); un delta con otra base no se aplica y el pedido siguiente va
+  completo; completo periódico cada `FULL_EVERY_MS` (5 min); la salud se lee
+  del snapshot fusionado (un delta no repite `health` si no cambió).
+- Diagnóstico: `X-OMS-Snap` y `excel.delta_stats()`. Para forzar ventana
+  vencida en tests o bench: `excel._cache.pop("", None)`; `_delta_reset()`
+  olvida todo.
+- Medido (store de bench, 2.000 símbolos; máquina cargada, tres rondas A/B;
+  ms p50 · p95 · p99 y bytes crudo / gzip): delta warm 0,6-0,7 · 0,9-1,3 ·
+  1,3-2,4 (114 / 99 B); un símbolo por tick 2,4-2,5 · 4,4-4,8 · 5,1-6,3 (448 /
+  290 B); 30 símbolos por tick 2,6-3,1 · 4,2-6,4 · 5,6-7,8 (9.865 / 2.333 B,
+  contra 547.801 / 47.994 del completo). Ráfaga de 24 Excel con la ventana
+  vencida en cada onda: completo 50-56 · 85-108 · 94-140 y 1,16 MB por onda;
+  delta 20-28 · 37-67 · 43-84 y 56 KB por onda. Armado por ventana ~20 ms →
+  ~0,9 + ~0,6 ms. En el cliente, `JSON.parse` del completo 4,3 ms contra 0,26
+  de parse + fusión. `bench_tick` suma `excel_delta*`, `burst24_excel_delta` y
+  `burst24_excel_completo`.
+- Sin probar en un Excel real (no hay en el sandbox): de punta a punta se
+  probó con uvicorn real + `functions.js` en Node con fetch y gzip reales, 12 s
+  de ticks y un `restore` en el medio. Pendiente anotado: memoizar la sección
+  MAE por `mae_svc.snapshot_ts()` (con MAE prendido es la sección más pesada).
+- Regresión: `tests/test_excel_delta.py` + `tests/excel_delta_harness.cjs`.
+
 ## Add-in de Excel — patas calculadas en minúscula (15/10)
 
 Las fichas calculadas llevan sufijo en MINÚSCULA (`…v` = pata TAMAR de los
