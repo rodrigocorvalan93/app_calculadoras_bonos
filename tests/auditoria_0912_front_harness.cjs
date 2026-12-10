@@ -17,8 +17,12 @@
 "use strict";
 const fs = require("fs"), vm = require("vm"), path = require("path");
 const DIR = path.join(__dirname, "..", "backend", "static", "js");
-const chartsJs = fs.readFileSync(path.join(DIR, "charts.js"), "utf8");
-const appJs = fs.readFileSync(path.join(DIR, "app.js"), "utf8");
+// En Windows el checkout deja los .js con CRLF: los cortes por texto de este
+// harness usan anclas de varias líneas ("…{\n    ensureBox();"), así que se
+// normaliza a LF al leer (el CI de Windows fallaba sólo por eso).
+const leer = (f) => fs.readFileSync(path.join(DIR, f), "utf8").replace(/\r\n/g, "\n");
+const chartsJs = leer("charts.js");
+const appJs = leer("app.js");
 const out = {};
 const eq = (x, y) => (JSON.stringify(x) === JSON.stringify(y) ? true : { got: x, want: y });
 const flush = () => new Promise((r) => setImmediate(r));
