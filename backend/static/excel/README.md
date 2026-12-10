@@ -165,6 +165,21 @@ El server construye ese snapshot **una vez por segundo como máximo** y cachea
 los bytes: N libros = 1 build + N lookups. Con la pestaña/planilla quieta o el
 mercado cerrado no se transfiere nada más que el entero de la seq.
 
+Snapshot por diferencias (v29): sólo el **primer** snapshot baja completo
+(~548 KB, 48 KB comprimido). Los siguientes piden
+`/excel/v1/snapshot?since=<seq>&ts=<ts>` — la `seq` y el `ts` del snapshot que
+el add-in ya tiene — y el server responde `"delta": true` con las filas de los
+símbolos que cambiaron después de esa seq (cada fila entera) y las secciones
+chicas que cambiaron (`fx`, `futuros`, `cauciones`, `mae`, …; las que dejaron
+de existir van en `drop`); el add-in lo fusiona sobre lo que tiene. Con ~30
+especies moviéndose por segundo son ~9 KB (2 KB comprimido) por sondeo. Si el
+server no puede responder por diferencias (base desconocida o muy vieja, se
+reinició, entraron símbolos restaurados del disco, cambió más de la mitad del
+mercado) manda el snapshot completo de siempre y el add-in lo reemplaza
+entero; además cada 5 minutos se vuelve a bajar todo por las dudas. Sin
+`since` (add-ins ≤ v28 que quedaron en la caché de Office, o `?codes=`) la
+respuesta es la de siempre.
+
 Robustez del poller (v17): hay **un solo sondeo en vuelo** (un fetch colgado
 no acumula otros), cada request tiene timeout (8 s el seq, 20 s el snapshot)
 y los errores seguidos aplican backoff exponencial hasta 30 s. Aunque el seq

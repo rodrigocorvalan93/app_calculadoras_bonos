@@ -8,10 +8,17 @@ live, con la misma metodología que usó la auditoría:
   tick   UN update del store antes de cada request (la seq avanza; las
          métricas por precio siguen calientes: es el tick típico de la rueda,
          no un repricing masivo)
-  delta  /mercado/rows con 1 y 30 filas cambiadas (since/order válidos)
+  delta  /mercado/rows con 1 y 30 filas cambiadas (since/order válidos), y el
+         snapshot de Excel por diferencias (`excel_delta*`: mismo pedido
+         repetido, y 1 / 30 símbolos cambiados con la ventana vencida = una
+         generación + un delta por pedido, el peor caso)
   burst  N ondas × C clientes simultáneos con el MISMO tick (24 pestañas):
          p95 por request, duración de la onda y retraso del event loop medido
-         con un heartbeat de 1 ms
+         con un heartbeat de 1 ms. `excel` = el snapshot completo con la
+         ventana natural de 1 s (como llegan los Excel ≤ v28); `excel_delta` /
+         `excel_completo` = 24 Excel con la misma base, 30 símbolos cambiados y
+         la ventana vencida en CADA onda (un armado por onda: el peor caso de
+         cada camino, comparables entre sí)
 
 Tiempos server-side: desde la entrada ASGI hasta el último byte del body
 (incluye espera de workers y compresión; excluye httpx). Bytes crudos y
@@ -286,17 +293,67 @@ async def correr(args) -> Dict[str, Any]:
                     full += r.headers.get("X-Full") == "1"
                 emitir(dict(label=f"delta_{cambios}", mode="tick", n=n, **_stats(ts), raw_bytes=len(r.content),
                             wire_bytes=round(statistics.mean(wire)), x_full=full, x_rows=r.headers.get("X-Rows")))
+
+        # Snapshot de Excel por diferencias (complemento v29): el Excel manda
+        # la base que tiene (seq + ts del último snapshot) y baja sólo lo que
+        # cambió. `_cache.pop("")` = venció la ventana de 1 s del server.
+        from backend.routes import excel as rx
+
+        def url_excel(base: Dict[str, Any]) -> str:
+            return f"/excel/v1/snapshot?since={base['seq']}&ts={base['ts']!r}"
+
+        async def base_excel(url: str = "/excel/v1/snapshot") -> Dict[str, Any]:
+            r = await ac.get(url)
+            r.raise_for_status()
+            d = r.json()
+            return {"seq": d["seq"], "ts": d["ts"]}
+
+        if "delta" in modos and hasattr(rx, "_delta_entry"):
+            xbase = await base_excel()
+            ts, wire = [], []
+            for i in range(n):                          # mismo pedido: el delta ya está armado
+                r = await ac.get(url_excel(xbase))
+                r.raise_for_status()
+                ts.append(r.extensions["ms"])
+                wire.append(r.extensions["wire"])
+            emitir(dict(label="excel_delta", mode="warm", n=n, **_stats(ts), raw_bytes=len(r.content),
+                        wire_bytes=round(statistics.mean(wire)), x_snap=r.headers.get("X-OMS-Snap")))
+            for cambios in (1, 30):
+                ts, wire, raw, tipos = [], [], [], {}
+                for i in range(n):
+                    for c in codes[:cambios]:
+                        store.update_from_md(syms.md_symbol(c, "24hs"), {"NV": 300000 + i})
+                    rx._cache.pop("", None)
+                    r = await ac.get(url_excel(xbase))
+                    r.raise_for_status()
+                    d = r.json()
+                    xbase = {"seq": d["seq"], "ts": d["ts"]}
+                    ts.append(r.extensions["ms"])
+                    wire.append(r.extensions["wire"])
+                    raw.append(len(r.content))
+                    k = r.headers.get("X-OMS-Snap", "?")
+                    tipos[k] = tipos.get(k, 0) + 1
+                emitir(dict(label=f"excel_delta_{cambios}", mode="tick", n=n, **_stats(ts),
+                            raw_bytes=round(statistics.mean(raw)), wire_bytes=round(statistics.mean(wire)), x_snap=tipos))
         if "burst" in modos:
             C, W = args.clients, args.waves
-            for modo in ("delta1", "delta30", "paneles", "excel", "curvas"):
+            rafagas = ["delta1", "delta30", "paneles", "excel", "curvas", "excel_completo"]
+            if hasattr(rx, "_delta_entry"):
+                rafagas.append("excel_delta")
+            for modo in rafagas:
                 ts, totales, lags, wires = [], [], [], []
+                if modo == "excel_delta":
+                    xbase = await base_excel()
                 for i in range(W):
                     since = store.seq()
-                    for c in codes[:30 if modo == "delta30" else 1]:
+                    for c in codes[:30 if modo in ("delta30", "excel_delta", "excel_completo") else 1]:
                         store.update_from_md(syms.md_symbol(c, "24hs"), {"NV": 200000 + i})
                     url_delta = f"/mercado/rows?curve={curva}&mas=1&since={since}&order={order}"
                     if modo.startswith("delta"):
                         urls = [url_delta] * C
+                    elif modo in ("excel_delta", "excel_completo"):
+                        rx._cache.pop("", None)
+                        urls = [url_excel(xbase) if modo == "excel_delta" else "/excel/v1/snapshot"] * C
                     elif modo == "excel":
                         urls = ["/excel/v1/snapshot"] * C
                     elif modo == "curvas":
@@ -325,6 +382,8 @@ async def correr(args) -> Dict[str, Any]:
                     await h
                     ts.extend(x[0] for x in res)
                     wires.append(sum(x[1] for x in res))
+                    if modo == "excel_delta":           # los 24 quedaron en la generación nueva (fuera de la medición)
+                        xbase = await base_excel(urls[0])
                 emitir(dict(label=f"burst{C}_{modo}", mode="tick", n=len(ts), waves=W, **_stats(ts),
                             wave_ms=_stats(totales), lag_ms=_stats(lags), wire_per_wave=round(statistics.mean(wires))))
     return {"curva": curva, "code": code, "resultados": filas}

@@ -10,6 +10,12 @@ Diseño:
   con la cantidad de usuarios.
 - Todo sale de caches en memoria (store del WS, fx, futuros, cauciones, MAE):
   cero I/O en el path de request → target p95 < 50 ms.
+- Desde el complemento v29 (10/12) el snapshot viaja POR DIFERENCIAS: el
+  add-in manda la base que tiene (`?since=<seq>&ts=<ts>`, los dos campos del
+  último snapshot que recibió) y el server responde sólo las filas cuyo
+  símbolo cambió después de esa seq, más las secciones chicas que cambiaron
+  (ver "Snapshot por diferencias" más abajo). Sin `since` responde el
+  snapshot completo de siempre, byte a byte (complementos ≤ v28 en caché).
 
 Auth: token POR USUARIO (header `X-OMS-Token` o `?token=`), habilitado/cortado
 por el superuser desde /admin. El gating corre en el middleware auth_guard de
@@ -24,7 +30,8 @@ import json
 import logging
 import threading
 import time
-from typing import Any, Dict, FrozenSet, Optional, Tuple
+from collections import deque
+from typing import Any, Deque, Dict, FrozenSet, Mapping, Optional, Tuple
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import PlainTextResponse, Response
@@ -53,7 +60,9 @@ _MIN_BUILD_INTERVAL = 1.0
 _STALE_TTL = 5.0
 _MAX_CACHE_ENTRIES = 32     # querys distintas de ?codes= reales son un puñado
 
-_cache: Dict[str, Tuple[int, float, bytes]] = {}
+# key "" (sin filtro) → la generación vigente (`_Gen`, ver "Snapshot por
+# diferencias"); key de `?codes=` → (seq, armado, JSON, gzip).
+_cache: Dict[str, Any] = {}
 _cache_lock = threading.Lock()
 # Un productor por key: `_cache_lock` protege el dict, no el build. Sin esto,
 # N libros que llegaban en la misma ventana con la entrada vencida
@@ -125,23 +134,58 @@ def _build(codes: Optional[FrozenSet[str]]) -> Dict[str, Any]:
                 if snap is not None:
                     quotes.setdefault(code, {})[plazo] = _q(snap)
     else:
-        for sym, snap in store.get_many(store.symbols()).items():
-            if snap is None:
-                continue
-            if sym.startswith("DLR/"):
-                continue                      # futuros: sección propia con tasas
-            parts = sym.split(" - ")
-            if len(parts) == 4 and parts[0] == "MERV":
-                code, plazo = parts[2], parts[3]
-                if code in ("PESOS", "DOLAR"):
-                    continue                  # cauciones: sección propia por plazo
-                if plazo in ("CI", "24hs"):
-                    quotes.setdefault(code, {})[plazo] = _q(snap)
-                    continue
-            extras[sym] = _q(snap)            # índices y símbolos crudos no estándar
+        quotes, extras, _n = _quotes_de(store.get_many(store.symbols()))
 
     out: Dict[str, Any] = {"seq": seq, "ts": time.time(),
                            "quotes": quotes, "extras": extras}
+    out.update(_secciones())
+    return out
+
+
+def _clasificar(sym: str) -> Optional[Tuple[Optional[str], str]]:
+    """Dónde viaja un símbolo del store en el snapshot: (especie, plazo) → fila
+    de `quotes`; (None, símbolo) → `extras` (índices y símbolos crudos no
+    estándar); None → no viaja suelto (futuros y cauciones tienen sección
+    propia). UNA regla para el snapshot completo y para el delta."""
+    if sym.startswith("DLR/"):
+        return None                           # futuros: sección propia con tasas
+    parts = sym.split(" - ")
+    if len(parts) == 4 and parts[0] == "MERV":
+        code, plazo = parts[2], parts[3]
+        if code in ("PESOS", "DOLAR"):
+            return None                       # cauciones: sección propia por plazo
+        if plazo in ("CI", "24hs"):
+            return code, plazo
+    return None, sym
+
+
+def _quotes_de(snaps: Mapping[str, Optional[mds.MarketSnapshot]],
+               desde: Optional[int] = None) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Any], int]:
+    """(quotes, extras, filas) de un barrido del store. Con `desde`, sólo los
+    símbolos cuya seq es MAYOR (los que cambiaron después de esa secuencia):
+    cada fila va ENTERA (`_q`), así en el delta reemplaza a la anterior."""
+    quotes: Dict[str, Dict[str, Any]] = {}
+    extras: Dict[str, Any] = {}
+    n = 0
+    for sym, snap in snaps.items():
+        if snap is None or (desde is not None and snap.seq <= desde):
+            continue
+        donde = _clasificar(sym)
+        if donde is None:
+            continue
+        n += 1
+        code, plazo = donde
+        if code is None:
+            extras[plazo] = _q(snap)
+        else:
+            quotes.setdefault(code, {})[plazo] = _q(snap)
+    return quotes, extras, n
+
+
+def _secciones() -> Dict[str, Any]:
+    """Secciones chicas del snapshot (fx, mayorista, a3500, bna, macro,
+    futuros, cauciones, MAE, salud), en el orden de siempre."""
+    out: Dict[str, Any] = {}
     # Secciones livianas (siempre van, con o sin filtro ?codes=). Cada una es
     # failure-silent: un hiccup de una fuente no debe dejar sin datos al resto.
     try:
@@ -235,7 +279,7 @@ def _snapshot_vigente(codes_key: str) -> Optional[Tuple[bytes, Optional[bytes]]]
     now = time.monotonic()
     with _cache_lock:
         ent = _cache.get(codes_key)
-    if ent is not None:
+    if isinstance(ent, tuple):
         seq_b, at, body, gz = ent
         if (now - at) < _MIN_BUILD_INTERVAL or (seq_b == cur_seq and (now - at) < _STALE_TTL):
             return body, gz
@@ -245,11 +289,338 @@ def _snapshot_vigente(codes_key: str) -> Optional[Tuple[bytes, Optional[bytes]]]
 _GZIP_LEVEL = 5
 
 
+def _dumps(obj: Any) -> bytes:
+    """El JSON compacto de siempre (mismas opciones en el snapshot completo,
+    en cada sección suelta y en el delta: los bytes tienen que coincidir)."""
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
+
+
+# ── Snapshot por diferencias (complemento v29, 10/12) ────────────────────────
+# El snapshot completo son ~548 KB (48 KB gzip) y casi nada cambia entre dos
+# sondeos. El add-in manda la base que tiene — `seq` y `ts` del último snapshot
+# que recibió — y recibe sólo lo que cambió desde ahí, que fusiona sobre lo
+# suyo. Piezas:
+#
+# - GENERACIÓN (`_Gen`): UN barrido del store + las secciones chicas por
+#   ventana (la misma ventana de siempre: `_MIN_BUILD_INTERVAL` / `_STALE_TTL`).
+#   De ahí salen las dos respuestas: el snapshot completo (perezoso: el JSON de
+#   ~548 KB y su gzip se arman sólo si alguien lo pide — con todos los Excel en
+#   v29, casi nunca) y los deltas contra cada base. La generación vigente vive
+#   en `_cache[""]`, la key del snapshot sin filtro. Un Excel que ya tiene la
+#   vigente y vuelve con la seq más adelante no espera otra ventana: se arma la
+#   siguiente (`_DELTA_REFRESCO_MIN`; ver `_delta_entry`).
+# - BASE: toda respuesta (completa o delta) deja al cliente parado en una
+#   generación; se identifica con (seq, ts) y queda anotada en `_bases`. Un
+#   `since` que no está ahí no lo entregó este proceso (reinicio, otro server)
+#   o ya es demasiado viejo → snapshot completo.
+# - FILAS: viajan las de los símbolos con `MarketSnapshot.seq` > seq de la
+#   base. La seq se lee ANTES que los símbolos: un tick que entra durante el
+#   barrido queda con seq mayor y vuelve a viajar en el delta siguiente
+#   (repetido, nunca perdido). Cada fila va entera (`_q`) y reemplaza a la
+#   anterior: un campo que pasó a no tener dato simplemente no está.
+# - SECCIONES chicas: sólo las que cambiaron de contenido desde la base
+#   (se comparan los bytes ya serializados; `sec_rev` = generación del último
+#   cambio). Medido: fx + mayorista + a3500 + bna + macro + futuros +
+#   cauciones son ~13,5 KB (2,7 KB gzip) y MAE, con la API prendida, bastante
+#   más; mandarlas siempre era más que las cotizaciones del delta. Una sección
+#   que deja de existir (p. ej. `health`) viaja en `drop`.
+# - RESTORE: `store.restore()` repone símbolos con seq 0, que ningún delta
+#   puede llevar (0 nunca es mayor que la base). Sin restore, el conjunto de
+#   símbolos en seq 0 sólo se achica (un tick los saca); si en un barrido
+#   aparece uno que no estaba, hubo un restore y sube la `epoca`: las bases
+#   anteriores van a snapshot completo.
+# - CACHE: los deltas se guardan en la generación por base, ya gzipeados (N
+#   Excel con el mismo `since` = un armado); a lo sumo `_DELTA_BASES_MAX` por
+#   generación y se van con ella.
+_GEN_KEY = ""                 # key de `_cache` donde vive la generación vigente
+_BASES_MAX = 600              # generaciones recordadas como base (≥ 10 min a 1/s)
+_DELTA_BASES_MAX = 16         # deltas (bases distintas) guardados por generación
+_DELTA_MAX_FRAC = 0.5         # cambió más de la mitad del store → conviene el completo…
+_DELTA_MIN_FILAS = 64         # …salvo que sean pocas filas en términos absolutos
+_TS_TOL = 5e-4                # el `ts` vuelve del cliente como texto: se compara con tolerancia
+_DELTA_REFRESCO_MIN = 0.5     # piso entre generaciones cuando el que pide ya tiene la vigente
+
+_GRANDE: Tuple[None, None] = (None, None)      # marca en `_Gen.deltas`: "para esta base, el completo"
+
+
+class _Gen:
+    """Una foto del store (referencias a los snapshots, que son copy-on-write)
+    y de las secciones chicas, de la que salen el snapshot completo y los
+    deltas de esa ventana."""
+
+    __slots__ = ("rev", "seq", "ts", "at", "epoca", "store", "snaps", "secs", "sec_json",
+                 "sec_rev", "idas", "full", "deltas", "lock_full", "lock_delta")
+
+    def __init__(self, rev: int, seq: int, ts: float, epoca: int, store: Any,
+                 snaps: Mapping[str, Optional[mds.MarketSnapshot]], secs: Dict[str, Any],
+                 sec_json: Dict[str, bytes], sec_rev: Dict[str, int], idas: Dict[str, int]) -> None:
+        self.rev, self.seq, self.ts, self.epoca, self.store = rev, seq, ts, epoca, store
+        self.at = time.monotonic()
+        self.snaps, self.secs, self.sec_json = snaps, secs, sec_json
+        self.sec_rev, self.idas = sec_rev, idas
+        self.full: Optional[Tuple[bytes, Optional[bytes]]] = None
+        self.deltas: Dict[int, Tuple[Optional[bytes], Optional[bytes]]] = {}
+        self.lock_full = threading.Lock()
+        self.lock_delta = threading.Lock()
+
+    def completo(self) -> Tuple[bytes, Optional[bytes]]:
+        """(JSON, gzip) del snapshot completo: el mismo dict y el mismo orden
+        de claves que `_build(None)`. Un armado por generación."""
+        ent = self.full
+        if ent is None:
+            with self.lock_full:
+                ent = self.full
+                if ent is None:
+                    quotes, extras, _n = _quotes_de(self.snaps)
+                    data: Dict[str, Any] = {"seq": self.seq, "ts": self.ts,
+                                            "quotes": quotes, "extras": extras}
+                    data.update(self.secs)
+                    body = _dumps(data)
+                    gz = gzip.compress(body, _GZIP_LEVEL) if len(body) >= 1024 else None
+                    ent = self.full = (body, gz)
+                    _DELTA_STATS["completos_armados"] += 1
+        return ent
+
+    def delta(self, base: Tuple[int, int, float, int]) -> Optional[Tuple[bytes, bytes]]:
+        """(JSON, gzip) de lo que cambió desde `base` (una entrada de `_bases`)
+        hasta esta generación; None si conviene el snapshot completo."""
+        rev = base[0]
+        ent = self.deltas.get(rev)
+        if ent is None:
+            with self.lock_delta:
+                ent = self.deltas.get(rev)
+                if ent is None:
+                    body = _delta_body(self, base)
+                    ent = _GRANDE if body is None else (body, gzip.compress(body, _GZIP_LEVEL))
+                    while len(self.deltas) >= _DELTA_BASES_MAX:
+                        self.deltas.pop(next(iter(self.deltas)))
+                    self.deltas[rev] = ent
+                    _DELTA_STATS["deltas_armados"] += 1
+        return None if ent is _GRANDE else ent      # type: ignore[return-value]
+
+
+def _delta_body(g: _Gen, base: Tuple[int, int, float, int]) -> Optional[bytes]:
+    """JSON del delta base → `g`. Aplicado sobre el snapshot completo de la
+    base da exactamente el completo de `g`: filas de los símbolos que cambiaron
+    (enteras), secciones cuyo contenido cambió y, en `drop`, las que ya no
+    están. None = demasiadas filas: sale más barato el completo compartido."""
+    b_rev, b_seq, b_ts, _epoca = base
+    if b_rev == g.rev:
+        quotes, extras, n = {}, {}, 0        # el cliente ya está en esta generación
+    else:
+        quotes, extras, n = _quotes_de(g.snaps, b_seq)
+    if n > _DELTA_MIN_FILAS and n > len(g.snaps) * _DELTA_MAX_FRAC:
+        return None
+    partes = [_dumps({"seq": g.seq, "ts": g.ts, "delta": True, "base": b_seq, "base_ts": b_ts,
+                      "quotes": quotes, "extras": extras})[:-1]]
+    for nombre, cuerpo in g.sec_json.items():
+        if g.sec_rev.get(nombre, g.rev) > b_rev:
+            partes.append(b"," + _dumps(nombre) + b":" + cuerpo)
+    idas = [nombre for nombre, r in g.idas.items() if r > b_rev]
+    if idas:
+        partes.append(b',"drop":' + _dumps(idas))
+    partes.append(b"}")
+    return b"".join(partes)
+
+
+_gen_lock = threading.Lock()                  # un armado de generación a la vez
+_gen_estado: Dict[str, Any] = {"rev": 0, "epoca": 0, "ts": 0.0, "store": None, "z": frozenset(),
+                               "sec_json": {}, "sec_rev": {}, "idas": {}}
+_bases: Deque[Tuple[int, int, float, int]] = deque(maxlen=_BASES_MAX)   # (rev, seq, ts, epoca)
+_bases_lock = threading.Lock()
+# Contadores del proceso (diagnóstico y tests): generaciones armadas, cuántos
+# JSON completos / deltas se ARMARON y qué se sirvió a los pedidos con `since`.
+_DELTA_STATS: Dict[str, Any] = {"generaciones": 0, "completos_armados": 0, "deltas_armados": 0,
+                                "deltas": 0, "completos": 0, "motivos": {}}
+
+
+def delta_stats() -> Dict[str, Any]:
+    """Copia de los contadores del snapshot por diferencias."""
+    d = dict(_DELTA_STATS)
+    d["motivos"] = dict(d["motivos"])
+    return d
+
+
+def _delta_reset() -> None:
+    """Olvida generación, bases y contadores (tests / bench)."""
+    with _gen_lock:
+        with _cache_lock:
+            _cache.pop(_GEN_KEY, None)
+        with _bases_lock:
+            _bases.clear()
+        _gen_estado.update(store=None, z=frozenset(), sec_json={}, sec_rev={}, idas={})
+        _DELTA_STATS.update(generaciones=0, completos_armados=0, deltas_armados=0,
+                            deltas=0, completos=0, motivos={})
+
+
+def _gen_vigente() -> Optional[_Gen]:
+    """La generación cacheada si sigue valiendo: misma regla que el snapshot
+    de siempre (ventana mínima de armado, o misma seq dentro del TTL de
+    quietud). Sólo lookups: se puede llamar desde el event loop."""
+    store = mds.get_store()
+    cur_seq = store.seq()
+    now = time.monotonic()
+    with _cache_lock:
+        g = _cache.get(_GEN_KEY)
+    if isinstance(g, _Gen) and g.store is store:
+        edad = now - g.at
+        if edad < _MIN_BUILD_INTERVAL or (g.seq == cur_seq and edad < _STALE_TTL):
+            return g
+    return None
+
+
+def _gen_nueva() -> _Gen:
+    """Barre el store y arma las secciones chicas. Corre bajo `_gen_lock`."""
+    st = _gen_estado
+    store = mds.get_store()
+    seq = store.seq()                          # ANTES de leer los símbolos (ver arriba)
+    snaps = store.get_many(store.symbols())
+    # (seq, ts) identifica la generación: el ts nunca se repite ni queda a
+    # menos de 1 ms del anterior (el reloj de Windows puede no avanzar entre
+    # dos armados pegados, y `_base_de` compara con tolerancia).
+    ts = st["ts"] = max(time.time(), st["ts"] + 1e-3)
+    secs = _secciones()
+    sec_json = {k: _dumps(v) for k, v in secs.items()}
+    z = frozenset(s for s, sn in snaps.items() if sn is not None and sn.seq == 0)
+    if st["store"] is not store:
+        # Otro store = otra numeración de seq: ninguna base anterior sirve.
+        with _bases_lock:
+            _bases.clear()
+        st["store"] = store
+        st["epoca"] += 1
+    elif not z <= st["z"]:
+        st["epoca"] += 1                       # apareció un símbolo en seq 0: hubo un restore
+    st["z"] = z
+    st["rev"] += 1
+    rev = st["rev"]
+    previo = st["sec_json"]
+    sec_rev, idas = dict(st["sec_rev"]), dict(st["idas"])
+    for k, cuerpo in sec_json.items():
+        if previo.get(k) != cuerpo:
+            sec_rev[k] = rev
+        idas.pop(k, None)
+    for k in previo:
+        if k not in sec_json:
+            sec_rev.pop(k, None)
+            idas[k] = rev
+    st.update(sec_json=sec_json, sec_rev=sec_rev, idas=idas)
+    g = _Gen(rev, seq, ts, st["epoca"], store, snaps, secs, sec_json, sec_rev, idas)
+    with _bases_lock:
+        _bases.append((rev, seq, ts, st["epoca"]))
+    _DELTA_STATS["generaciones"] += 1
+    return g
+
+
+def _gen_actual(reemplazar: Optional[_Gen] = None) -> _Gen:
+    """La generación vigente, armándola si venció (un armado por ventana: los
+    que llegan juntos esperan al productor y leen su resultado). `reemplazar`:
+    esa generación ya no sirve aunque siga en ventana (ver `_delta_entry`)."""
+    g = _gen_vigente()
+    if g is not None and g is not reemplazar:
+        return g
+    with _gen_lock:
+        g = _gen_vigente()
+        if g is not None and g is not reemplazar:
+            return g
+        g = _gen_nueva()
+        with _cache_lock:
+            if _GEN_KEY not in _cache and len(_cache) >= _MAX_CACHE_ENTRIES:
+                viejo = next(iter(_cache))
+                _cache.pop(viejo)
+                _build_locks.pop(viejo, None)
+            _cache[_GEN_KEY] = g
+        return g
+
+
+def _base_de(since: Optional[int], ts: Optional[float], g: _Gen
+             ) -> Tuple[Optional[Tuple[int, int, float, int]], str]:
+    """(base, "") si el cliente puede recibir un delta hasta `g`; si no
+    (None, motivo) y le toca el snapshot completo."""
+    if since is None or ts is None:
+        return None, "sin_base"                # `since` sin `ts`, o ilegibles
+    if since > g.seq:
+        return None, "reinicio"                # la seq volvió a empezar (o viene de otro server)
+    base = cerca = None
+    with _bases_lock:
+        mas_vieja = _bases[0][1] if _bases else None
+        for ref in reversed(_bases):           # la base de casi todos es de las últimas
+            if ref[1] != since:
+                continue
+            if ref[2] == ts:
+                base = ref
+                break
+            if cerca is None and abs(ref[2] - ts) < _TS_TOL:
+                cerca = ref
+    base = base or cerca
+    if base is None or base[0] > g.rev:
+        return None, ("vieja" if mas_vieja is not None and since < mas_vieja else "desconocida")
+    if base[3] != g.epoca:
+        return None, "restore"                 # entraron símbolos en seq 0 después de esa base
+    return base, ""
+
+
+def _cuenta(modo: str) -> None:
+    if modo == "delta":
+        _DELTA_STATS["deltas"] += 1
+    else:
+        _DELTA_STATS["completos"] += 1
+        m = _DELTA_STATS["motivos"]
+        motivo = modo.partition(":")[2]
+        m[motivo] = m.get(motivo, 0) + 1
+
+
+def _delta_entry(since: Optional[int], ts: Optional[float],
+                 solo_cache: bool = False) -> Optional[Tuple[bytes, Optional[bytes], str]]:
+    """(JSON, gzip, modo) para un pedido con `since`: modo "delta", o
+    "completo:<motivo>" cuando no se puede (o no conviene) responder por
+    diferencias — el cuerpo es entonces el snapshot completo de siempre.
+    `solo_cache`: sólo lo ya armado (None si falta algo): es el camino del
+    event loop, sin locks de armado ni trabajo."""
+    g = _gen_vigente() if solo_cache else _gen_actual()
+    if g is None:
+        return None
+    base, motivo = _base_de(since, ts, g)
+    if (base is not None and base[0] == g.rev and g.store.seq() != g.seq
+            and time.monotonic() - g.at >= _DELTA_REFRESCO_MIN):
+        # El cliente YA tiene esta generación y vuelve a preguntar porque la
+        # seq avanzó: pasó su segundo de sondeo. La ventana de 1 s se mide
+        # desde el armado y el sondeo también es de 1 s, así que por unos ms
+        # la generación seguía "vigente" un sondeo de cada dos (medido con un
+        # solo Excel: delta vacío / delta con datos, alternados — las celdas
+        # se movían cada 2 s). Se arma una nueva; sigue siendo ~1 por segundo
+        # (un cliente sólo está parado en la generación vigente si nadie armó
+        # otra desde su sondeo anterior).
+        if solo_cache:
+            return None
+        g = _gen_actual(g)
+        base, motivo = _base_de(since, ts, g)
+    if base is not None:
+        if solo_cache:
+            ent = g.deltas.get(base[0])
+            if ent is None:
+                return None
+        else:
+            ent = g.delta(base) or _GRANDE
+        if ent is not _GRANDE:
+            _cuenta("delta")
+            return ent[0], ent[1], "delta"     # type: ignore[return-value]
+        motivo = "grande"
+    full = g.full if solo_cache else g.completo()
+    if full is None:
+        return None
+    _cuenta("completo:" + motivo)
+    return full[0], full[1], "completo:" + motivo
+
+
 def _snapshot_entry(codes_key: str) -> Tuple[bytes, Optional[bytes]]:
     """(JSON, JSON gzip) del snapshot: UN build y UNA compresión por ventana.
     Antes se memoizaba sólo el JSON y GZipMiddleware lo comprimía en cada
     request (537 KB → 22 KB, ~5 ms): 24 libros bajando a la vez, p95 102 ms;
     con el gzip memoizado, 33 ms (auditoría 30/09)."""
+    if not codes_key:
+        # Sin filtro: sale de la generación de la ventana (la misma de la que
+        # salen los deltas), con los bytes de siempre.
+        return _gen_actual().completo()
     ent = _snapshot_vigente(codes_key)
     if ent is not None:
         return ent
@@ -361,17 +732,44 @@ def _json_gz_response(body: bytes, gz: Optional[bytes], request: Request) -> Res
     return Response(content=body, media_type="application/json", headers=headers)
 
 
+def _num_qs(v: Optional[str], tipo: type) -> Any:
+    """`since` / `ts` del query como número finito, o None (nunca un 422: un
+    valor ilegible es "no sé qué base tenés" → snapshot completo)."""
+    try:
+        n = tipo(str(v).strip())
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return n if (n == n and abs(n) < 1e18) else None
+
+
 @router.get("/v1/snapshot")
 async def snapshot(request: Request,
-                   codes: str = Query("", description="Filtro opcional: ESPECIES separadas por coma")) -> Response:
+                   codes: str = Query("", description="Filtro opcional: ESPECIES separadas por coma"),
+                   since: Optional[str] = Query(None, description="`seq` del snapshot que ya tiene el cliente"),
+                   ts: Optional[str] = Query(None, description="`ts` de ese mismo snapshot")) -> Response:
+    """Snapshot para el add-in. Sin `since`: el completo de siempre. Con
+    `since` + `ts` (complemento v29+): sólo lo que cambió desde esa base —
+    `"delta": true`, `base` / `base_ts` = la base sobre la que se fusiona — o
+    el completo si esa base no sirve (header `X-OMS-Snap: completo:<motivo>`)."""
     key = ",".join(sorted({c.strip().upper() for c in codes.split(",") if c.strip()}))
+    loop = asyncio.get_running_loop()
+    if since is not None and not key:
+        s, t = _num_qs(since, int), _num_qs(ts, float)
+        # Lo ya armado se responde acá mismo (lookups): N Excel con la misma
+        # base son un armado en el pool y N−1 respuestas sin pasar por él.
+        ent = _delta_entry(s, t, True)
+        if ent is None:
+            ent = await loop.run_in_executor(None, _delta_entry, s, t)
+        resp = _json_gz_response(ent[0], ent[1], request)
+        resp.headers["X-OMS-Snap"] = ent[2]
+        return resp
     # Al executor: el build de un cache-miss recorre ~2k símbolos del store +
     # fx + futuros + cauciones + MAE y hace un json.dumps de cientos de KB
     # (~40-120 ms GIL-bound). Corriendo inline en el handler async, cada
     # libro con `?codes=` propio (throttle POR key) congelaba el event loop
     # — y con él /market/seq y todos los paneles live de la web — hasta
     # varias veces por segundo. El hit del cache sigue siendo sub-ms.
-    body, gz = await asyncio.get_running_loop().run_in_executor(None, _snapshot_entry, key)
+    body, gz = await loop.run_in_executor(None, _snapshot_entry, key)
     return _json_gz_response(body, gz, request)
 
 
