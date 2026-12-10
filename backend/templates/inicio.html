@@ -22,10 +22,14 @@
     {% include "partials/inicio_hoy.html" %}
   </div>
 
-  {# UNA request por tick para todo el resumen (seq_cached en el server: N
-     pestañas comparten el render). data-flash-scope: diff de celdas post-swap. #}
-  <div id="inicio-body" data-flash-scope
-       hx-get="/inicio/body" hx-trigger="md-update from:body, every 30s" hx-swap="innerHTML">
+  {# Por tick, UN pedido chico: app.js manda las huellas de las tarjetas que
+     hay en pantalla a `data-cards` y reemplaza sólo las que cambiaron
+     (data-cards-scope: "paneles live por TARJETAS"; el server arma todo una
+     vez por tick para todas las pestañas). El cuerpo entero (`hx-get`) queda
+     para el respaldo cada 30 s y el `refresh` de red de seguridad, y también
+     se aplica por tarjeta. data-flash-scope: flashes de las celdas que cambian. #}
+  <div id="inicio-body" data-flash-scope data-cards-scope data-cards="/inicio/body/tarjetas"
+       hx-get="/inicio/body" hx-trigger="md-update from:body, every 30s, refresh" hx-swap="innerHTML">
     {% include "partials/inicio_body.html" %}
   </div>
 

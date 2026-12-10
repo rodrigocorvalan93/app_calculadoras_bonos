@@ -20,9 +20,12 @@ todos.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from markupsafe import Markup
 
 from backend.services import cauciones, dolares, equities, futuros, historico, mae, riesgo_pais
 
@@ -398,3 +401,74 @@ def resumen(plazo: str = "24hs") -> Dict[str, Any]:
     # `tc` y no `fx`: en el template `fx` es el módulo de macros (_fx_macros).
     return {"plazo": plazo, "tc": tipos_de_cambio(summary), "tasas": tasas(),
             "mercado": mercado(summary), "futuros": futuros_rows(), "lideres": lideres()}
+
+
+# ── tarjetas con identidad y huella (actualización por tarjeta, 10/12) ───────
+# Cada tarjeta de la página sale del template con `data-card` (su identidad:
+# "tc", "tasas", "globales", …) y `data-h` (huella del HTML que lleva adentro).
+# El navegador reemplaza sólo las tarjetas cuya huella cambió; el server usa la
+# misma idea para no volver a pasar por Jinja la tarjeta cuyos DATOS no
+# cambiaron desde el render anterior (`_HECHAS`, una entrada por tarjeta).
+HUELLA_BYTES = 6                      # 12 hex: sobra para 12 tarjetas por tick
+
+
+def huella(cuerpo: Any, cls: str = "") -> str:
+    """Huella del contenido de una tarjeta: blake2b del HTML ya renderizado (y
+    de sus clases). Determinística entre procesos y reinicios: la misma tarjeta
+    con los mismos datos da la misma huella en cualquier instancia."""
+    h = hashlib.blake2b(digest_size=HUELLA_BYTES)
+    h.update(str(cls).encode("utf-8"))
+    h.update(b"\0")
+    h.update(str(cuerpo).encode("utf-8"))
+    return h.hexdigest()
+
+
+# id → (datos, clases, huella, html) del último render de esa tarjeta. Los
+# datos son listas / dicts NUEVOS en cada armado (`resumen`, `tarjetas_bonos`):
+# guardar la referencia no los expone a una mutación posterior. Las
+# asignaciones son atómicas (dos renders simultáneos a lo sumo repiten uno).
+_HECHAS: Dict[str, Tuple[Any, str, str, Markup]] = {}
+hechas_stats: Dict[str, int] = {"reusadas": 0, "renderizadas": 0}
+
+
+class Tarjetas:
+    """Las tarjetas de UN render de `partials/inicio_body.html`, en el orden de
+    la página: `items` = [(id, huella, html)]. El template la recibe como `tj`
+    y la macro `tarjeta` le pregunta por cada una:
+
+      previa(id, datos, cls)  → el HTML del render anterior si los datos de la
+                                tarjeta son IGUALES (sin pasar por Jinja), o None
+      huella(cuerpo, cls)     → la huella del contenido recién renderizado
+      anotar(id, datos, cls, h, html) → guarda la tarjeta nueva
+
+    Vale porque el HTML de una tarjeta es función pura de sus datos (filtros y
+    macros sin estado): si una tarjeta pasa a depender de otra cosa, eso va en
+    los `datos` que la macro le pasa."""
+    __slots__ = ("items",)
+
+    def __init__(self) -> None:
+        self.items: List[Tuple[str, str, str]] = []
+
+    def previa(self, id: str, datos: Any, cls: str = "") -> Optional[Markup]:
+        ent = _HECHAS.get(id)
+        if ent is None or ent[1] != cls:
+            return None
+        try:
+            if ent[0] != datos:
+                return None
+        except Exception:  # noqa: BLE001 — datos que no se dejan comparar: se renderiza
+            return None
+        hechas_stats["reusadas"] += 1
+        self.items.append((id, ent[2], ent[3]))
+        return ent[3]
+
+    @staticmethod
+    def huella(cuerpo: Any, cls: str = "") -> str:
+        return huella(cuerpo, cls)
+
+    def anotar(self, id: str, datos: Any, cls: str, h: str, html: Any) -> str:
+        m = Markup(html)
+        _HECHAS[str(id)] = (datos, cls, str(h), m)
+        hechas_stats["renderizadas"] += 1
+        self.items.append((str(id), str(h), m))
+        return ""
