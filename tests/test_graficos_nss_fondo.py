@@ -95,6 +95,14 @@ def _memo_limpio():
 def _filas_falsas(monkeypatch, estado: dict) -> None:
     """`_rows_for` de mentira: `estado["filas"]` para toda curva, o
     `estado["por_curva"][clave]`. Cuenta los armados."""
+    # La app entera se importa ANTES de poner la función de mentira: varios
+    # módulos hacen `from backend.routes.curves import _rows_for` y, si se
+    # importaran por primera vez con el parche puesto, se quedarían con la de
+    # mentira para el resto de la corrida (monkeypatch repone `cr._rows_for`,
+    # no esas copias). Pasaba cuando este archivo era el primero en pedirle
+    # algo a la app: Total Return de la curva CER devolvía los bonos "B00…".
+    import backend.main  # noqa: F401
+
     async def fake(curve_key, plazo="24hs", only_quoting=True, leg="native", book=False, fuente="byma"):
         estado["pedidos"] = estado.get("pedidos", 0) + 1
         filas = (estado.get("por_curva") or {}).get(curve_key, estado.get("filas") or [])
