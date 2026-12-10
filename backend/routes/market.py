@@ -172,6 +172,12 @@ async def market_health(request: Request) -> Dict[str, Any]:
 
     out = feed_health.snapshot()
     out["asset_v"] = getattr(request.app.state, "asset_v", None)
+    # El código en disco ya no es el de este proceso (otra PC actualizó y
+    # OneDrive trajo los archivos): la pestaña muestra «cerrá y volvé a abrir
+    # la app» (app.js checkVersion). Lectura de memoria.
+    from backend.services import version_proceso
+    if version_proceso.estado()["cambio"]:
+        out["reiniciar"] = True
     return out
 
 

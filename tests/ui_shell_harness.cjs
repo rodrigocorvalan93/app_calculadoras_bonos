@@ -40,6 +40,7 @@ function envLive(opts) {
   const timers = new Map(), sses = [], handlers = {};
   const health = { feed_down: false }, seq = { v: 5, caido: false };
   const escrituras = { txt: 0, href: 0 };
+  const carteles = [];
   const cls = new Set();
   const meta = {
     _t: "", get textContent() { return this._t; }, set textContent(v) { this._t = String(v); escrituras.txt++; },
@@ -49,7 +50,8 @@ function envLive(opts) {
   const dot = { dataset: {}, title: "" };
   const document = {
     hidden: false, readyState: "complete",
-    body: { addEventListener(n, f) { handlers[n] = f; } },
+    body: { addEventListener(n, f) { handlers[n] = f; }, appendChild(el) { carteles.push(el); } },
+    createElement() { return { className: "", textContent: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(n, f) { this["on" + n] = f; } }; },
     addEventListener(n, f) { handlers[n] = f; },
     getElementById(n) { return n === "live-dot" ? dot : (n === "live-meta" ? meta : (n === "live-link" ? link : null)); },
     querySelectorAll() { return []; },
@@ -70,7 +72,7 @@ function envLive(opts) {
     }
     close() { this.closed = true; this.readyState = 2; }
   }
-  const window = {
+  const window = { location: { href: "" },
     localStorage: { getItem: () => null }, matchMedia: () => ({ matches: false }),
     htmx: { config: {}, trigger() {}, process() {} }, requestAnimationFrame: (f) => f(),
   };
@@ -103,7 +105,7 @@ function envLive(opts) {
     await flush();
   }
   const hhmm = (ms) => { const d = new Date(ms); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); };
-  return { meta, link, dot, health, seq, escrituras, cls, handlers, document, advance, flush, hhmm,
+  return { meta, link, dot, health, seq, escrituras, cls, handlers, document, advance, flush, hhmm, carteles, window,
            ahora: () => now, sse: () => sses[sses.length - 1],
            foto() { return { txt: meta.textContent, href: link.getAttribute("href"), title: link.title, dot: dot.dataset.state || null, alarma: cls.has("feed-down-txt") }; } };
 }
@@ -264,6 +266,23 @@ function mini() {
     out.sin_conexion = { antes, caido, vuelve,
       ok: antes.txt === "Mercado quieto" && caido.txt === "Sin conexión" && caido.dot === "off" && !caido.alarma && caido.href === "/salud" &&
           vuelve.txt !== "Sin conexión" && vuelve.dot !== "off" };
+  }
+
+  // A6) el server avisa que el código en disco cambió (`reiniciar`): UN cartel
+  //     por pestaña que dice que hay que cerrar y volver a abrir la app, y
+  //     lleva a Salud; sin el aviso, ninguno.
+  {
+    const e = envLive({ sse: true });
+    await e.flush(); await e.advance(100); e.sse().onmessage({ data: "5" }); await e.flush();
+    await e.advance(16000);
+    const toasts = () => e.carteles.filter((x) => x.className === "toast show");      // (la barra de progreso también cuelga del body)
+    const sinAviso = toasts().length;
+    e.health.reiniciar = true; await e.advance(46000);              // tres sondeos de salud con el aviso
+    const c = toasts()[0] || {};
+    if (c.onclick) { c.onclick(); }
+    out.reiniciar = { sinAviso, carteles: toasts().length, texto: c.textContent, destino: e.window.location && e.window.location.href,
+      ok: sinAviso === 0 && toasts().length === 1 && /cerrarla y volver a abrirla/.test(c.textContent || "") &&
+          e.window.location.href === "/salud" };
   }
 
   // B1) click: abre / cierra; uno a la vez; click y toque afuera cierran.

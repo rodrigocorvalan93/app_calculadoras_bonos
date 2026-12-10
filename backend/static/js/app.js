@@ -198,6 +198,23 @@ window.lsSet = function (k, v) {
     box.addEventListener('click', function () { window.location.reload(); });
     document.body.appendChild(box);
   }
+  // El server avisa que el código en disco ya no es el del proceso que atiende
+  // (otra PC actualizó y OneDrive trajo los archivos; la app sigue con la
+  // versión con la que arrancó: services/version_proceso). Recargar la pestaña
+  // no alcanza — hay que cerrar la app y volver a abrirla —, así que el cartel
+  // lo dice y lleva a Salud, que explica qué pasó. Una vez por pestaña.
+  var avisadoReinicio = false;
+  function checkReinicio(h) {
+    if (!h || !h.reiniciar || avisadoReinicio) return;
+    if (!document.createElement || !document.body || !document.body.appendChild) return;
+    avisadoReinicio = true;
+    var box = document.createElement('div');
+    box.className = 'toast show';
+    box.setAttribute('role', 'status');
+    box.textContent = 'La app se actualizó en esta PC · para tomar la versión nueva hay que cerrarla y volver a abrirla (click: ver Salud)';
+    box.addEventListener('click', function () { window.location.href = '/salud'; });
+    document.body.appendChild(box);
+  }
   // Con plazo (fetchTexto, 6 s): un health que nunca vuelve antes dejaba el
   // estado previo para siempre. Gana la respuesta del ÚLTIMO pedido (gen):
   // una vieja que llega tarde (re-arm al volver a la pestaña) no pisa a la
@@ -217,6 +234,7 @@ window.lsSet = function (k, v) {
         feedDown = !!(h && h.feed_down && !h.connecting);
         staleWarn = (h && !feedDown && h.warn) ? h.warn : null;
         checkVersion(h);
+        checkReinicio(h);
         renderEstado(false, null);
       })
       .catch(function () { /* dejamos el estado previo del feed */ });

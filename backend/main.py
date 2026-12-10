@@ -59,6 +59,7 @@ from backend.routes.admin import router as admin_router
 from backend.routes.salud import router as salud_router
 from backend.routes.prefs import router as prefs_router
 from backend.services import bond_universe, curves as curves_svc, fx as fx_svc, symbols as syms
+from backend.services import version_proceso
 from backend.services.primary_ws import get_ws_client
 from backend.services.warmup import get_daemon as get_warmup_daemon
 
@@ -198,6 +199,18 @@ async def lifespan(app: FastAPI):
         # 20 líneas de traceback de uvicorn debajo del mensaje.
         logging.shutdown()
         os._exit(3)
+    # Foto del código con el que arranca este proceso + vigilante: si el disco
+    # cambia después (otra PC actualizó y OneDrive trajo los archivos), /salud
+    # y un cartel avisan que hay que cerrar y volver a abrir. Va PRIMERO: la
+    # foto tiene que ser la de lo que este proceso cargó.
+    if version_proceso.congelado():
+        try:
+            version_proceso.iniciar()
+        except Exception:  # noqa: BLE001
+            logger.exception("[main] el vigilante de la versión no arrancó")
+    else:
+        from backend.services import latido as _latido_v
+        _latido_v.apagar("version", "modo desarrollo: plantillas y estáticos se leen del disco")
     logger.info("[main] arrancando…")
     # Auth: sembrar el superuser desde env si el store está vacío (login wall).
     try:
@@ -536,6 +549,21 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001
         logger.exception("[main] resumen de arranque falló")
 
+    # Plantillas fijas: se compilan TODAS ahora (en un thread: ~1 s de CPU que
+    # no tiene por qué demorar el arranque), así este proceso no vuelve a leer
+    # ninguna del disco aunque la use por primera vez dentro de dos horas.
+    if version_proceso.congelado():
+        def _precarga() -> None:
+            try:
+                n, errores = version_proceso.precargar_plantillas(app.state.templates.env, TEMPLATES_DIR)
+                for e in errores[:5]:
+                    logger.warning("[main] plantilla que no compila: %s", e)
+                logger.debug("[main] %d plantillas precargadas", n)
+            except Exception:  # noqa: BLE001
+                logger.exception("[main] la precarga de plantillas falló")
+        import threading as _threading
+        _threading.Thread(target=_precarga, name="precarga-plantillas", daemon=True).start()
+
     # Latido del servidor: mide cuánto tarda el event loop en atender (10 Hz,
     # µs por muestra) para /salud y el log. Arranca al final: el arranque
     # mismo bloquea el loop varios segundos y no es una demora para nadie.
@@ -547,6 +575,7 @@ async def lifespan(app: FastAPI):
     yield
 
     logger.info("[main] cerrando…")
+    version_proceso.parar()
     try:
         await latido.parar()
     except Exception:  # noqa: BLE001
@@ -652,6 +681,15 @@ def create_app() -> FastAPI:
                 f"AUTH_ENABLED=1, o bindeá a 127.0.0.1 para dev local.")
 
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+    # Un proceso = una versión (services/version_proceso): la carpeta del código
+    # vive en OneDrive y los archivos cambian DEBAJO de una app abierta cuando
+    # otra PC actualiza. Con auto_reload, este proceso (Python de una versión)
+    # empezaba a servir las plantillas de otra: una barra a medias, o un 500 en
+    # todas las pantallas si la plantilla nueva usa algo que este Python no
+    # tiene. Las plantillas quedan fijas (el lifespan las precarga todas) y el
+    # vigilante avisa cuándo hay que reiniciar.
+    _version_fija = version_proceso.congelado()
+    templates.env.auto_reload = not _version_fija
     for name, fn in JINJA_FILTERS.items():
         templates.env.filters[name] = fn
     # Cache-busting de estáticos: versión = mtime MÁS NUEVO entre el CSS y los
@@ -730,15 +768,44 @@ def create_app() -> FastAPI:
     # a mano. Peor: podía quedar metadata vieja (functions.json con stream:true)
     # contra código nuevo (Promise) → celdas colgadas en #¡OCUPADO! para siempre.
     # Son 5 archivos chicos que Excel pide una vez por sesión: revalidar es gratis.
+    #
+    # Los archivos se sirven de la FOTO tomada acá, al crear la app (860 KB en
+    # memoria), no del disco: el CSS / JS de un proceso son los de la versión
+    # con la que arrancó aunque OneDrive cambie los archivos después (ver
+    # version_proceso). Lo que no está en la foto cae al disco como antes.
+    _foto_static = version_proceso.foto_estaticos(STATIC_DIR) if _version_fija else {}
+
+    def _cache_de(ruta: str) -> str:
+        en_excel = "excel" in ruta.replace("\\", "/").split("/")
+        return "no-cache, must-revalidate" if en_excel else "public, max-age=31536000, immutable"
+
     class _StaticInmutable(StaticFiles):
         def file_response(self, *args, **kwargs):  # noqa: ANN002, ANN003
             resp = super().file_response(*args, **kwargs)
             full = str(kwargs.get("full_path") or (args[0] if args else ""))
-            en_excel = "excel" in full.replace("\\", "/").split("/")
-            resp.headers["Cache-Control"] = ("no-cache, must-revalidate" if en_excel
-                                             else "public, max-age=31536000, immutable")
+            resp.headers["Cache-Control"] = _cache_de(full)
             return resp
 
+        async def get_response(self, path: str, scope):  # noqa: ANN001, ANN201
+            ent = _foto_static.get(path.replace("\\", "/")) if scope["method"] in ("GET", "HEAD") else None
+            if ent is None:
+                return await super().get_response(path, scope)
+            cab = {"ETag": ent.etag, "Last-Modified": ent.modificado, "Cache-Control": _cache_de(path)}
+            pedido = ""
+            for k, v in scope.get("headers") or ():
+                if k == b"if-none-match":
+                    pedido = v.decode("latin-1")
+                    break
+            if pedido and (pedido.strip() == "*"
+                           or ent.etag in [t.strip().removeprefix("W/") for t in pedido.split(",")]):
+                return Response(status_code=304, headers=cab)
+            if scope["method"] == "HEAD":
+                return Response(status_code=200, media_type=ent.tipo,
+                                headers={**cab, "Content-Length": str(len(ent.cuerpo))})
+            return Response(ent.cuerpo, media_type=ent.tipo, headers=cab)
+
+    app.state.estaticos_foto = _foto_static          # {ruta: Estatico}; vacío en modo desarrollo
+    version_proceso.publicar_estaticos(_foto_static)
     app.mount("/static", _StaticInmutable(directory=str(STATIC_DIR)), name="static")
     app.include_router(auth_router)
     app.include_router(admin_router)

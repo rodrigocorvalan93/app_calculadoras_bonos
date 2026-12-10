@@ -33,6 +33,9 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("AUTH_ENABLED", "0")
 os.environ.setdefault("APP_HOST", "127.0.0.1")
 os.environ.setdefault("PRIMARY_REJECTED_CACHE", "0")
+# Server de desarrollo: plantillas y estáticos se leen del disco en cada pedido
+# (en la app real quedan fijos al arrancar: services/version_proceso).
+os.environ.setdefault("APP_VERSION_FIJA", "0")
 logging.getLogger().setLevel(logging.WARNING)
 
 from backend.main import app  # noqa: E402

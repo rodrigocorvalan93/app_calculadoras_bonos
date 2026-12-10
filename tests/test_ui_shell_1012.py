@@ -282,7 +282,8 @@ def test_barra_en_node() -> None:
     for caso in ("vivo_y_quieto", "alarmas", "conectando", "recien_abierta", "sin_conexion",      # estado del feed en palabras
                  "click", "teclado", "flechas", "cierra_al_activar", "en_pantalla",               # desplegables
                  "ctrlk_orden",                                                                   # Ctrl+K en el orden de la barra
-                 "pestanas"):                                                                     # las que no entran → «Más»
+                 "pestanas",                                                                      # las que no entran → «Más»
+                 "reiniciar"):                                                                    # cartel "la app se actualizó"
         assert out[caso]["ok"], (caso, out[caso])
     assert out["ok"]
     v = out["vivo_y_quieto"]
