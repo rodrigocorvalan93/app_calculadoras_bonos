@@ -258,7 +258,8 @@ def test_el_vigilante_arranca_marca_el_latido_y_para(tmp_path: Path, monkeypatch
         while not vp.estado()["cambio"] and time.monotonic() < fin:
             time.sleep(0.02)
         assert vp.estado()["cambio"] and vp.estado()["ejemplos"] == ["backend/main.py"]
-        assert "version" in latido.tareas() or any(t.get("nombre") == "version" for t in (latido.estado().get("tareas") or []))
+        # `tareas()` lee las marcas en el momento (`estado()` se memoiza 1 s: otro test pudo dejarlo sin esta)
+        assert any(t.get("nombre") == "version" for t in latido.tareas())
     finally:
         vp.parar()
     assert vp.estado()["activo"] is False
