@@ -1,15 +1,20 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_estados.html" import skeleton %}
 {% from "partials/_icons.html" import icon %}
 {% block title %}Administración{% endblock %}
 
 {% block content %}
 <section class="admin">
-  <header class="yas-header">
-    <h1>Administración</h1>
-    <p class="muted">Gestión de usuarios (usuario · contraseña · categoría) y qué pestañas ve cada rol.
-      Sólo el superuser accede a este panel.</p>
-  </header>
+  {% call page_head("Administración", "Usuarios, roles y qué ve cada uno. Sólo entra el superuser.") %}
+    <ul>
+      <li><b>Usuarios</b>: alta con usuario, contraseña y categoría. Después podés cambiarle el rol o la clave, cerrar sus sesiones abiertas o borrarlo.</li>
+      <li><b>Pestañas</b> y <b>Features por rol</b>: tildá qué pantallas y paneles opcionales ve cada categoría. El superuser ve todo.</li>
+      <li><b>Fondos visibles por usuario</b>: qué fondos ve cada uno en Posiciones, en la Matriz y en «Mi posición».</li>
+      <li><b>Excel</b>: habilitá el complemento usuario por usuario y bajá su instalador.</li>
+      <li>Más abajo: salud de los datos, especies que falta cargar, copias en conflicto de OneDrive y auditoría de órdenes.</li>
+    </ul>
+  {% endcall %}
 
   {% if msg %}<div class="alert alert-ok">{{ msg }}</div>{% endif %}
   {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}

@@ -1,10 +1,30 @@
-{% from "partials/mercado_row.html" import fila %}
-{% from "partials/_estados.html" import empty %}
+{# Los imports van ADENTRO de las ramas que los usan (estados vacíos, y la macro
+   de la fila sólo sin `rows_html`): la tabla con filas, que es lo que se
+   renderiza en cada tick, no paga armar esos módulos. #}
 {% if not selected_def %}
+  {% from "partials/_estados.html" import empty %}
   {{ empty("Curva no encontrada", "Elegí una curva del selector.", icono="warning", tipo="warn") }}
 {% elif not rows %}
+  {% from "partials/_estados.html" import empty %}
   {{ empty("Sin cotizaciones en " ~ selected_def.label, "Ningún instrumento de este panel tiene precio todavía. Si el feed está conectado (punto verde arriba), llegan solos; si no, reconectá desde Conexión.", '<a class="btn btn-sm" href="/conexion">Conexión del feed</a>', icono="inbox") }}
 {% else %}
+{# ── Tabla densa (10/12): columnas que ninguna fila usa ───────────────────────
+   La fila (partials/mercado_row.html) NO cambia: sale del memo por fila y del
+   delta. La TABLA marca las columnas sin dato en ninguna fila (`oc-N`, las
+   oculta el CSS de .tbl-dens) y lo avisa en el pie:
+   · 5D % (columna 10): sin la base histórica cargada no hay retorno a 5 ruedas.
+   · MAE (21 a 24): sin datos de MAE, «Vol tot» repite «Vol (VN)» y se va con
+     el bloque.
+   `data-oc` = "columna que se vigila[,las que vuelven con ella]:nombre; …":
+   si el delta por filas trae dato en una columna vigilada, app.js la vuelve a
+   mostrar al toque (clase `ver-N` en el padre) sin esperar el swap completo.
+   Si agregás una columna antes, corré los números. Costo: dos pasadas sobre
+   `rows`, compensadas por el `join` de las filas de más abajo y por los
+   imports de arriba, que ya no corren con filas. #}
+{% set _n = rows | length %}
+{% set _sin_5d = (rows | map(attribute="ret_5d") | list).count(none) == _n %}
+{% set _sin_mae = (rows | map(attribute="mae") | list).count(none) == _n %}
+{% set _oc_nombres = (["5D %"] if _sin_5d else []) + (["MAE"] if _sin_mae else []) %}
 <div class="card">
   <div class="card-title">
     <span>{{ selected_def.label }} · Mercado</span>
@@ -42,7 +62,8 @@
     {# Tabla por filas: app.js pide `data-delta` + &since=data-seq&order=data-order
        en cada tick y reemplaza sólo los <tr data-code> que cambiaron (flash por
        diff). Sin data-delta (fuente MAE) el contenedor hace el swap completo. #}
-    <table id="mercado-tbl" class="cashflows curve-table mercado-table" data-sortable
+    <table id="mercado-tbl" class="cashflows curve-table mercado-table tbl-dens{% if _sin_5d %} oc-10{% endif %}{% if _sin_mae %} oc-21 oc-22 oc-23 oc-24{% endif %}" data-sortable
+           {% if _oc_nombres %}data-oc="{% if _sin_5d %}10:5D %{% endif %}{% if _sin_5d and _sin_mae %};{% endif %}{% if _sin_mae %}21,22,23,24:MAE{% endif %}"{% endif %}
            {% if delta_url %}data-delta="{{ delta_url }}" data-seq="{{ delta_seq }}" data-order="{{ delta_order }}"{% endif %}>
       <thead>
         <tr>
@@ -82,13 +103,18 @@
            saca la indentación entre celdas (era el 24 % de los bytes y ~5.500
            nodos de texto por swap en cada tick). #}
         {%- if rows_html is defined and rows_html is not none -%}
-          {% for h in rows_html %}{{ h | safe }}{% endfor %}
+          {{ rows_html | join | safe }}
         {%- else -%}
+          {% from "partials/mercado_row.html" import fila %}
           {% filter compact %}{% for r in rows %}{{ fila(r, plazo, leg, fuente, ym) }}{% endfor %}{% endfilter %}
         {%- endif -%}
       </tbody>
     </table>
     </div>
+    {# Pie: qué columnas quedaron ocultas por vacías (app.js lo actualiza si una
+       vuelve con el delta por filas). #}
+    {% if _oc_nombres %}<div class="tbl-nota" data-oc-nota data-oc-suf="ningún instrumento de esta tabla trae ese dato."
+         title="5D % necesita la base histórica de cierres; MAE, los precios de MAE. Vuelven solas cuando llega el dato.">{{ _oc_nombres | join(" y ") }} oculta{{ "s" if (_oc_nombres | length) > 1 else "" }}: ningún instrumento de esta tabla trae ese dato.</div>{% endif %}
   </div>
 </div>
 {% endif %}

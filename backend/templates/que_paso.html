@@ -1,15 +1,21 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_estados.html" import skeleton %}
 {% block title %}Qué pasó{% endblock %}
 {% block tab_quepaso %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Qué pasó</h1>
-    <p class="muted">Resumen de la ventana por segmento: Δ precio, Δ TIR y cómo se movió
-      la curva (antes/ahora). Clic en un segmento → detalle por bono. Lectura única + cache.</p>
-  </header>
+  {% call page_head("Qué pasó", "Cómo se movieron precios y tasas de cada segmento en la ventana que elijas.") %}
+    <ul>
+      <li>Elegí la <b>ventana</b>: una semana, dos semanas o un mes. El título dice entre qué ruedas se mide de verdad.</li>
+      <li>Por segmento: cambio de precio, cambio de TIR (o de TEM, con el botón «Tasa») y cómo estaba la curva antes y ahora.</li>
+      <li><b>Click en un segmento</b> abre el detalle bono por bono.</li>
+      <li>Destildá un bono para sacarlo del promedio de su segmento; la elección queda guardada.</li>
+      <li>✂ marca los bonos que cobraron cupón o amortización dentro de la ventana.</li>
+      <li>«⬇ CSV» baja el resumen con el detalle de todos los bonos.</li>
+    </ul>
+  {% endcall %}
 
   <div id="hist-semanal" hx-get="/historicos/semanal" hx-trigger="load" hx-swap="innerHTML">
     {{ skeleton(3, "Cargando…") }}

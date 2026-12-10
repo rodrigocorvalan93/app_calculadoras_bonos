@@ -1,13 +1,17 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}CAFCI{% endblock %}
 {% block tab_cafci %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>CAFCI · Vector de precios</h1>
-    <p class="muted">Valuación de activos de la Cámara Argentina de FCI (t-1 hábil). Buscá por ISIN, ticker BYMA o código CAFCI — se muestran los matches (el vector tiene miles de filas).</p>
-  </header>
+  {% call page_head("CAFCI · Vector de precios", "Precios de valuación de la Cámara de FCI, del día hábil anterior. Buscá por código.") %}
+    <ul>
+      <li>Escribí un ISIN, un ticker de BYMA o un código CAFCI: aparecen las coincidencias. El vector tiene miles de filas, por eso no se lista entero.</li>
+      <li>Se actualiza solo una vez por día. «↻ Actualizar» lo vuelve a leer en el momento.</li>
+      <li>La primera búsqueda del día puede tardar unos segundos.</li>
+    </ul>
+  {% endcall %}
 
   <div class="curve-picker card">
     <div class="card-body">

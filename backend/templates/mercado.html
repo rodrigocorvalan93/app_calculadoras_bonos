@@ -1,13 +1,23 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Mercado{% endblock %}
 {% block tab_mercado %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Mercado</h1>
-    <p class="muted">Monitor de book en vivo (store del WS al broker). Bid/Offer + sizes, VWAP, TIREA por punta y variación vs cierre. En vivo: se actualiza con cada tick del feed (respaldo cada 30 s).</p>
-  </header>
+  {% call page_head("Mercado", "Puntas, último y tasas de cada instrumento, en vivo. Click en una fila abre su libro.", densidad=true) %}
+    <ul>
+      <li>Elegí el <b>panel</b> (renta fija, acciones o CEDEARs) y, en renta fija, la <b>curva</b> y el <b>plazo</b>.</li>
+      <li>Cada fila trae compra y venta con su cantidad, último, VWAP, la tasa a cada uno de esos precios, la variación contra el cierre y el volumen.</li>
+      <li>En vivo: la tabla se actualiza sola con cada operación. <b>Click en una fila</b> abre abajo el libro con la profundidad.</li>
+      <li><b>Tasa</b>: TIREA o margen sobre TAMAR / BADLAR (sólo tasa variable). <b>Fuente</b>: BYMA, con libro, o MAE, sin libro.</li>
+      <li><b>Leg (FX)</b>: mirá cada bono por su especie en pesos, MEP o cable.</li>
+      <li>Click en el título de una columna para ordenar. «filtrar ticker…» y «+ filtro» (por ejemplo Bid sz ≥ 1M) dejan sólo lo que buscás.</li>
+      <li><b>Columnas</b>: OCLH (apertura, cierre, mínimo y máximo) y MAE se prenden y se apagan. Una columna sin ningún dato se oculta sola y la tabla lo avisa abajo.</li>
+      <li>En las curvas corporativas se ven las 30 ONs más operadas del día: buscá por ticker o nombre, o tocá «ver todas». En CEDEARs el buscador encuentra cualquiera y «+150» suma los siguientes por volumen.</li>
+      <li>«⤓ CSV» baja la tabla y ⧉ la copia para Excel, las dos tal como se ve. <b>Compacta / Cómoda</b> cambia el alto de las filas.</li>
+    </ul>
+  {% endcall %}
 
   <div class="curve-picker card">
     <div class="card-body">

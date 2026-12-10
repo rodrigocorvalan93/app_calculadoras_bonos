@@ -1,0 +1,49 @@
+{#- Encabezado de pantalla en UNA línea (10/12): título · bajada · «? Cómo se usa».
+
+    {% from "partials/_page_head.html" import page_head %}
+    {% call page_head("Curvas", "Precios, tasas y puntas de cada bono de la curva.") %}
+      <p>Qué se puede hacer en la pantalla y cómo.</p>
+      <ul><li>…</li></ul>
+    {% endcall %}
+
+    titulo    el <h1> de la pantalla.
+    bajada    UNA línea (≤ 90 caracteres) que dice qué se ve acá, en el idioma
+              de quien opera.
+    cuerpo    del `call`: el panel de ayuda. Es un <details> cerrado por
+              defecto: se abre con click, Enter o Espacio sobre el botón y Esc
+              lo cierra (app.js). Sin `call` no hay botón.
+    nota      dato corto del momento al lado de la bajada (última cartera,
+              versión instalada). No es ayuda: va siempre a la vista.
+    icono     nombre del sprite (`partials/_icons.html`) delante del título.
+    densidad  true = suma el control «Compacta / Cómoda» de las tablas
+              (Inicio, Curvas y Mercado) y aplica la elección guardada ANTES
+              de que el navegador dibuje la tabla: sin parpadeo al cargar.
+    id        id del panel de ayuda (para `aria-controls`).
+
+    La ayuda es para el usuario: frases cortas, qué puede hacer (click,
+    arrastrar, atajos). Nunca cómo está hecha la pantalla por dentro:
+    `tests/test_ui_pages_1012.py` rechaza la jerga de implementación.
+-#}
+{%- from "partials/_icons.html" import icon -%}
+{%- macro page_head(titulo, bajada="", nota="", icono="", densidad=false, id="ph-ayuda") -%}
+<header class="page-head{% if not caller %} ph-sin-ayuda{% endif %}">
+  <div class="ph-row">
+    <h1>{% if icono %}{{ icon(icono) }} {% endif %}{{ titulo }}</h1>
+    {% if bajada %}<p class="ph-sub">{{ bajada }}</p>{% endif %}
+    {% if nota %}<span class="ph-nota">{{ nota }}</span>{% endif %}
+    {% if densidad -%}
+    <script>try{if(localStorage.getItem("tbl_densidad")==="comoda")document.documentElement.setAttribute("data-densidad","comoda")}catch(e){}</script>
+    <span class="dens-sw" role="group" aria-label="Altura de las filas de las tablas">
+      <button type="button" class="dens-btn" data-dens-set="compacta" title="Filas bajas: entran más bonos en la pantalla">Compacta</button>
+      <button type="button" class="dens-btn" data-dens-set="comoda" title="Filas más altas, con más aire entre líneas">Cómoda</button>
+    </span>
+    {%- endif %}
+  </div>
+  {% if caller -%}
+  <details class="ph-help">
+    <summary class="ph-help-btn" aria-controls="{{ id }}" title="Cómo se usa esta pantalla"><span class="ph-q" aria-hidden="true">?</span><span class="ph-help-txt">Cómo se usa</span></summary>
+    <div class="ph-help-body" id="{{ id }}">{{ caller() }}</div>
+  </details>
+  {%- endif %}
+</header>
+{%- endmacro -%}

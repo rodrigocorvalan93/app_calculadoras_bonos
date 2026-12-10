@@ -1990,6 +1990,175 @@ a:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-v
   text-transform: uppercase; letter-spacing: .03em; background: var(--panel-2); padding: 5px 8px; }
 
 /* ═══════════════════════════════════════════════════════════════════════
+   Encabezado de pantalla en una línea + tablas densas (10/12)
+   · .page-head  = partials/_page_head.html: título, bajada de una línea y la
+     ayuda «? Cómo se usa» en un <details> cerrado. Reemplaza al párrafo de
+     55 a 104 palabras con que abría cada pantalla: el encabezado pasó de
+     55-116 px a 28 (medido a 1500 px de ancho).
+   · .tbl-dens   = tablas de Curvas / Mercado: fila de UNA línea, alto
+     elegible (Compacta por defecto / Cómoda con <html data-densidad="comoda">),
+     Código fijo al desplazar y columnas sin dato ocultas (`oc-N`).
+   El HTML de cada fila no cambia (está memoizado por fila en el server y
+   Mercado lo reemplaza por delta): todo sale de clases que pone la plantilla
+   de la TABLA y de este bloque.
+   ═══════════════════════════════════════════════════════════════════════ */
+.page-head { position: relative; margin: 0 0 10px; }
+.ph-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; min-height: 28px; padding-right: 126px; }
+.ph-sin-ayuda .ph-row { padding-right: 0; }
+.ph-row h1 { margin: 0; font-size: var(--fs-xl); line-height: 28px; font-weight: 600; letter-spacing: -0.005em; color: var(--text); }
+.ph-row h1 .ico { vertical-align: -2px; }
+.ph-sub { margin: 0; flex: 1 1 340px; min-width: 0; font-size: var(--fs-base); line-height: 1.4; color: var(--text-muted); }
+.ph-nota { font-size: var(--fs-sm); color: var(--text-muted); white-space: nowrap; }
+/* Bloque suelto que seguía al párrafo dentro del encabezado viejo (Históricos:
+   «Guardar base de hoy»). */
+.ph-extra { margin: 0 0 10px; }
+/* El botón es el <summary>: sale del flujo y se apoya arriba a la derecha de
+   la fila (por eso el padding-right de .ph-row); el panel se abre debajo, a
+   todo el ancho, y empuja el contenido en vez de taparlo. */
+.ph-help > summary {
+  position: absolute; top: 2px; right: 0; box-sizing: border-box; height: 24px; padding: 0 10px;
+  display: inline-flex; align-items: center; gap: 6px; list-style: none; cursor: pointer;
+  -webkit-user-select: none; user-select: none; white-space: nowrap;
+  font-size: var(--fs-md); font-weight: 500; color: var(--text-soft); background: var(--panel-2);
+  border: 1px solid var(--border); border-radius: var(--radius-btn, 7px);
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.ph-help > summary::-webkit-details-marker { display: none; }
+.ph-help > summary::marker { content: ""; }
+.ph-help > summary:hover { color: var(--text); border-color: var(--accent); }
+.ph-help[open] > summary { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.ph-q {
+  display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px;
+  border: 1px solid currentColor; border-radius: 50%; font-size: 10px; font-weight: 700; line-height: 1;
+}
+.ph-help-body {
+  margin: 8px 0 2px; padding: 10px 14px; max-width: 112ch;
+  background: var(--panel-2); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: var(--radius); font-size: var(--fs-base); line-height: 1.5; color: var(--text-soft);
+}
+.ph-help-body p { margin: 0 0 6px; }
+.ph-help-body ul { margin: 0 0 6px; padding-left: 18px; }
+.ph-help-body li { margin: 3px 0; }
+.ph-help-body > :last-child { margin-bottom: 0; }
+.ph-help-body b, .ph-help-body strong { color: var(--text); font-weight: 600; }
+@media (max-width: 560px) {
+  /* celular: el botón queda en «?» (el texto sigue para el lector de pantalla)
+     y la bajada baja a su propio renglón: título y controles en el primero */
+  .ph-row { padding-right: 38px; }
+  .ph-sub { order: 3; flex-basis: 100%; }
+  .ph-nota { order: 4; }
+  .ph-help > summary { padding: 0 7px; height: 28px; top: 0; }
+  .ph-help-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ph-help-body { padding: 9px 11px; }
+}
+@media print { .ph-help > summary, .dens-sw { display: none !important; } }
+
+/* Control Compacta / Cómoda. El botón activo lo pinta el atributo de <html>
+   (lo pone un script del encabezado ANTES de dibujar la tabla): sin parpadeo
+   al cargar y sin esperar a app.js. */
+.dens-sw {
+  display: inline-flex; margin-left: auto; align-self: center; overflow: hidden;
+  border: 1px solid var(--border); border-radius: var(--radius-btn, 7px); background: var(--panel-2);
+}
+.dens-btn {
+  -webkit-appearance: none; appearance: none; background: transparent; border: 0; border-right: 1px solid var(--border);
+  height: 22px; padding: 0 9px; font: inherit; font-size: var(--fs-sm); font-weight: 600; line-height: 1;
+  color: var(--text-muted); cursor: pointer; white-space: nowrap;
+}
+.dens-btn:last-child { border-right: 0; }
+.dens-btn:hover { color: var(--text); }
+.dens-btn:focus-visible { outline-offset: -2px; }
+:root:not([data-densidad="comoda"]) .dens-btn[data-dens-set="compacta"],
+:root[data-densidad="comoda"] .dens-btn[data-dens-set="comoda"] { background: var(--accent-soft); color: var(--accent); }
+@media (max-width: 980px) { .dens-btn { height: 28px; } }
+
+/* ── Tablas densas ──────────────────────────────────────────────────────── */
+/* Alto de fila: 19 px de línea + 2 × --tpy + 1 de borde → 28 px en Compacta
+   (antes 34 en Mercado y 47 a 73 en Curvas) y 36 px en Cómoda. El padding
+   horizontal también baja: a 1500 px de ancho las curvas soberanas (CER,
+   LECAP, globales) entran sin barra de desplazamiento; las más anchas
+   desplazan con el Código fijo. */
+table.tbl-dens { --tpy: 4px; --tpx: 8px; }
+:root[data-densidad="comoda"] table.tbl-dens { --tpy: 8px; --tpx: 14px; }
+table.tbl-dens > * > tr > th, table.tbl-dens > * > tr > td { padding: var(--tpy) var(--tpx); white-space: nowrap; }
+/* Alto de línea que da píxeles ENTEROS (12,5 × 1,52 = 19; títulos 17): con
+   el 1,55 heredado la fila medía 28,375 px y el Código fijo, que se pinta en
+   su propia capa, redondeaba su borde distinto que el resto de la fila. */
+table.tbl-dens > * > tr > td { line-height: 1.52; }
+table.tbl-dens > thead > tr > th { line-height: 17px; }
+/* La flecha de orden (↕ ▲ ▼) vive en el padding derecho del título: no le
+   suma ancho a la columna (eran ~11 px en cada columna cuyo título es más
+   ancho que sus datos: Mon, Dur, TEM, Bid, Ask…). El th ya es sticky → es el
+   bloque que contiene al ::after. */
+table.tbl-dens > thead > tr > th[data-sort]::after {
+  content: "↕"; position: absolute; right: 0; top: 50%; width: var(--tpx); text-align: center;
+  transform: translateY(-50%); line-height: 1;
+}
+table.tbl-dens > thead > tr > th[data-sort].sort-asc::after  { content: "▲"; }
+table.tbl-dens > thead > tr > th[data-sort].sort-desc::after { content: "▼"; }
+/* Barrita de la celda Var %: vive en el padding inferior, que ahora es menor. */
+table.tbl-dens .var-cell::after { left: var(--tpx); right: var(--tpx); bottom: 1px; height: 2px; }
+:root[data-densidad="comoda"] table.tbl-dens .var-cell::after { bottom: 2px; height: 3px; }
+/* Convención de la TNA: fuera de la celda (era la segunda línea de la fila).
+   Uniforme → en la cabecera (.th-conv); mixta → tooltip de la celda. */
+table.tbl-dens td.c-tna .conv { display: none; }
+table.tbl-dens[data-conv="mixta"] td.c-tna { cursor: help; }
+.th-conv { color: var(--cyan); font-size: 9.5px; font-weight: 500; }
+/* Inicio: mismas dos alturas para sus tarjetas (ya eran compactas). */
+#inicio-body .ini-kpi td { padding-top: 4px; padding-bottom: 4px; }
+:root[data-densidad="comoda"] #inicio-body .ini-kpi td { padding-top: 7px; padding-bottom: 7px; }
+:root[data-densidad="comoda"] #inicio-body .ini-bonos th, :root[data-densidad="comoda"] #inicio-body .ini-bonos td,
+:root[data-densidad="comoda"] #inicio-body .ini-eq th, :root[data-densidad="comoda"] #inicio-body .ini-eq td,
+:root[data-densidad="comoda"] #inicio-body .ini-fut th, :root[data-densidad="comoda"] #inicio-body .ini-fut td {
+  padding-top: 8px; padding-bottom: 8px;
+}
+
+/* Código fijo al desplazar a la derecha. Fondo opaco (lo que pasa por debajo
+   no se transparenta) y las mismas capas que el resto de la fila en hover /
+   índice / what-if, que son translúcidas. */
+.table-scroll > table.tbl-dens > * > tr > :first-child {
+  position: sticky; left: 0; z-index: 2; background-color: var(--panel);
+  box-shadow: inset -1px 0 0 var(--border-soft);
+}
+.table-scroll > table.tbl-dens > thead > tr > th:first-child { z-index: 4; background-color: var(--panel-2); }
+.table-scroll > table.tbl-dens > tbody > tr:hover > td:first-child {
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel);
+}
+.table-scroll > table.tbl-dens > tbody > tr.row-indice > td:first-child {
+  background: linear-gradient(rgba(127, 127, 127, .07), rgba(127, 127, 127, .07)), var(--panel);
+}
+#curve-tbl tr.wi-row > td:first-child { background: linear-gradient(rgba(239, 68, 68, 0.07), rgba(239, 68, 68, 0.07)), var(--panel); }
+
+/* Columnas sin dato en ninguna fila: la plantilla de la tabla pone `oc-N`
+   (N = número de columna) y el pie lo avisa (.tbl-nota). Si una fila nueva
+   trae dato, app.js pone `ver-N` en el PADRE de la tabla (el .table-scroll,
+   sin id: htmx no le repone los atributos al asentar el swap) y la columna
+   vuelve sin tocar la fila. */
+:not(.ver-2) > table.oc-2 > * > tr > :nth-child(2), :not(.ver-3) > table.oc-3 > * > tr > :nth-child(3),
+:not(.ver-4) > table.oc-4 > * > tr > :nth-child(4), :not(.ver-5) > table.oc-5 > * > tr > :nth-child(5),
+:not(.ver-6) > table.oc-6 > * > tr > :nth-child(6), :not(.ver-7) > table.oc-7 > * > tr > :nth-child(7),
+:not(.ver-8) > table.oc-8 > * > tr > :nth-child(8), :not(.ver-9) > table.oc-9 > * > tr > :nth-child(9),
+:not(.ver-10) > table.oc-10 > * > tr > :nth-child(10), :not(.ver-11) > table.oc-11 > * > tr > :nth-child(11),
+:not(.ver-12) > table.oc-12 > * > tr > :nth-child(12), :not(.ver-13) > table.oc-13 > * > tr > :nth-child(13),
+:not(.ver-14) > table.oc-14 > * > tr > :nth-child(14), :not(.ver-15) > table.oc-15 > * > tr > :nth-child(15),
+:not(.ver-16) > table.oc-16 > * > tr > :nth-child(16), :not(.ver-17) > table.oc-17 > * > tr > :nth-child(17),
+:not(.ver-18) > table.oc-18 > * > tr > :nth-child(18), :not(.ver-19) > table.oc-19 > * > tr > :nth-child(19),
+:not(.ver-20) > table.oc-20 > * > tr > :nth-child(20), :not(.ver-21) > table.oc-21 > * > tr > :nth-child(21),
+:not(.ver-22) > table.oc-22 > * > tr > :nth-child(22), :not(.ver-23) > table.oc-23 > * > tr > :nth-child(23),
+:not(.ver-24) > table.oc-24 > * > tr > :nth-child(24), :not(.ver-25) > table.oc-25 > * > tr > :nth-child(25),
+:not(.ver-26) > table.oc-26 > * > tr > :nth-child(26), :not(.ver-27) > table.oc-27 > * > tr > :nth-child(27),
+:not(.ver-28) > table.oc-28 > * > tr > :nth-child(28), :not(.ver-29) > table.oc-29 > * > tr > :nth-child(29),
+:not(.ver-30) > table.oc-30 > * > tr > :nth-child(30) { display: none; }
+.tbl-nota { padding: 5px 12px 6px; font-size: var(--fs-sm); color: var(--text-muted); border-top: 1px solid var(--border-soft); }
+.tbl-nota[hidden] { display: none; }
+/* Botón ⧉ «copiar tabla»: por encima de la cabecera pegajosa. Los <th> de un
+   .table-scroll son sticky con z-index 3 desde el 08/11 (4 el Código fijo) y
+   vienen DESPUÉS del botón en el documento: con el mismo z-index lo tapaban y
+   se llevaban el click (el ⧉ no se veía en ninguna tabla con cabecera). El
+   resto del botón sigue en su regla `.tbl-copy` de más arriba. */
+button.tbl-copy { z-index: 5; }
+
+/* ═══════════════════════════════════════════════════════════════════════
    Sistema de componentes (glow-up 06/11)
    Un solo idioma para botón / pestaña secundaria / estado vacío / esqueleto
    de carga / página de error / iconos SVG, con tokens. Las clases `u-*` son

@@ -1,13 +1,16 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Qué hay de nuevo{% endblock %}
 
 {% block content %}
 <section class="curves salud-page">
-  <header class="yas-header">
-    <h1>Qué hay de nuevo</h1>
-    <p class="muted">Los últimos cambios de la app, del más nuevo al más viejo.
-    {% if version %}Esta instancia corre <code>{{ version }}</code>.{% endif %}</p>
-  </header>
+  {% call page_head("Qué hay de nuevo", "Los últimos cambios de la app, del más nuevo al más viejo.", nota=(("Versión instalada: " ~ version) if version else "")) %}
+    <ul>
+      <li>Cada renglón es un cambio. El número con # abre el detalle en GitHub.</li>
+      <li>La versión instalada también figura en el pie de todas las pantallas.</li>
+      <li>Si la app avisa «Hay una versión nueva», recargá la página para usarla.</li>
+    </ul>
+  {% endcall %}
 
   {% if grupos %}
   <div class="card">

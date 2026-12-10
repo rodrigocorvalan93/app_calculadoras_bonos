@@ -1,14 +1,20 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_estados.html" import empty, skeleton %}
 {% block title %}YAS · {{ selected or "Análisis de Yields" }}{% endblock %}
 {% block tab_yas %}active{% endblock %}
 
 {% block content %}
 <section class="yas" x-data="yasForm()">
-  <header class="yas-head">
-    <h1>Análisis de Yields</h1>
-    <p class="muted">Precio / TIREA / TNA / Margen → métricas, ticket y cashflows.</p>
-  </header>
+  {% call page_head("Análisis de Yields", "Elegí un bono, cargá precio o tasa y mirá métricas, ticket y flujo de fondos.") %}
+    <ul>
+      <li>Elegí el <b>bono</b> y qué vas a cargar: <b>Precio</b> (% del VN), <b>TIREA</b>, <b>TNA</b> o <b>Margen</b>. Las tasas van en decimal: 0,40 = 40 %.</li>
+      <li>Al elegir un bono, el campo se llena con el último precio de mercado; escribí encima para probar otro. Lo que cargás queda marcado «ingresado» y lo calculado, «resultado».</li>
+      <li><b>VN</b> cambia los montos del ticket. <b>Plazo</b>, la fecha de liquidación (24hs o CI).</li>
+      <li>Los tildes de la derecha permiten fijar a mano la fecha de liquidación, el dólar oficial de un dólar linked, la TAMAR / BADLAR de un bono de tasa variable o la convención de la TNA.</li>
+      <li>Hacia abajo: la ficha del bono (con el rescate anticipado, si tiene), los datos de mercado, las métricas (duration, convexidad, vida promedio), el ticket, los flujos, dónde cae en su curva, el total return hasta una fecha y un mini histórico de precio y TIR.</li>
+    </ul>
+  {% endcall %}
 
   {% if not codes %}
     {{ empty("No hay bonos cargados", ("Verificá que <code>especies.py</code> esté disponible y que <code>indices.main()</code> haya podido leer el backup BCRA." | safe), icono="warning", tipo="error") }}

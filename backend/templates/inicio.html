@@ -1,17 +1,20 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Inicio{% endblock %}
 
 {% block content %}
 <section class="curves inicio">
-  <header class="yas-header">
-    <h1>Inicio</h1>
-    <p class="muted">
-      El mercado en una pantalla: tipos de cambio, tasas, MSCI Merval y riesgo país, soberanos por
-      segmento (último · var · var % · TIR · Δ TIR · TEM · margen si aplica), panel líder y
-      futuros de dólar. En vivo con cada tick del feed (respaldo cada 30 s). Cada tarjeta de
-      bonos muestra los más operados del día; el pie linkea a la curva completa.
-    </p>
-  </header>
+  {% call page_head("Inicio", "El mercado en una pantalla: dólar, tasas, índices, bonos por segmento y futuros.", densidad=true) %}
+    <ul>
+      <li>Todo se actualiza solo mientras el mercado opera. El punto de arriba a la derecha dice si están llegando precios.</li>
+      <li>Cada tarjeta de bonos muestra hasta diez: los más operados del día y, si faltan, los de vencimiento más corto. El pie «ver la curva» abre la curva completa.</li>
+      <li>Por bono: último, variación, TIR, cuánto se movió la TIR contra el cierre (Δ TIR, en puntos básicos), TEM y margen donde corresponde.</li>
+      <li>Click en un bono lo abre en YAS. Los links de cada tarjeta llevan a su pantalla completa.</li>
+      <li><b>Mi pizarra</b>: escribí un bono, elegí <b>Libro</b> (puntas con profundidad) o <b>Cotización</b> y tocá «Agregar». Los cuadros quedan guardados en tu usuario y cada uno se mueve o se quita con sus botones. TIREA / TEM / TNA / Margen cambia la tasa que muestran los libros.</li>
+      <li><b>Compacta / Cómoda</b> cambia el alto de las filas acá, en Curvas y en Mercado. Queda guardado en tu usuario.</li>
+      <li>Ctrl+K busca un bono o una pantalla; la tecla «?» muestra los atajos de teclado.</li>
+    </ul>
+  {% endcall %}
 
   {# Línea «hoy» (glow-up E): día · rueda · liquidaciones · próximo feriado ·
      cierre. No es live: cambia con la hora (cada 5 min alcanza). #}

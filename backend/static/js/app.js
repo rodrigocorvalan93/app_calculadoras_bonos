@@ -1706,7 +1706,8 @@ document.addEventListener('change', function (e) {
 (function () {
   if (typeof fetch !== "function" || !document.body) return;
   var KEYS = ["yas_theme", "fx_rail", "book-y", "pos_fondo", "graf_tabla_open", "graf_emis", "graf_emis_open",
-              "graf_emis_ref", "hc_labels", "curvas_combos", "ck_recent", "qp_excl"];
+              "graf_emis_ref", "hc_labels", "curvas_combos", "ck_recent", "qp_excl",
+              "tbl_densidad"];
   var visto = {}, listo = false;
   function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -2104,10 +2105,15 @@ document.addEventListener('change', function (e) {
   function tsvOf(tables) {
     var out = [];
     tables.forEach(function (table) {
+      // Columnas que no se ven (ocultas por vacías o con los tildes OCLH / MAE):
+      // se copia lo que se ve, igual que el CSV. La regla vive en el bloque
+      // "Encabezado en una línea + tablas densas" (window.yvColsOcultas).
+      var oc = window.yvColsOcultas ? window.yvColsOcultas(table) : null;
       table.querySelectorAll('tr').forEach(function (tr) {
         if (tr.style && tr.style.display === 'none') return;
         var row = [];
         tr.querySelectorAll('th,td').forEach(function (c) {
+          if (oc && tr.cells.length === oc.n && oc.idx[c.cellIndex]) return;
           var t = c.innerText;
           if (!t) t = c.textContent || '';
           row.push(t.replace(/\s+/g, ' ').trim());
@@ -2908,5 +2914,172 @@ document.addEventListener('change', function (e) {
     if ((n === 'curve' || n === 'plazo' || n === 'leg') && e.target.closest && e.target.closest('.curves') &&
         document.getElementById('curve-table') && Object.keys(wi).length) pedir();
   });
+})();
+
+// ── Encabezado en una línea + tablas densas (10/12) ─────────────────────────
+// El HTML de cada <tr> de Curvas / Mercado está memoizado por fila en el
+// server y Mercado lo reemplaza por delta: nada de esto toca la fila. La
+// plantilla de la TABLA pone clases (`tbl-dens`, `oc-N`, data-conv, data-oc),
+// el CSS hace el resto y acá queda lo que necesita al usuario o a una fila
+// que cambió:
+//  1. «? Cómo se usa» (partials/_page_head.html, un <details>): Esc lo cierra
+//     y devuelve el foco al botón.
+//  2. Compacta / Cómoda: <html data-densidad="comoda"> (compacta = sin
+//     atributo). Un script del encabezado lo pone ANTES de dibujar la tabla;
+//     acá van el click, el guardado (localStorage `tbl_densidad`, que viaja a
+//     /prefs con el resto) y la re-medida de los anchos congelados, porque el
+//     padding horizontal cambia con la densidad.
+//  3. Convención de la TNA como tooltip de la celda: el <span class="conv">
+//     sigue en la fila, oculto por CSS; el `title` se pone recién al pasar el
+//     mouse (cero trabajo por swap).
+//  4. Columnas que la tabla ocultó por vacías: si una fila trae dato (delta
+//     de Mercado, what-if de Curvas) la columna vuelve con `ver-N` en el PADRE
+//     de la tabla — sin id, htmx no le repone los atributos al asentar el
+//     swap — y el aviso del pie se actualiza.
+//  5. `yvColsOcultas(table)`: las columnas que no se ven, para que ⧉ copie lo
+//     mismo que baja el CSV.
+// Funciones en `window.yvTablas` para tests/ui_pages_harness.cjs.
+(function () {
+  var KEY = 'tbl_densidad';
+  var root = document.documentElement;
+
+  // 1 ─ ayuda de la pantalla
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || !e.target || !e.target.closest) return;
+    var d = e.target.closest('details.ph-help');
+    if (!d || !d.open) return;
+    d.open = false;
+    var s = d.querySelector('summary');
+    if (s && s.focus) s.focus();
+  });
+
+  // 2 ─ densidad de las tablas
+  function leer() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  function actual() { return root.getAttribute('data-densidad') === 'comoda' ? 'comoda' : 'compacta'; }
+  function marcar() {
+    var v = actual(), bs = document.querySelectorAll('[data-dens-set]');
+    for (var i = 0; i < bs.length; i++) {
+      bs[i].setAttribute('aria-pressed', bs[i].getAttribute('data-dens-set') === v ? 'true' : 'false');
+    }
+  }
+  // Los anchos de columna congelados se midieron con el padding de la otra
+  // densidad: se olvidan y se miden de nuevo (una vez, al cambiar).
+  function remedir() {
+    var a = window.__anchosCol;
+    if (!a) return;
+    for (var k in a._memo) { if (Object.prototype.hasOwnProperty.call(a._memo, k)) delete a._memo[k]; }
+    a.todas(document);
+  }
+  function poner(v, guardar) {
+    v = v === 'comoda' ? 'comoda' : 'compacta';
+    var cambia = actual() !== v;
+    if (v === 'comoda') root.setAttribute('data-densidad', 'comoda'); else root.removeAttribute('data-densidad');
+    if (guardar) {
+      try { localStorage.setItem(KEY, v); } catch (e) { /* storage bloqueado: vale para esta página */ }
+      if (window.yvPrefsPush) window.yvPrefsPush();
+    }
+    marcar();
+    if (cambia) remedir();
+    return cambia;
+  }
+  // Lo guardado manda sobre lo que hay: otra pestaña, o una PC nueva donde
+  // /prefs completa el localStorage un rato después de cargar la página.
+  function sincronizar() {
+    var v = leer();
+    if (v && v !== actual()) poner(v, false); else marcar();
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('[data-dens-set]');
+    if (b) poner(b.getAttribute('data-dens-set'), true);
+  });
+  sincronizar();
+  setTimeout(sincronizar, 1500);
+  setTimeout(sincronizar, 6000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) sincronizar(); });
+
+  // 3 ─ convención de la TNA de cada bono, como tooltip
+  document.addEventListener('mouseover', function (e) {
+    var td = e.target && e.target.closest && e.target.closest('td.c-tna');
+    if (!td || td.getAttribute('title')) return;
+    var sp = td.querySelector('.conv');
+    var t = sp ? (sp.textContent || '').trim() : '';
+    if (t) td.setAttribute('title', 'Convención de la TNA: ' + t);
+  });
+
+  // 4 ─ columnas ocultas por vacías que reciben dato
+  function vacio(t) {
+    t = (t == null ? '' : String(t)).replace(/\s+/g, '');
+    return t === '' || t === '—' || t === '·' || t === '-';
+  }
+  // data-oc = "10:5D %;21,22,23,24:MAE" → [{ cols: [10], nombre: '5D %' }, …].
+  // La primera columna de cada grupo es la que se vigila; las demás vuelven con ella.
+  function grupos(spec) {
+    var out = [], ps = String(spec || '').split(';');
+    for (var i = 0; i < ps.length; i++) {
+      var k = ps[i].indexOf(':');
+      if (k < 0) continue;
+      var cs = ps[i].slice(0, k).split(','), ns = [];
+      for (var j = 0; j < cs.length; j++) { var n = parseInt(cs[j], 10); if (n > 0) ns.push(n); }
+      if (ns.length) out.push({ cols: ns, nombre: ps[i].slice(k + 1).trim() });
+    }
+    return out;
+  }
+  function nota(tbl, quedan) {
+    var card = tbl.closest ? tbl.closest('.card') : null;
+    var n = card && card.querySelector ? card.querySelector('[data-oc-nota]') : null;
+    if (!n) return;
+    if (!quedan.length) { n.hidden = true; return; }
+    n.textContent = quedan.join(' y ') + (quedan.length > 1 ? ' ocultas: ' : ' oculta: ') + (n.getAttribute('data-oc-suf') || '');
+  }
+  function revisar(tbl) {
+    if (!tbl || !tbl.getAttribute) return false;
+    var spec = tbl.getAttribute('data-oc');
+    if (!spec) return false;
+    var p = tbl.parentNode, body = tbl.tBodies && tbl.tBodies[0];
+    if (!p || !p.classList || !body) return false;
+    var gs = grupos(spec), rows = body.rows, quedan = [], cambio = false;
+    for (var g = 0; g < gs.length; g++) {
+      var c0 = gs[g].cols[0];
+      if (!tbl.classList.contains('oc-' + c0) || p.classList.contains('ver-' + c0)) continue;   // no está oculta
+      var hay = false;
+      for (var r = 0; r < rows.length && !hay; r++) {
+        var c = rows[r].cells[c0 - 1];
+        if (c && !vacio(c.textContent)) hay = true;
+      }
+      if (!hay) { quedan.push(gs[g].nombre); continue; }
+      for (var j = 0; j < gs[g].cols.length; j++) p.classList.add('ver-' + gs[g].cols[j]);
+      cambio = true;
+    }
+    if (!cambio) return false;
+    nota(tbl, quedan);
+    // La columna que vuelve entra a los anchos congelados (su ancho guardado
+    // era 0: la celda desborda y el ratchet la mide una vez).
+    if (window.__anchosCol) window.__anchosCol.congelar(tbl);
+    return true;
+  }
+  if (document.body) {
+    document.body.addEventListener('tables:delta', function (e) { revisar(e.detail && e.detail.table); });
+    // el what-if de Curvas pinta sobre la fila después de cada swap y avisa con este evento
+    document.body.addEventListener('cv-whatif', function () { revisar(document.getElementById('curve-tbl')); });
+  }
+
+  // 5 ─ columnas que no se ven, para «copiar tabla» (⧉)
+  // { n: columnas de la cabecera, idx: { índice: true } } o null si se ven
+  // todas. Sólo con una cabecera de UNA fila sin colspan (si no, el índice de
+  // la celda no es el de la columna y se copia todo, como siempre).
+  window.yvColsOcultas = function (table) {
+    var head = (table && table.tHead && table.tHead.rows.length === 1) ? table.tHead.rows[0] : null;
+    if (!head || !window.getComputedStyle) return null;
+    var idx = {}, alguna = false;
+    for (var i = 0; i < head.cells.length; i++) {
+      var c = head.cells[i], d = '';
+      if (c.colSpan > 1) return null;
+      try { d = window.getComputedStyle(c).display; } catch (e) { d = ''; }
+      if (d === 'none') { idx[i] = true; alguna = true; }
+    }
+    return alguna ? { n: head.cells.length, idx: idx } : null;
+  };
+
+  window.yvTablas = { vacio: vacio, grupos: grupos, revisar: revisar, densidad: poner, actual: actual, sincronizar: sincronizar };
 })();
 

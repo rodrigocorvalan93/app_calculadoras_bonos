@@ -1,18 +1,19 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Break-even{% endblock %}
 {% block tab_breakeven %}active{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Break-even inflación</h1>
-    <p class="muted">
-      Inflación implícita por paridad de Fisher: TIREA nominal (curva tasa fija /
-      LECAP interpolada a la duration del bono CER) vs TIREA real (CER).
-      BE anual = (1+nom)/(1+real) − 1 · BE TEM = (1+BE)^(30/360) − 1.
-      Método directo, no iterativo — no modifica las proyecciones de inflación.
-    </p>
-  </header>
+  {% call page_head("Break-even inflación", "Inflación implícita entre los bonos CER y la curva de tasa fija, bono por bono.") %}
+    <p>Para cada bono CER se compara su TIR real con la tasa fija (LECAP) a la misma duration. La diferencia es la inflación que el mercado descuenta hasta ese vencimiento.</p>
+    <ul>
+      <li>BE anual = (1 + tasa fija) / (1 + tasa real) − 1. BE mensual (TEM) = (1 + BE anual)^(30/360) − 1.</li>
+      <li>El gráfico de barras muestra el break-even de cada bono: elegí verlo mensual (TEM) o anual.</li>
+      <li>Destildá bonos en la tabla para sacarlos del gráfico. El plazo se cambia arriba (24hs o CI).</li>
+      <li>Es una cuenta directa entre las dos curvas: no cambia las proyecciones de inflación de la app.</li>
+    </ul>
+  {% endcall %}
 
   <div class="curve-picker card">
     <div class="card-body">

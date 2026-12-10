@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_icons.html" import icon %}
 {% from "partials/_estados.html" import skeleton %}
 {% block title %}Fondos{% endblock %}
@@ -10,12 +11,15 @@
 <section class="curves fondos" id="fondos-root"
          x-data="fondosUI({{ sel if sel else 'null' }})" x-init="init()"
          :data-grupo="grupo">
-  <header class="yas-header">
-    <h1>Fondos — performance vs benchmark</h1>
-    <p class="muted">Cuotaparte, patrimonio y flujos de los fondos de la casa contra su benchmark, desde los archivos que el
-      proceso de la mañana deja en <code>Delta Bases\Text</code>. Tocá un fondo para ver su panel (ventana, riesgo, meses,
-      clases, flujos y atribución). La <b>★</b> arma «mis fondos». Sección reservada al superuser.</p>
-  </header>
+  {% call page_head("Fondos — performance vs benchmark", "Rendimiento, patrimonio y flujos de cada fondo contra su benchmark. Sólo superuser.") %}
+    <ul>
+      <li>Los datos se renuevan solos cada mañana. «↻ Releer» los vuelve a leer en el momento.</li>
+      <li><b>Fondos</b>: mis fondos (★), todos o una familia. La <b>★</b> de cada fila lo suma o lo saca de «mis fondos».</li>
+      <li><b>Mostrar</b> cambia el número de la tabla. <b>Comparar contra</b> elige la referencia: el benchmark del fondo, un índice u otro fondo.</li>
+      <li><b>Tocá un fondo</b> para abrir su panel: rendimiento por período, riesgo, meses, clases, flujos y atribución (qué activos sumaron y cuáles restaron).</li>
+      <li>«Buscar» filtra la tabla al instante.</li>
+    </ul>
+  {% endcall %}
 
   <div class="curve-picker card">
     <div class="card-body">

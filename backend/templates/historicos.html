@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_icons.html" import icon %}
 {% from "partials/_estados.html" import empty, skeleton %}
 {% block title %}Históricos{% endblock %}
@@ -6,22 +7,30 @@
 
 {% block content %}
 <section class="curves" x-data="{ tab: 'macro', curvaLoaded: false, fechasLoaded: false, seriesLoaded: false, accionesLoaded: false, compLoaded: false, baseLoaded: false }">
-  <header class="yas-header">
-    <h1>Históricos</h1>
-    <p class="muted">Series macro del BCRA y evolución histórica de tasas por curva (BYMA). Rango personalizable. Lectura única + cache; <strong>Actualizar</strong> relee.</p>
-    {% if request.state.user and request.state.user.role == 'superuser' %}
-    {# Guardado manual de la base px/tasas con la data viva del store (Excel +
-       Parquet, mismo esquema/dedup que bymaapi). El autoguardado corre solo a
-       las 17:01 si la app está abierta; este botón es el "ahora". #}
-    <div class="u-gap u-mt8">
-      <button class="btn" type="button"
-              hx-request='{"timeout":600000}' hx-post="/historicos/guardar-base" hx-target="#guardar-base-out" hx-swap="innerHTML"
-              hx-confirm="¿Guardar la base px/tasas de HOY en el Excel/Parquet de Delta Bases?"
-              hx-disabled-elt="this">{{ icon("save", 14) }} Guardar base de hoy</button>
-      <span id="guardar-base-out" class="muted u-note">autoguardado 17:01 hs (días hábiles) con la app abierta</span>
-    </div>
-    {% endif %}
-  </header>
+  {% call page_head("Históricos", "Series del BCRA, tasas por curva, dólar y caución, acciones y la base de cierres.") %}
+    <ul>
+      <li>Cada pestaña es una vista: <b>Macro</b> (series del BCRA y las proyecciones con las que valúa la app), <b>Tasas por curva</b>, <b>Curva por fecha + TR</b> (la curva en varias fechas y lo que rindió cada bono), <b>Series diarias</b> (dólar y caución), <b>Acciones</b>, <b>Comparar</b> (varios activos en un mismo gráfico) y <b>Base</b> (ver y bajar los archivos).</li>
+      <li>Elegí la variable y el rango. <b>Desde / Hasta</b> mandan sobre el rango rápido.</li>
+      <li>En los gráficos, arrastrá para hacer zoom y doble click para volver.</li>
+      <li><strong>Actualizar</strong> vuelve a leer las series. «⤓ CSV» baja la serie elegida y «⤓ Todas (xlsx)», todas juntas.</li>
+      <li>«Ver datos» abre la serie en una tabla, con la variación de cada fecha.</li>
+      {% if request.state.user and request.state.user.role == 'superuser' %}
+      <li>«Guardar base de hoy» graba ahora el cierre del día. Con la app abierta se guarda solo a las 17:01 de cada día hábil.</li>
+      {% endif %}
+    </ul>
+  {% endcall %}
+  {% if request.state.user and request.state.user.role == 'superuser' %}
+  {# Guardado manual de la base px/tasas con la data viva del store (Excel +
+     Parquet, mismo esquema/dedup que bymaapi). El autoguardado corre solo a
+     las 17:01 si la app está abierta; este botón es el "ahora". #}
+  <div class="u-gap ph-extra">
+    <button class="btn" type="button"
+            hx-request='{"timeout":600000}' hx-post="/historicos/guardar-base" hx-target="#guardar-base-out" hx-swap="innerHTML"
+            hx-confirm="¿Guardar la base px/tasas de HOY en el Excel/Parquet de Delta Bases?"
+            hx-disabled-elt="this">{{ icon("save", 14) }} Guardar base de hoy</button>
+    <span id="guardar-base-out" class="muted u-note">autoguardado 17:01 hs (días hábiles) con la app abierta</span>
+  </div>
+  {% endif %}
 
   {# Pestañas secundarias: componente .sub-tabs (antes 7 botones con estilo inline) #}
   <div class="sub-tabs" role="tablist">
@@ -83,9 +92,9 @@
           <a class="btn field-end" id="hm-csv" href="/historicos/macro.csv?serie={{ selected }}&rango={{ rango }}" title="La serie elegida, en el rango elegido: CSV es-AR con la columna Tramo (observado / proyectado)">⤓ CSV</a>
           <a class="btn field-end" href="/historicos/macro.xlsx" title="Todas las series (observadas + proyectadas), una hoja por serie">⤓ Todas (xlsx)</a>
         </div>
-        <p class="muted u-note u-mt8">Desde/Hasta tienen prioridad sobre el preset de Rango. Interactivo (uPlot): zoom arrastrando, doble click reset.
-          Las series <b>proyectadas</b> son las que usa la app para valuar: observado hasta la última publicación y, punteado, la proyección vigente
-          (se edita en <a href="/proyecciones">Proyecciones</a>); con un preset de Rango muestran ese lapso hacia atrás y hacia adelante del corte.</p>
+        <p class="muted u-note u-mt8">Desde / Hasta mandan sobre el Rango. Arrastrá para hacer zoom; doble click para volver.
+          Las series <b>proyectadas</b> son las que usa la app para valuar: lo publicado y, punteado, la proyección vigente
+          (se edita en <a href="/proyecciones">Proyecciones</a>); con un Rango elegido muestran ese lapso hacia atrás y hacia adelante de la última publicación.</p>
       </div>
     </div>
     <div id="hist-macro-uplot" style="min-height:300px">

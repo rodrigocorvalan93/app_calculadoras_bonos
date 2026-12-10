@@ -1,14 +1,17 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% block title %}Alertas{% endblock %}
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Alertas de precio / TIR</h1>
-    <p class="muted">Umbrales <strong>one-shot</strong> sobre el último dato del feed (chequeo cada ~30 s).
-      Al cruzar, la alerta queda marcada como disparada — con mail opcional — y se re-arma a mano.
-      Precio en la unidad de la columna Last de Curvas; TIR en % TIREA. Sección reservada al superuser.</p>
-  </header>
+  {% call page_head("Alertas de precio / TIR", "Avisos cuando un bono cruza un precio o una TIR. Sólo para el superuser.") %}
+    <ul>
+      <li>Cargá el bono, la métrica (precio o TIR), la condición (≥ o ≤) y el valor. El precio va en la misma unidad que la columna Last de Curvas; la TIR, en % (TIREA).</li>
+      <li>Cuando el último dato del mercado cruza el valor, la alerta queda marcada como disparada y la campana de arriba muestra cuántas hay. Se revisa cada medio minuto.</li>
+      <li>Cada alerta avisa <b>una sola vez</b>: para que vuelva a vigilar el mismo valor, tocá «↻ Re-armar» en la tabla.</li>
+      <li>Si ponés un mail, además te llega un correo. Vacío = sólo el aviso en pantalla.</li>
+    </ul>
+  {% endcall %}
 
   <div class="curve-picker card">
     <div class="card-body">

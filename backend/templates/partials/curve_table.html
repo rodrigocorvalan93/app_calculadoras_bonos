@@ -1,9 +1,34 @@
-{% from "partials/_estados.html" import empty %}
+{# El import de los estados vacíos va ADENTRO de las ramas que lo usan: la
+   tabla con filas (lo que se renderiza en cada tick) no paga armar ese módulo. #}
 {% if not selected_def %}
+  {% from "partials/_estados.html" import empty %}
   {{ empty("Curva no encontrada", "Elegí una curva del selector.", icono="warning", tipo="warn") }}
 {% elif not rows %}
+  {% from "partials/_estados.html" import empty %}
   {{ empty("Sin bonos en " ~ selected_def.label, "La curva no tiene bonos con cotización para este plazo. Probá otro plazo o esperá al feed (el punto de arriba dice si está conectado).", icono="inbox") }}
 {% else %}
+{# ── Tabla densa (10/12): lo que depende de la TABLA y no de la fila ─────────
+   El <tr> (partials/curve_row.html) NO cambia: su HTML está memoizado por
+   fila en el server. Acá se decide, con las filas que ya llegan, y se aplica
+   por CSS (.tbl-dens):
+   · Convención de la TNA. Si todos los bonos con etiqueta comparten una, va
+     en la cabecera de la columna (`data-conv="180/360"`); si hay varias,
+     `data-conv="mixta"` y cada celda la muestra como tooltip (app.js le pone
+     el `title` al pasar el mouse). El <span class="conv"> de la fila se
+     oculta siempre: la fila queda en UNA línea.
+   · Margen (columna 16: si agregás una columna antes, corré el número). Se
+     oculta (`oc-16` + `data-oc`) cuando ningún bono de la tabla es de tasa
+     variable con benchmark: es un dato de la FICHA, no del precio, así la
+     columna no aparece y desaparece con los ticks. La nota del pie lo avisa.
+   Costo por render: dos pasadas de filtros sobre `rows`; lo compensan el
+   `join` de las filas de más abajo (antes, un `{{ h | safe }}` por fila) y
+   el import de arriba, que ya no corre con filas. #}
+{% set _convs = rows | map(attribute="tna_convention_label") | select | list %}
+{% set _conv = _convs[0] if (_convs and _convs[0] != "—" and _convs.count(_convs[0]) == (_convs | length)) else "" %}
+{# Tasa variable Y con índice (la misma condición con la que pricing calcula el
+   margen): los tipos de tasa de las filas que tienen índice, en una pasada. #}
+{% set _tipos = rows | selectattr("index") | map(attribute="tipo_tasa_interes") | list %}
+{% set _hay_margen = "VARIABLE" in _tipos or "VARIABLE_CAP" in _tipos %}
 <div class="card">
   <div class="card-title">
     <span>{{ selected_def.label }}</span>
@@ -22,7 +47,8 @@
   </div>
   <div class="card-body" style="padding:0">
     <div class="table-scroll">
-    <table id="curve-tbl" class="cashflows curve-table" data-sortable>
+    <table id="curve-tbl" class="cashflows curve-table tbl-dens{% if not _hay_margen %} oc-16{% endif %}" data-sortable
+           data-conv="{{ _conv or ('mixta' if _convs else '') }}"{% if not _hay_margen %} data-oc="16:Margen"{% endif %}>
       <thead>
         <tr>
           <th data-sort>Código</th>
@@ -37,7 +63,7 @@
           <th data-sort>Ask</th>
           <th data-sort>Dur</th>
           <th data-sort>TIREA</th>
-          <th data-sort>TNA</th>
+          <th data-sort{% if _conv %} title="Convención de la TNA de todos los bonos de esta tabla: {{ _conv }}"{% elif _convs %} title="Cada bono lleva su convención: pasá el mouse por la TNA para verla"{% endif %}>TNA{% if _conv %} <span class="th-conv">{{ _conv }}</span>{% endif %}</th>
           <th data-sort>TEM</th>
           <th data-sort>Paridad</th>
           <th data-sort>Margen</th>
@@ -53,7 +79,7 @@
            cambiaron; el resto sale del memo. Sin `rows_html` (un caller
            viejo) se renderizan acá con la misma macro. #}
         {%- if rows_html is defined and rows_html is not none -%}
-          {% for h in rows_html %}{{ h | safe }}{% endfor %}
+          {{ rows_html | join | safe }}
         {%- else -%}
           {% from "partials/curve_row.html" import fila %}
           {% filter compact %}{% for r in rows %}{{ fila(r, plazo) }}{% endfor %}{% endfilter %}
@@ -61,6 +87,9 @@
       </tbody>
     </table>
     </div>
+    {# Pie: qué columna quedó oculta y por qué. app.js la vuelve a mostrar (y
+       saca este aviso) si una fila trae dato en ella: `data-oc` de la tabla. #}
+    {% if not _hay_margen %}<div class="tbl-nota" data-oc-nota data-oc-suf="ningún bono de esta curva la usa.">Margen oculta: ningún bono de esta curva la usa.</div>{% endif %}
   </div>
 </div>
 {% endif %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_estados.html" import skeleton %}
 {% from "partials/_icons.html" import icon %}
 {% block title %}Órdenes{% endblock %}
@@ -6,11 +7,16 @@
 
 {% block content %}
 <section class="curves" x-data="{ ord: 'limit', multi: false }">
-  <header class="yas-header">
-    <h1>Órdenes</h1>
-    <p class="muted">Ticket + multiorden con tenencia y book en vivo. Default <b>PAPER</b> (nada viaja
-      al broker); activá <b>LIVE</b> con el switch de abajo para envío real.</p>
-  </header>
+  {% call page_head("Órdenes", "Armá y enviá órdenes con el libro y tu tenencia a la vista. Arranca en modo de prueba.") %}
+    <ul>
+      <li>Arranca en <b>PAPER</b>: nada viaja al broker. Para enviar de verdad, activá <b>LIVE</b> con el interruptor de abajo.</li>
+      <li>Escribí la especie: a la derecha aparecen el libro, las puntas y tu tenencia. <b>Click en un precio del libro</b> lo carga en el ticket: una punta vendedora arma una compra y una compradora, una venta.</li>
+      <li>Elegí lado, tipo (limit o market), precio, plazo, cantidad y comitente, y tocá «Armar ticket»: se muestra para confirmar antes de enviar.</li>
+      <li><b>Multi-comitente</b>: una línea por cuenta con <code>comitente, cantidad</code> y «Previsualizar multiorden».</li>
+      <li>«Sin ref.» permite enviar aunque no haya precio de mercado para validar el tuyo. Usalo con cuidado.</li>
+      <li>Abajo quedan el estado de tus órdenes y las órdenes vivas en el broker. Una orden <b>DESCONOCIDA</b> pudo haber entrado: no la reenvíes sin revisar.</li>
+    </ul>
+  {% endcall %}
 
   {# Estado del OMS (PAPER/LIVE/KILL + switches) — swappable sin recargar. #}
   <div id="oms-status" class="card u-mb12" style="padding:10px 14px">

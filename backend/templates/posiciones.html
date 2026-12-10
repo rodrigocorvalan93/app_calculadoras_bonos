@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
 {% from "partials/_estados.html" import empty %}
 
 {% block title %}Posiciones{% endblock %}
@@ -6,13 +7,17 @@
 
 {% block content %}
 <section class="curves">
-  <header class="yas-header">
-    <h1>Posiciones</h1>
-    <p class="muted">Tenencias por fondo (Delta). La tabla <strong>no se refresca sola</strong> (para no pisar el <em>Last</em> que tipeás): tocá <strong>↻ Precios BYMA</strong> para traer precios, o <strong>↻ Cartera</strong> para releer las posiciones del Delta.</p>
-    {% if status and status.asof %}
-      <p class="muted u-sm" style="opacity:.7;margin-top:-6px">Última cartera: {{ status.asof }}</p>
-    {% endif %}
-  </header>
+  {% call page_head("Posiciones", "Tenencias de cada fondo, con precios, tasas y composición.", nota=(("Última cartera: " ~ status.asof) if (status and status.asof) else "")) %}
+    <ul>
+      <li>Elegí el <b>fondo</b> y el plazo. La página recuerda el último fondo que miraste.</li>
+      <li>La tabla <strong>no se actualiza sola</strong>, para no pisar lo que escribís: <strong>↻ Precios BYMA</strong> trae los últimos precios y <strong>↻ Cartera</strong> vuelve a leer las tenencias.</li>
+      <li>El <em>Last</em> de cada fila se puede editar para probar otro precio: el retorno del día del fondo se recalcula. La TIR y la duration de cada fila también se editan: cambian sólo el promedio del fondo.</li>
+      <li>Las tenencias van agrupadas por categoría; click en el encabezado de un grupo lo pliega.</li>
+      <li>En la composición, tocá una fila para ver su torta. Tocar una porción de Categoría te lleva a ese grupo en la tabla.</li>
+      <li>Filtrá por especie, emisor o categoría, o con reglas por columna («+ filtro»).</li>
+      <li>Más abajo: «Target vs Actual» por categoría (cargás tu target y ves el desvío) y el perfil de vencimientos del fondo.</li>
+    </ul>
+  {% endcall %}
 
   {# el error de carga lo muestra el partial #pos-fondo (con causa y ↻), una sola vez #}
 

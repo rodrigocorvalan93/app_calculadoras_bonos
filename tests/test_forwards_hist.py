@@ -202,7 +202,7 @@ async def test_forwards_hist_endpoint(monkeypatch) -> None:
     assert "Ojo con el percentil" in r.text               # la advertencia SIEMPRE visible
     assert vacio.status_code == 200                       # sin par → estado vacío, no 500
     assert page.status_code == 200
-    if "Histórico del forward" in page.text:              # con ≥2 candidatos
+    if 'id="fwd-hist"' in page.text:                       # con ≥2 candidatos (la tarjeta, no la ayuda de la página, que también la nombra)
         assert 'name="fw-corto"' in page.text and 'name="fw-ventana"' in page.text
 
 
