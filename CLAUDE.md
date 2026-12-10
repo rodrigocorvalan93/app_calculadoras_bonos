@@ -1270,7 +1270,14 @@ Escenario; `routes/proyecciones.py`, `services/proyecciones.py`,
   (`/historicos/macro.csv?serie&rango&desde&hasta`, es-AR + Tramo, el link
   sigue a los controles) y **⤓ Todas (xlsx)** (`/historicos/macro.xlsx`: una
   hoja por serie observada y proyectada, ~1,3 MB, memo por versión de las dos
-  fuentes); las dos en `_SIN_GZIP`. Medido: `/historicos/data?serie=cer_proy`
+  fuentes; desde el 10/12 lo arma `services/xlsx_min.libro`, un escritor
+  mínimo propio — zip + XML, stdlib, salida determinista, fechas como fechas,
+  números con `repr` — que cede el GIL entre tramos: la primera descarga
+  costaba 4,5-7 s de CPU de pandas + openpyxl en el proceso de los paneles en
+  vivo y ahora 0,33 s, con `/market/seq` al lado p99 15 → 8 ms y máximo 192 →
+  13 ms; `_MACRO_XLSX_LOCK` = un solo armado si llegan dos descargas juntas;
+  fechas anteriores al 01/03/1900 van como texto ISO; regresión
+  `tests/test_macro_xlsx.py`); las dos en `_SIN_GZIP`. Medido: `/historicos/data?serie=cer_proy`
   p95 2,3 ms · macro.csv p95 4,9 ms.
 - Regresión: `tests/test_proyecciones.py` (bit a bit vs `indices.main()`,
   claves legacy/ISO, JSON válido/roto, validación, aplicar → TIR de un CER
@@ -2122,7 +2129,9 @@ regresión, que sólo estaba en Gráficos.
   reintenta) y el pedido siguiente la encuentra lista. Ventana `_REG_TTL_S`
   = 10 s por (curva, plazo, pata, sólo con cotización), compartida por todas
   las pestañas, y nunca más de 1/`_REG_CARGA` (100) del tiempo ajustando: un
-  ajuste de 250 ms se repite, como mucho, cada 25 s. Memo `_REG_MEMO` acotado
+  ajuste de 250 ms se repite, como mucho, cada 25 s (desde el 10/12 esos ms
+  son de CPU del hilo, `time.thread_time`, no de reloj: el ajuste pausado
+  triplica el reloj y una curva cara se re-ajustaba cada ~75 s). Memo `_REG_MEMO` acotado
   (`_REG_MAX`, poda por mitades). El cliente pide cada 5 s y sólo con el
   gráfico en pantalla (IntersectionObserver) y la pestaña visible; una
   respuesta igual a la anterior no repinta. El pedido por tick del gráfico
@@ -2134,10 +2143,10 @@ regresión, que sólo estaba en Gráficos.
   hilo esperaba su turno). El modelo pausado duerme 2 ms cada 1 ms de
   cálculo: mismo resultado **bit a bit** (mismos valores del modelo, comparte
   el cache con el ajuste sin pausas), sólo tarda más en reloj — y nadie lo
-  espera. Es para los ajustes de FONDO; Gráficos sigue sin pausas porque su
-  pedido sí espera el ajuste. Queda como está y avisado: Gráficos re-ajusta
-  por tick (cache 2 s), así que con una curva de 6 bonos abierta ahí son
-  130-250 ms de GIL por tick.
+  espera. Es para los ajustes de FONDO. Gráficos re-ajustaba por tick dentro
+  del pedido (130-250 ms de GIL por tick con una curva de 6 bonos abierta):
+  desde el 10/12 usa esta misma maquinaria ("Gráficos · la regresión NSS de
+  fondo", más abajo).
 - **Payload = 6 parámetros + rango ajustado** (~200 bytes), no una grilla: el
   cliente evalúa la fórmula (`nssY` en `charts.js`, la misma de `nss.model`;
   el harness las compara) cada ~3 px y en la duration de cada bono. La línea
@@ -2177,6 +2186,68 @@ regresión, que sólo estaba en Gráficos.
   tooltips, `mk` con y sin zoom, eje x). Verificación en navegador (no corre
   en CI): un server con ticks cada 1 s y un Playwright que mire que el
   gráfico se repinta, que el zoom se conserva y que el tilde saca la línea.
+
+## Gráficos · la regresión NSS de fondo (10/12)
+
+`/graficos/data` ajustaba la NSS con scipy ADENTRO del pedido, por tick. El
+costo no depende de cuántos bonos sean sino de si converge: 4-15 ms cuando
+sí, 50-400 ms de CPU cuando no (con dos siembras distintas, corp. MEP de 158
+bonos costó 7 y 280 ms; globales de 6, 9 y 210). Con una curva "cara" abierta
+en Gráficos, cada tick frenaba a todas las demás pantallas.
+
+- **Ningún pedido de Gráficos llama a `nss.fit`.** `/graficos/data`, la
+  tarjeta «Curva NSS ajustada» (`/graficos/nss`), «Estimar @ Duration»
+  (`/graficos/estimate`) y `/graficos/svg` leen el último ajuste del memo que
+  ya usaba la pestaña Curvas (`_REG_MEMO` = `(vence, cuerpo, ajuste, bonos)`)
+  y evalúan la fórmula con `nss.*_de` (`eval_de`, `estimate_de`,
+  `eval_clamped_de`, `params_de`, `sample_de`, `level_slope_convex_de`: las
+  de siempre delegan en ellas). **Un consumidor nuevo usa `_regresiones` +
+  `nss.*_de`, nunca `nss.fit` en un pedido.**
+- **Clave** (`_reg_clave`): todo lo que cambia los puntos (curva, plazo, pata,
+  sólo con cotización, métrica, filtros de duration, excluidos, fuente). Con
+  la selección de siempre (TIREA, sin filtros, BYMA) es la misma 4-tupla de
+  `/curves/regresion`: Curvas y Gráficos comparten UN ajuste.
+- **`_regresiones(pedidos)`** (síncrona) es el único punto de entrada:
+  devuelve el ajuste que hay, lanza el re-ajuste de fondo si venció (pausado,
+  mismo tope `_REG_SIMULT` y misma carga `_REG_CARGA` que Curvas) y `None` si
+  no hay o venció hace más de `_REG_VIEJA_S` (60 s: no se dibuja una curva de
+  hace rato sobre los puntos de ahora). Gráficos le pasa los puntos que el
+  pedido ya armó (`xy`).
+- **Primera vez de una selección: SIEMPRE sin curva**, nunca se ajusta en el
+  pedido (no hay cómo saber de antemano si va a ser barato; esperar hasta 40
+  ms al ajuste de fondo traía la curva 47 % de las veces y dejaba esa
+  respuesta en 40-68 ms: descartado). La respuesta lleva `nss_pend: true` y
+  `resp.sin_cache_seq = True` (`cache_seq` no guarda una respuesta
+  provisoria). El cliente muestra «Ajustando la curva…» y re-pide a los 300 ms
+  y después cada 700, tope 8 por selección (`NSS_PEND_MS`, `NSS_PEND_MAX`;
+  se cancela al cambiar la selección y no corre con la pestaña oculta). Las
+  tarjetas se re-piden solas (`_graf_reintentos`, parámetro `intento`). El
+  widget de ubicación de YAS / Comparador no cachea una respuesta pendiente.
+- `_reg_en_vuelo()` descarta tareas de un event loop que ya no existe (la
+  suite arma uno por test). `regresiones_en_curso()` espera los ajustes en
+  vuelo: es para tests y mediciones. **Un test que necesite la curva pide,
+  hace `await cr.regresiones_en_curso()` y vuelve a pedir.** Y un test que
+  reemplace `cr._rows_for` importa `backend.main` ANTES: los módulos que
+  hacen `from backend.routes.curves import _rows_for` se quedarían con la de
+  mentira si se importan por primera vez con el parche puesto.
+- Medido (store sembrado con forma, un tick antes de cada pedido, 80
+  llamadas, intercalado en el mismo proceso; ms avg · p50 · p95 · p99):
+  `/graficos/data` globales 135,6 · 120,6 · 304,9 · 330,4 → 11,1 · 9,4 · 24,0
+  · 28,2; TAMAR 67,2 · 28,5 · 220,5 · 420,0 → 5,9 · 4,3 · 13,2 · 22,6; LECAP
+  76,8 · 62,6 · 227,7 · 360,9 → 7,9 · 7,0 · 17,6 · 21,5; corp_hdmep 36,8 ·
+  32,1 · 60,0 · 100,6 → 26,6 · 23,6 · 31,7 · 85,3. `/curves/table` LECAP con
+  Gráficos abierto en globales: 35,1 · 34,9 · 72,8 · 80,3 → 3,0 · 2,3 · 6,7 ·
+  10,3 (con un re-ajuste corriendo en cada pedido, peor caso: 6,9 · 6,4 ·
+  12,8 · 15,4). `/graficos/nss` globales 89,6 · 90,8 · 153,6 · 219,0 → 1,1 ·
+  1,0 · 1,8 · 2,1. En navegador, con la página caliente la curva llega a ~0,4
+  s del cambio de selección; al abrir en frío, globales tardó 3,2 s.
+- Sin tocar: Total Return y Históricos · Curva por fechas siguen ajustando
+  directo. `_graf_meta` cuesta ~5 ms por pedido en corp_hdmep (se podría
+  memoizar por fila). Una pestaña con el `charts.js` viejo en caché no
+  reintenta: recibe la curva en el tick siguiente.
+- Regresión: `tests/test_graficos_nss_fondo.py` (el pedido no espera con el
+  ajuste trabado, un ajuste por ventana, misma curva bit a bit que el ajuste
+  directo, tarjetas y SVG desde el memo, 21 casos `gn_*` de cliente).
 
 ## Revisión 09/12 — órdenes, sesión, feed y frontend
 
