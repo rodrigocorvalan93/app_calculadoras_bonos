@@ -2150,13 +2150,13 @@ document.addEventListener('change', function (e) {
   else tick();
 })();
 
-// ── Menús desplegables de la barra (grupos de pestañas + menú de usuario) ──
-// 10/12: la nav ya no mide cuántas pestañas entran para mandar el resto a un
-// "⋯" sin texto (se veían 8 de 24). El server la manda agrupada
-// (auth.nav_groups_for → base.html) y cada grupo es un desplegable
-// `[data-dd]` = un botón `[data-dd-btn]` + un `.dd-menu` con items
-// `[role^="menuitem"]`. El menú de usuario usa el mismo mecanismo. Hay uno
-// abierto a la vez (`.open` en el contenedor, aria-expanded en el botón).
+// ── Menús desplegables de la barra (menú de usuario + «Más» de las pestañas) ──
+// Un desplegable es `[data-dd]` = un botón `[data-dd-btn]` + un `.dd-menu` con
+// items `[role^="menuitem"]`. Lo usan el menú de usuario y el «Más» de las
+// pestañas que no entran (más abajo). Hay uno abierto a la vez (`.open` en el
+// contenedor, aria-expanded en el botón). El 10/12 la nav fue por GRUPOS con
+// desplegables (Mercado / Análisis / …); al desk no le gustó y volvieron las
+// pestañas en fila, a un click.
 //   · click en el botón: abre / cierra. Click o toque afuera y Esc: cierra
 //     (Esc devuelve el foco al botón). Un link, o un item con data-dd-close,
 //     cierra al activarse; el tema y el panel del dólar lo dejan abierto.
@@ -2214,7 +2214,9 @@ document.addEventListener('change', function (e) {
   function vecino(el, d, e, focoEn) {
     var nav = el.closest ? el.closest('.tabs') : null;
     if (!nav) return;                       // el menú de usuario no tiene vecinos
-    var tops = lista(nav.querySelectorAll('.tab'));
+    var tops = lista(nav.querySelectorAll('.tab')).filter(function (x) {
+      return !(x.classList && x.classList.contains('tab-overflow'));        // las que pasaron a «Más» no reciben foco
+    });
     var i = tops.indexOf(el);
     if (i < 0 || tops.length < 2) return;
     e.preventDefault();
@@ -2287,6 +2289,96 @@ document.addEventListener('change', function (e) {
     if (abierto) cerrar(abierto, false);
   });
   window.yvMenus = { cerrar: function () { cerrar(abierto, false); }, abierto: function () { return abierto; } };
+})();
+
+// ── Pestañas que no entran: pasan al menú «Más» ───────────────────────────
+// Las pestañas van en fila, a un click (son 20+ y no entran todas). Se mide
+// cuántas caben — con el botón «Más» ya puesto, que vive FUERA del nav porque
+// .tabs recorta (overflow: hidden) — y el resto queda en su menú, en el mismo
+// orden. La ACTIVA queda siempre a la vista: si cayó en el desborde entra en
+// lugar de las últimas que cabían (las que haga falta: puede ser más ancha).
+// El menú son CLONES (los originales siguen en el nav, ocultos, para volver a
+// medir; Ctrl+K y los atajos g + letra leen el nav). Corre al cargar, al
+// cambiar el ancho de la ventana y cuando cambia el ancho del propio nav (el
+// buscador se achica, aparece la campana): una pasada de offsetWidth sobre
+// ~24 anchors, nada por tick.
+(function () {
+  var t = null, ultimo = '';
+  function layout() {
+    var nav = document.getElementById('nav-tabs');
+    var more = document.getElementById('nav-more');
+    var menu = document.getElementById('nav-more-menu');
+    if (!nav || !more || !menu) return;
+    var links = Array.prototype.slice.call(nav.querySelectorAll('a.tab'));
+    if (!links.length) { more.hidden = true; return; }
+    // reset: todo visible para medir anchos reales; con «Más» a la vista el
+    // nav ya descuenta su ancho
+    more.hidden = false;
+    links.forEach(function (a) { a.classList.remove('tab-overflow'); });
+    var avail = nav.clientWidth - 2;
+    var used = 0, cut = links.length;
+    for (var i = 0; i < links.length; i++) {
+      used += links[i].offsetWidth + 4;        // gap
+      if (used > avail) { cut = i; break; }
+    }
+    if (cut >= links.length) {                 // entran todas → sin «Más»
+      more.hidden = true;
+      if (window.yvMenus && window.yvMenus.abierto() === more) window.yvMenus.cerrar();
+      if (ultimo !== '') { menu.innerHTML = ''; ultimo = ''; }
+      return;
+    }
+    links.slice(cut).forEach(function (a) { a.classList.add('tab-overflow'); });
+    var act = nav.querySelector('a.tab.active.tab-overflow');
+    if (act && cut > 0) {
+      act.classList.remove('tab-overflow');
+      var vis = links.slice(0, cut);
+      var total = act.offsetWidth + 4;
+      vis.forEach(function (a) { total += a.offsetWidth + 4; });
+      while (vis.length && total > avail) {
+        var last = vis.pop();
+        var lw = last.offsetWidth;             // medir ANTES de ocultar (display:none → 0)
+        last.classList.add('tab-overflow');
+        total -= lw + 4;
+      }
+    }
+    // menú = clones de las ocultas; no se rearma si son las mismas (un resize
+    // que no cambia el corte no toca el DOM)
+    var ocultas = links.filter(function (a) { return a.classList.contains('tab-overflow'); });
+    var firma = ocultas.map(function (a) { return a.getAttribute('href'); }).join('|');
+    if (firma === ultimo) return;
+    ultimo = firma;
+    menu.innerHTML = '';
+    ocultas.forEach(function (a) {
+      var c = document.createElement('a');
+      c.className = 'dd-item';
+      c.setAttribute('role', 'menuitem');
+      c.setAttribute('href', a.getAttribute('href'));
+      c.textContent = (a.textContent || '').trim();
+      menu.appendChild(c);
+    });
+  }
+  function pedir() {
+    if (t) clearTimeout(t);
+    t = setTimeout(layout, 120);
+  }
+  function arm() {
+    layout();
+    // el ancho del nav cambia sin que cambie el de la ventana (el buscador
+    // cede, aparece la campana, carga la fuente): se vuelve a medir
+    var nav = document.getElementById('nav-tabs');
+    if (nav && typeof ResizeObserver === 'function') {
+      var visto = nav.clientWidth;
+      new ResizeObserver(function () {
+        if (nav.clientWidth === visto) return;
+        visto = nav.clientWidth;
+        pedir();
+      }).observe(nav);
+    }
+  }
+  window.addEventListener('resize', pedir);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arm);
+  else arm();
+  window.yvNavTabs = { layout: layout };
 })();
 
 // ── Copiar tabla al portapapeles (TSV → pega como celdas en Excel) ──────────

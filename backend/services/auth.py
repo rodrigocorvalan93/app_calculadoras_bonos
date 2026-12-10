@@ -83,27 +83,6 @@ _SUPERUSER_ONLY_TABS = ("alertas", "fondos")
 # como checkbox en /admin (Inicio es la página de aterrizaje de la app).
 ALWAYS_TABS: Tuple[str, ...] = ("home",)
 
-# ── Grupos de la nav (10/12) ─────────────────────────────────────────────────
-# La barra ya no pinta las 24 pestañas en fila (entraban 8 y el resto quedaba
-# detrás de un "···" sin texto): Inicio va suelto y el resto en desplegables
-# con nombre. (key del grupo, label es-AR, pestañas EN EL ORDEN en que se
-# listan adentro). El orden de `TABS` NO cambia (lo usan /admin, Ctrl+K y los
-# tests): esto es sólo cómo se agrupan en la barra. Una pestaña que no figure
-# acá cae en el grupo `NAV_RESTO` ("Más"), así una pestaña nueva nunca
-# desaparece de la barra aunque nadie la haya agrupado. Ver `nav_groups_for`.
-NAV_SUELTAS: Tuple[str, ...] = ("home",)
-NAV_GROUPS: List[Tuple[str, str, Tuple[str, ...]]] = [
-    ("mercado",  "Mercado",  ("mercado", "curves", "futuros", "dolares", "tasas")),
-    ("analisis", "Análisis", ("yas", "comparador", "graficos", "forwards", "breakeven",
-                              "total_return", "escenario", "proyecciones", "nueva")),
-    ("historia", "Historia", ("historicos", "quepaso")),
-    ("cartera",  "Cartera",  ("posiciones", "matriz", "fondos", "cafci", "creditos")),
-    ("operar",   "Operar",   ("ordenes", "alertas")),
-]
-NAV_RESTO: Tuple[str, str] = ("mas", "Más")
-# tab key → key de su grupo (lo que no está acá: suelta o "Más")
-TAB_GROUP: Dict[str, str] = {t: g for g, _, tabs in NAV_GROUPS for t in tabs}
-
 # ── Features por rol (paneles/funciones sueltas, no pestañas) ────────────────
 # Registro de features gateables desde el panel del superuser: el superuser
 # las tiene TODAS siempre; premium/básico arrancan sin ninguna (default
@@ -558,52 +537,6 @@ def nav_for(role: Optional[str]) -> List[Dict[str, str]]:
         cached = [{"key": k, "label": _TAB_LABEL[k], "path": _TAB_PATH[k]} for k in allowed_tabs(role)]
         _nav_cache[key] = cached
     return cached
-
-
-# rol → (la lista de `nav_for` con la que se armó, los grupos). Se valida por
-# IDENTIDAD de esa lista: cada invalidación de `_nav_cache` (refresh, cambio
-# de pestañas en /admin, relectura del store) hace que `nav_for` devuelva una
-# lista nueva y los grupos se rearman solos, sin otro punto que limpiar.
-_nav_groups_cache: Dict[str, Tuple[List[Dict[str, str]], List[Dict[str, Any]]]] = {}
-
-
-def nav_groups_for(role: Optional[str]) -> List[Dict[str, Any]]:
-    """La barra de navegación del rol, agrupada (`NAV_GROUPS`). Cada item es
-    `{"kind": "link", key, label, path, ord, tab_keys}` (un link suelto) o
-    `{"kind": "group", key, label, tabs: [{key, label, path, ord}], tab_keys}` (un
-    desplegable). Reglas: sólo las pestañas que el rol tiene (`nav_for`); un
-    grupo SIN pestañas visibles no se devuelve; un grupo con UNA sola se
-    devuelve como link directo a esa pestaña (con el nombre de la pestaña); lo
-    que no está en `TAB_GROUP` ni en `NAV_SUELTAS` va al grupo "Más", al final.
-    `tab_keys` = las tab keys del item (para resaltar el grupo de la pestaña
-    activa) y `ord` = posición de la pestaña en `TABS` (Ctrl+K lista en ese
-    orden). Cacheado por rol como `nav_for`: el middleware lo pide en cada
-    request; se devuelve la MISMA lista (sólo lectura en los templates)."""
-    tabs = nav_for(role)
-    key = role or ""
-    hit = _nav_groups_cache.get(key)
-    if hit is not None and hit[0] is tabs:
-        return hit[1]
-    orden = {k: i for i, k in enumerate(TAB_KEYS)}
-    por_key = {t["key"]: dict(t, ord=orden[t["key"]]) for t in tabs}
-
-    def _link(t: Dict[str, Any]) -> Dict[str, Any]:
-        return dict(t, kind="link", tab_keys=frozenset((t["key"],)))
-
-    out: List[Dict[str, Any]] = [_link(por_key[k]) for k in NAV_SUELTAS if k in por_key]
-    agrupadas = set(NAV_SUELTAS) | set(TAB_GROUP)
-    resto = tuple(t["key"] for t in tabs if t["key"] not in agrupadas)
-    for gkey, glabel, miembros in list(NAV_GROUPS) + [(NAV_RESTO[0], NAV_RESTO[1], resto)]:
-        visibles = [por_key[k] for k in miembros if k in por_key]
-        if not visibles:
-            continue
-        if len(visibles) == 1:
-            out.append(_link(visibles[0]))
-        else:
-            out.append({"kind": "group", "key": gkey, "label": glabel, "tabs": visibles,
-                        "tab_keys": frozenset(t["key"] for t in visibles)})
-    _nav_groups_cache[key] = (tabs, out)
-    return out
 
 
 def active_tab(path: str) -> Optional[str]:
