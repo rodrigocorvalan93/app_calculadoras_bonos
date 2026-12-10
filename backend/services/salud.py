@@ -266,10 +266,22 @@ _addin_v_memo: Dict[str, Any] = {}
 
 def _addin_version() -> str:
     """Versión corta del complemento que sirve ESTA app (`OMS_V` de
-    functions.js), memo por mtime; "" si no se puede leer."""
+    functions.js), memo por mtime; "" si no se puede leer. Con la versión fija
+    (`version_proceso`) sale del functions.js que este proceso SIRVE (la foto
+    del arranque), no del que haya ahora en disco."""
     import re
     from pathlib import Path
 
+    try:
+        from backend.services import version_proceso
+        ent = version_proceso.estatico("excel/functions.js")
+    except Exception:  # noqa: BLE001
+        ent = None
+    if ent is not None:
+        if _addin_v_memo.get("firma") != ent.etag:
+            m = re.search(r'var OMS_BUILD = "(v\d{1,6})\b', ent.cuerpo[:4000].decode("utf-8", "replace"))
+            _addin_v_memo.update(firma=ent.etag, v=m.group(1) if m else "")
+        return _addin_v_memo.get("v") or ""
     p = Path(__file__).resolve().parents[1] / "static" / "excel" / "functions.js"
     try:
         firma = p.stat().st_mtime_ns
@@ -360,6 +372,32 @@ def _excel() -> Dict[str, Any]:
 _SERVIDOR_REPETIDAS = 3       # esperas de más de 250 ms en 10 min para avisar (una de más de 1 s, siempre)
 
 
+def _version() -> Optional[Dict[str, Any]]:
+    """¿El código en disco sigue siendo el de este proceso? La carpeta de la
+    app vive en OneDrive: cuando otra PC actualiza, los archivos cambian debajo
+    de una app abierta, que sigue con la versión con la que arrancó
+    (`version_proceso`). Sin el vigilante (desarrollo, herramientas, tests sin
+    lifespan) no hay ítem."""
+    from backend.services import version_proceso as vp
+
+    e = vp.estado()
+    if not e["activo"] and not e["cambio"]:
+        return None
+    t = "Versión de la app"
+    if e["cambio"]:
+        from datetime import datetime
+        from backend.locale_ar import TZ_BA
+        hora = datetime.fromtimestamp(float(e["desde"]), TZ_BA).strftime("%H:%M")
+        return _item("version", t, "warn", "Hay una versión nueva: cerrá y volvé a abrir la app",
+                     f"El código de esta PC cambió a las {hora} ({e['n']} archivo(s): {vp.nombres_cortos(e['ejemplos'])}): "
+                     "otra PC actualizó la app y OneDrive trajo los archivos, o se actualizó acá. Esta app sigue "
+                     "funcionando con la versión con la que arrancó; para tomar la nueva, cerrá la ventana de la app "
+                     "(la negra) y volvé a abrirla.")
+    return _item("version", t, "ok", "Al día con el disco de esta PC",
+                 "Esta app corre la misma versión del código que hay en esta PC. Si otra PC actualiza, acá va a "
+                 "avisar que hay que cerrar y volver a abrir.")
+
+
 def _servidor() -> Optional[Dict[str, Any]]:
     """Latido del servidor (10/12): ¿el proceso se trabó unos segundos? (demora
     del event loop, medida 10 veces por segundo) y ¿alguna tarea de fondo dejó
@@ -432,7 +470,7 @@ def _errores() -> Dict[str, Any]:
 
 
 _FUENTES = ("_feed", "_cierre", "_datos", "_carteras", "_fondos", "_macro", "_mae", "_cafci", "_noticias",
-            "_excel", "_servidor", "_errores")
+            "_excel", "_version", "_servidor", "_errores")
 
 
 def resumen() -> List[Dict[str, Any]]:

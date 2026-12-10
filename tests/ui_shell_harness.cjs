@@ -6,12 +6,14 @@
 //      conexión", "En vivo" sin hora mientras la pestaña no vio un tick propio
 //      y el server dice que el feed manda datos; link a /salud o /conexion;
 //      los ticks por minuto en el title; sin escrituras al DOM si no cambió.
-//   B) menús desplegables (grupos de la nav + menú de usuario): click abre /
+//   B) menús desplegables ([data-dd]: el menú de usuario y el «Más» de las
+//      pestañas; el DOM de prueba usa varios en una barra): click abre /
 //      cierra, uno a la vez, click y toque afuera, Esc devuelve el foco,
-//      Enter / ↓ / ↑ / Inicio / Fin / Tab, ← → entre grupos, un link cierra,
+//      Enter / ↓ / ↑ / Inicio / Fin / Tab, ← → entre vecinos, un link cierra,
 //      el tema no, y el menú no se sale de la pantalla.
-//   C) Ctrl+K lista las pestañas en el orden de auth.TABS (data-ord), no en
-//      el de los grupos de la barra.
+//   C) Ctrl+K lista las pestañas en el orden de la barra (data-ord si viene).
+//   D) pestañas en fila: las que no entran pasan al menú «Más», la activa
+//      queda siempre a la vista, y si entran todas «Más» no se muestra.
 "use strict";
 const fs = require("fs"), vm = require("vm"), path = require("path");
 const appJs = fs.readFileSync(path.join(__dirname, "..", "backend", "static", "js", "app.js"), "utf8").replace(/\r\n/g, "\n");
@@ -38,6 +40,7 @@ function envLive(opts) {
   const timers = new Map(), sses = [], handlers = {};
   const health = { feed_down: false }, seq = { v: 5, caido: false };
   const escrituras = { txt: 0, href: 0 };
+  const carteles = [];
   const cls = new Set();
   const meta = {
     _t: "", get textContent() { return this._t; }, set textContent(v) { this._t = String(v); escrituras.txt++; },
@@ -47,7 +50,8 @@ function envLive(opts) {
   const dot = { dataset: {}, title: "" };
   const document = {
     hidden: false, readyState: "complete",
-    body: { addEventListener(n, f) { handlers[n] = f; } },
+    body: { addEventListener(n, f) { handlers[n] = f; }, appendChild(el) { carteles.push(el); } },
+    createElement() { return { className: "", textContent: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(n, f) { this["on" + n] = f; } }; },
     addEventListener(n, f) { handlers[n] = f; },
     getElementById(n) { return n === "live-dot" ? dot : (n === "live-meta" ? meta : (n === "live-link" ? link : null)); },
     querySelectorAll() { return []; },
@@ -68,7 +72,7 @@ function envLive(opts) {
     }
     close() { this.closed = true; this.readyState = 2; }
   }
-  const window = {
+  const window = { location: { href: "" },
     localStorage: { getItem: () => null }, matchMedia: () => ({ matches: false }),
     htmx: { config: {}, trigger() {}, process() {} }, requestAnimationFrame: (f) => f(),
   };
@@ -101,7 +105,7 @@ function envLive(opts) {
     await flush();
   }
   const hhmm = (ms) => { const d = new Date(ms); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); };
-  return { meta, link, dot, health, seq, escrituras, cls, handlers, document, advance, flush, hhmm,
+  return { meta, link, dot, health, seq, escrituras, cls, handlers, document, advance, flush, hhmm, carteles, window,
            ahora: () => now, sse: () => sses[sses.length - 1],
            foto() { return { txt: meta.textContent, href: link.getAttribute("href"), title: link.title, dot: dot.dataset.state || null, alarma: cls.has("feed-down-txt") }; } };
 }
@@ -168,7 +172,7 @@ function mini() {
   doc.body = body;
   doc.addEventListener = (n, f) => { (doc.handlers[n] = doc.handlers[n] || []).push(f); };
   const window = { innerWidth: 390, innerHeight: 700, handlers: {}, addEventListener(n, f) { (this.handlers[n] = this.handlers[n] || []).push(f); } };
-  const code = tramo("// ── Menús desplegables de la barra", "// ── Copiar tabla al portapapeles", "los menús desplegables");
+  const code = tramo("// ── Menús desplegables de la barra", "// ── Pestañas que no entran", "los menús desplegables");
   vm.runInNewContext(code, { window, document: doc, Array, Math, String }, { filename: "app.js:menus" });
   const ev = (tipo, target, extra) => {
     const e = Object.assign({ target, prevented: false, preventDefault() { this.prevented = true; } }, extra || {});
@@ -264,6 +268,23 @@ function mini() {
           vuelve.txt !== "Sin conexión" && vuelve.dot !== "off" };
   }
 
+  // A6) el server avisa que el código en disco cambió (`reiniciar`): UN cartel
+  //     por pestaña que dice que hay que cerrar y volver a abrir la app, y
+  //     lleva a Salud; sin el aviso, ninguno.
+  {
+    const e = envLive({ sse: true });
+    await e.flush(); await e.advance(100); e.sse().onmessage({ data: "5" }); await e.flush();
+    await e.advance(16000);
+    const toasts = () => e.carteles.filter((x) => x.className === "toast show");      // (la barra de progreso también cuelga del body)
+    const sinAviso = toasts().length;
+    e.health.reiniciar = true; await e.advance(46000);              // tres sondeos de salud con el aviso
+    const c = toasts()[0] || {};
+    if (c.onclick) { c.onclick(); }
+    out.reiniciar = { sinAviso, carteles: toasts().length, texto: c.textContent, destino: e.window.location && e.window.location.href,
+      ok: sinAviso === 0 && toasts().length === 1 && /cerrarla y volver a abrirla/.test(c.textContent || "") &&
+          e.window.location.href === "/salud" };
+  }
+
   // B1) click: abre / cierra; uno a la vez; click y toque afuera cierran.
   {
     const m = mini();
@@ -354,6 +375,68 @@ function mini() {
     vm.runInNewContext(src + "\nthis.r = tabs();", ctx, { filename: "app.js:ctrlk-tabs" });
     const orden = ctx.r.map((t) => t.label);
     out.ctrlk_orden = { orden, ok: orden.join() === "Inicio,Mercado,Curvas,YAS,Gráficos,Tasas,Suelta" && ctx.r[0].href === "/inicio" && ctx.r[0].kind === "tab" };
+  }
+
+  // D) pestañas en fila: priority+ con el menú «Más» (JS real, DOM mínimo).
+  {
+    const code = tramo("// ── Pestañas que no entran", "// ── Copiar tabla al portapapeles", "las pestañas que no entran");
+    const mk = (anchos, activa) => {
+      const timers = [];
+      const clase = (ini) => { const set = new Set(ini); return { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c) }; };
+      const links = anchos.map((w, i) => {
+        const el = { w, classList: clase(["tab"].concat(i === activa ? ["active"] : [])), textContent: " P" + i + " ",
+                     getAttribute: (k) => (k === "href" ? "/p" + i : null) };
+        Object.defineProperty(el, "offsetWidth", { get() { return el.classList.contains("tab-overflow") ? 0 : el.w; } });   // display:none mide 0
+        return el;
+      });
+      const nav = { clientWidth: 0, querySelectorAll: () => links,
+                    querySelector: () => links.find((a) => a.classList.contains("active") && a.classList.contains("tab-overflow")) || null };
+      const menu = { hijos: [], armados: 0, appendChild(c) { this.hijos.push(c); },
+                     set innerHTML(v) { this.hijos = []; this.armados++; }, get innerHTML() { return ""; } };
+      const more = { hidden: true };
+      const handlers = {};
+      const document = {
+        readyState: "complete",
+        getElementById: (id) => ({ "nav-tabs": nav, "nav-more": more, "nav-more-menu": menu }[id] || null),
+        createElement: () => { const a = {}; return { className: "", textContent: "", setAttribute(k, v) { a[k] = v; }, getAttribute: (k) => a[k] }; },
+        addEventListener() {},
+      };
+      const window = { addEventListener(n, f) { handlers[n] = f; }, yvMenus: { abierto: () => null, cerrar() {} } };
+      const ctx = { document, window, setTimeout: (f) => { timers.push(f); return timers.length; }, clearTimeout() {}, Array };
+      vm.runInNewContext(code, ctx, { filename: "app.js:pestanas" });
+      const foto = () => ({ mas: !more.hidden, visibles: links.map((a, i) => (a.classList.contains("tab-overflow") ? -1 : i)).filter((i) => i >= 0),
+                            menu: menu.hijos.map((c) => c.getAttribute("href")), roles: menu.hijos.every((c) => c.getAttribute("role") === "menuitem" && c.className === "dd-item"),
+                            textos: menu.hijos.map((c) => c.textContent) });
+      return { nav, menu, links, window, layout: () => window.yvNavTabs.layout(), foto,
+               resize: () => { handlers.resize(); timers.splice(0).forEach((f) => f()); } };
+    };
+    const diez = [80, 80, 80, 80, 80, 80, 80, 80, 80, 80];
+    // D1) entran todas → sin «Más»
+    let m = mk(diez, 0); m.nav.clientWidth = 2000; m.layout();
+    const todas = m.foto();
+    // D2) entran 5 de 10 (cada una ocupa 80 + 4 de separación; 430 px) → las otras 5 al menú, en orden
+    m = mk(diez, 0); m.nav.clientWidth = 430; m.layout();
+    const cinco = m.foto(), armados = m.menu.armados;
+    m.layout();                                                   // mismo corte → no se rearma el menú
+    const sinRearmar = m.menu.armados === armados;
+    m.nav.clientWidth = 2000; m.resize();                         // se agranda la ventana → vuelven todas
+    const trasResize = m.foto();
+    // D3) la activa cayó en el desborde → queda a la vista en lugar de la última que cabía
+    m = mk(diez, 8); m.nav.clientWidth = 430; m.layout();
+    const activa = m.foto();
+    // D4) activa más ancha que las demás → se esconden las que haga falta
+    const anchos = diez.slice(); anchos[8] = 200;
+    m = mk(anchos, 8); m.nav.clientWidth = 430; m.layout();
+    const ancha = m.foto();
+    // D5) sin pestañas (página pública) → sin «Más»
+    m = mk([], -1); m.nav.clientWidth = 500; m.layout();
+    const vacia = m.foto();
+    out.pestanas = { todas, cinco, sinRearmar, trasResize, activa, ancha, vacia,
+      ok: !todas.mas && todas.visibles.length === 10 && todas.menu.length === 0 &&
+          cinco.mas && cinco.visibles.join() === "0,1,2,3,4" && cinco.menu.join() === "/p5,/p6,/p7,/p8,/p9" && cinco.roles &&
+          cinco.textos[0] === "P5" && sinRearmar && !trasResize.mas && trasResize.visibles.length === 10 && trasResize.menu.length === 0 &&
+          activa.visibles.join() === "0,1,2,3,8" && activa.menu.join() === "/p4,/p5,/p6,/p7,/p9" &&
+          ancha.visibles.join() === "0,1,8" && ancha.menu.length === 7 && !vacia.mas };
   }
 
   out.ok = Object.keys(out).every((k) => typeof out[k] !== "object" || out[k].ok);

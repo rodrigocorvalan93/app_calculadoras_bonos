@@ -1,9 +1,14 @@
-"""Barra superior (10/12) — A2: navegación por grupos con nombre (Inicio +
-Mercado / Análisis / Historia / Cartera / Operar, armados en el server por rol)
-y A4: buscador a la vista, estado del feed en palabras y UN menú de usuario
-(administración, conexión, salud, novedades, tema, panel del dólar, atajos,
-salir). El JS (estado del feed, desplegables, orden de Ctrl+K) corre de verdad
-en Node: `tests/ui_shell_harness.cjs`."""
+"""Barra superior (10/12): pestañas en FILA, a un click (las que no entran
+pasan al menú «Más»; la activa queda siempre a la vista), buscador a la vista,
+estado del feed en palabras y UN menú de usuario (administración, conexión,
+salud, novedades, tema, panel del dólar, atajos, salir).
+
+Hubo una barra por GRUPOS con desplegables (Mercado / Análisis / Historia /
+Cartera / Operar) que duró horas: al desk no le gustó y pidió las pestañas como
+antes. Acá queda fijado que no vuelven los grupos sin pedido.
+
+El JS (estado del feed, desplegables, pestañas que no entran, orden de Ctrl+K)
+corre de verdad en Node: `tests/ui_shell_harness.cjs`."""
 from __future__ import annotations
 
 import json
@@ -46,184 +51,77 @@ async def _login(ac: AsyncClient, user: str, clave: str) -> None:
     assert r.status_code == 303, r.text[:200]
 
 
-def _resumen(grupos) -> list:
-    """[(label, [labels de adentro])] — un link suelto lleva lista vacía."""
-    return [(g["label"], [t["label"] for t in g.get("tabs", [])]) for g in grupos]
-
-
 def _nav(html: str) -> str:
     return html.split('<nav class="tabs"', 1)[1].split("</nav>", 1)[0]
 
 
 def _barra(html: str) -> list:
-    """La nav tal como quedó en el HTML: [(label, [items])], en orden."""
-    out = []
-    patron = (r'<a data-ord="\d+"(?: aria-current="page")? class="tab[^"]*"[^>]*href="[^"]+">([^<]+)</a>'
-              r'|<button type="button" data-dd-btn class="tab nav-group-btn[^"]*"[^>]*>([^<]+)<span'
-              r'|<a data-ord="\d+"(?: aria-current="page")? class="dd-item[^"]*"[^>]*href="[^"]+">([^<]+)</a>')
-    for suelto, grupo, item in re.findall(patron, _nav(html)):
-        if suelto:
-            out.append((suelto, []))
-        elif grupo:
-            out.append((grupo, []))
-        else:
-            out[-1][1].append(item)
-    return out
+    """Las pestañas de la barra tal como quedaron en el HTML, en orden."""
+    return re.findall(r'<a(?: aria-current="page")? class="tab[^"]*" href="[^"]+">([^<]+)</a>', _nav(html))
 
 
 def _menu_usuario(html: str) -> str:
     return html.split('id="user-menu" role="menu"', 1)[1].split("</header>", 1)[0]
 
 
-# ── A2 · grupos en el server ─────────────────────────────────────────────────
-ESPERADO_SU = [
-    ("Inicio", []),
-    ("Mercado", ["Mercado", "Curvas", "Futuros", "Dólares", "Tasas"]),
-    ("Análisis", ["YAS", "Comparador", "Gráficos", "Forwards", "Break-even", "Total Return", "Escenario",
-                  "Proyecciones", "Nueva especie"]),
-    ("Historia", ["Históricos", "Qué pasó"]),
-    ("Cartera", ["Posiciones", "Matriz Tenencias", "Fondos", "CAFCI", "Créditos"]),
-    ("Operar", ["Órdenes", "Alertas"]),
-]
+TODAS = [label for _k, label, _p in auth.TABS]
 
 
-def test_grupos_del_superuser_segun_el_encargo() -> None:
-    g = auth.nav_groups_for("superuser")
-    assert _resumen(g) == ESPERADO_SU
-    assert [x["kind"] for x in g] == ["link"] + ["group"] * 5
-    assert [x["key"] for x in g] == ["home", "mercado", "analisis", "historia", "cartera", "operar"]
-    # cada pestaña del rol aparece UNA vez, con su path y su posición en auth.TABS
-    planas = [x for x in g if x["kind"] == "link"] + [t for x in g if x["kind"] == "group" for t in x["tabs"]]
-    assert sorted(t["key"] for t in planas) == sorted(auth.TAB_KEYS)
-    orden = {k: i for i, k in enumerate(auth.TAB_KEYS)}
-    paths = {k: p for k, _, p in auth.TABS}
-    assert all(t["ord"] == orden[t["key"]] and t["path"] == paths[t["key"]] for t in planas)
-    # `tab_keys` = lo que resalta el grupo de la pestaña activa
-    assert next(x for x in g if x["key"] == "mercado")["tab_keys"] == {"mercado", "curves", "futuros", "dolares", "tasas"}
-    assert g[0]["tab_keys"] == {"home"}
-
-
-def test_el_mapa_de_grupos_es_coherente_y_no_toca_el_orden_de_tabs() -> None:
-    miembros = [t for _, _, ts in auth.NAV_GROUPS for t in ts]
-    assert len(miembros) == len(set(miembros))                       # ninguna pestaña en dos grupos
-    assert set(miembros) <= set(auth.TAB_KEYS)                       # ni una key que no exista
-    assert not set(miembros) & set(auth.NAV_SUELTAS)
-    assert auth.TAB_GROUP == {t: g for g, _, ts in auth.NAV_GROUPS for t in ts}
-    assert auth.TAB_GROUP["curves"] == "mercado" and auth.TAB_GROUP["quepaso"] == "historia"
-    assert [lbl for _, lbl, _ in auth.NAV_GROUPS] == ["Mercado", "Análisis", "Historia", "Cartera", "Operar"]
-    # el orden de la lista de pestañas (Ctrl+K, /admin) es el de siempre
-    assert list(auth.TAB_KEYS)[:10] == ["home", "mercado", "curves", "yas", "futuros", "dolares",
-                                        "historicos", "graficos", "posiciones", "matriz"]
-    assert [t["key"] for t in auth.nav_for("superuser")] == list(auth.TAB_KEYS)
-
-
-def test_basico_y_premium_ven_solo_sus_grupos(auth_on) -> None:
-    # básico por default: sin Cartera ni Operar (no tiene ninguna de sus pestañas)
-    assert _resumen(auth.nav_groups_for("basico")) == [
-        ("Inicio", []),
-        ("Mercado", ["Curvas", "Dólares", "Tasas"]),
-        ("Análisis", ["YAS", "Comparador", "Gráficos", "Break-even", "Nueva especie"]),
-        ("Historia", ["Históricos", "Qué pasó"]),
-    ]
-    # premium: todo menos lo reservado al superuser → Operar queda con UNA
-    # pestaña y se pinta como link directo a Órdenes; Cartera sin Fondos
-    prem = _resumen(auth.nav_groups_for("premium"))
-    assert prem[:4] == ESPERADO_SU[:4]
-    assert prem[4] == ("Cartera", ["Posiciones", "Matriz Tenencias", "CAFCI", "Créditos"])
-    assert prem[5] == ("Órdenes", [])
-    ordenes = auth.nav_groups_for("premium")[5]
-    assert ordenes["kind"] == "link" and ordenes["key"] == "ordenes" and ordenes["path"] == "/ordenes"
-
-
-def test_una_pestana_es_link_grupo_vacio_no_va_y_se_rearma_al_cambiar_las_pestanas(auth_on) -> None:
-    antes = auth.nav_groups_for("basico")
-    assert auth.nav_groups_for("basico") is antes                    # cacheado por rol (el middleware lo pide siempre)
-    auth.set_role_tabs("basico", ["yas", "curves", "tasas", "ordenes"])
-    g = auth.nav_groups_for("basico")
-    assert g is not antes                                            # el cambio en /admin invalida solo
-    assert _resumen(g) == [("Inicio", []), ("Mercado", ["Curvas", "Tasas"]), ("YAS", []), ("Órdenes", [])]
-    assert [x["kind"] for x in g] == ["link", "group", "link", "link"]
-    auth.set_role_tabs("basico", [])
-    assert _resumen(auth.nav_groups_for("basico")) == [("Inicio", [])]
-    # un rol que no existe: sólo Inicio (ALWAYS_TABS), nunca un error
-    assert _resumen(auth.nav_groups_for(None)) == [("Inicio", [])]
-
-
-def test_una_pestana_sin_grupo_cae_en_mas(monkeypatch) -> None:
-    def con(grupos) -> list:
-        monkeypatch.setattr(auth, "NAV_GROUPS", grupos)
-        monkeypatch.setattr(auth, "TAB_GROUP", {t: g for g, _, ts in grupos for t in ts})
-        monkeypatch.setattr(auth, "_nav_groups_cache", {})
-        return _resumen(auth.nav_groups_for("superuser"))
-
-    def sin(*keys) -> list:
-        return [(g, lbl, tuple(t for t in ts if t not in keys)) for g, lbl, ts in ORIG]
-
-    ORIG = list(auth.NAV_GROUPS)
-    # dos pestañas que nadie agrupó (p. ej. recién agregadas a TABS): grupo "Más", al final, en el orden de TABS
-    r = con(sin("forwards", "tasas"))
-    assert r[-1] == ("Más", ["Tasas", "Forwards"]) and r[1] == ("Mercado", ["Mercado", "Curvas", "Futuros", "Dólares"])
-    assert "Forwards" not in dict(r)["Análisis"]
-    # una sola: link directo, tampoco desaparece
-    r = con(sin("creditos"))
-    assert r[-1] == ("Créditos", []) and "Créditos" not in dict(r)["Cartera"]
-    # con todo agrupado no hay "Más"
-    assert con(ORIG) == ESPERADO_SU
+# ── pestañas en fila ─────────────────────────────────────────────────────────
+def test_no_hay_grupos_en_el_server() -> None:
+    """La barra son las pestañas de `auth.nav_for`, en el orden de `auth.TABS`."""
+    for viejo in ("NAV_GROUPS", "NAV_SUELTAS", "NAV_RESTO", "TAB_GROUP", "nav_groups_for"):
+        assert not hasattr(auth, viejo), viejo
+    assert [t["label"] for t in auth.nav_for("superuser")] == TODAS
+    assert TODAS[:4] == ["Inicio", "Mercado", "Curvas", "YAS"]
 
 
 def test_la_nav_se_renderiza_una_vez_por_rol_y_pestana_activa(auth_on) -> None:
-    """`nav_html(grupos, activa)` (global de Jinja, main.py): ~30 links por
-    página que sólo dependen del rol y de la pestaña activa → un render por
-    par y el mismo string después; un cambio de pestañas del rol lo rearma."""
+    """`nav_html(tabs, activa)` (global de Jinja, main.py): 24 links por página
+    que sólo dependen del rol y de la pestaña activa → un render por par y el
+    mismo string después; un cambio de pestañas del rol lo rearma."""
     from backend.main import app
     nav_html = app.state.templates.env.globals["nav_html"]
-    g = auth.nav_groups_for("basico")
-    a = nav_html(g, "yas")
-    assert nav_html(g, "yas") is a                                   # mismo objeto: no se volvió a renderizar
-    assert 'aria-current="page" class="dd-item active" role="menuitem" href="/yas">YAS<' in a
-    b = nav_html(g, "curves")
-    assert b is not a and 'href="/curves">Curvas<' in b and 'class="dd-item active" role="menuitem" href="/yas"' not in b
-    assert "nav-group active" not in nav_html(g, None) and "nav-group active" not in nav_html(g, "admin")
+    tabs = auth.nav_for("basico")
+    a = nav_html(tabs, "yas")
+    assert nav_html(tabs, "yas") is a                                # mismo objeto: no se volvió a renderizar
+    assert 'aria-current="page" class="tab active" href="/yas">YAS<' in a and a.count('aria-current="page"') == 1
+    b = nav_html(tabs, "curves")
+    assert b is not a and 'class="tab active" href="/curves">Curvas<' in b and 'class="tab " href="/yas">YAS<' in b
+    assert "tab active" not in nav_html(tabs, None) and "tab active" not in nav_html(tabs, "admin")
     assert nav_html([], "yas") == "" and nav_html(None, None) == ""  # sin sesión: barra sin pestañas
     auth.set_role_tabs("basico", ["yas"])
-    g2 = auth.nav_groups_for("basico")
-    c = nav_html(g2, "yas")
-    assert g2 is not g and "nav-menu-" not in c                      # dos links sueltos, ningún desplegable
+    tabs2 = auth.nav_for("basico")
+    c = nav_html(tabs2, "yas")
+    assert tabs2 is not tabs and c.count("<a") == 2                  # Inicio (siempre) + YAS
     assert 'class="tab " href="/inicio">Inicio<' in c and 'aria-current="page" class="tab active" href="/yas">YAS<' in c
-    # no depende del usuario: el markup sale sólo de los grupos y la activa
-    assert str(nav_html(auth.nav_groups_for("superuser"), "curves")).count('role="menuitem"') == 23
+    # ni desplegables ni botones adentro del nav: links a un click
+    su = str(nav_html(auth.nav_for("superuser"), "curves"))
+    assert su.count("<a") == len(TODAS) and "<button" not in su and "dd-menu" not in su and "data-dd" not in su
 
 
-# ── A2 + A4 · render por HTTP con cada rol ───────────────────────────────────
+# ── render por HTTP con cada rol ─────────────────────────────────────────────
 @pytest.mark.asyncio
-async def test_http_superuser_grupos_activo_y_menu_de_usuario(auth_on) -> None:
+async def test_http_superuser_pestanas_en_fila_y_menu_de_usuario(auth_on) -> None:
     async with _client() as ac:
         await _login(ac, SU, SU_CLAVE)
         r = await ac.get("/curves")
         ini = await ac.get("/inicio")
     assert r.status_code == 200 and ini.status_code == 200
-    assert _barra(r.text) == ESPERADO_SU
+    assert _barra(r.text) == TODAS                                  # todas, en fila, en el orden de auth.TABS
     nav = _nav(r.text)
-    # el grupo de la pestaña activa queda resaltado y adentro la activa marcada
-    assert nav.count('class="nav-group active"') == 1 and nav.count('aria-current="page"') == 1
-    activo = nav.split('class="nav-group active"', 1)[1].split('<div class="nav-group', 1)[0]
-    assert 'class="tab nav-group-btn active"' in activo and 'aria-controls="nav-menu-mercado"' in activo
-    assert "nav-menu-analisis" not in activo and activo.count('role="menuitem"') == 5
-    assert 'aria-current="page" class="dd-item active" role="menuitem" href="/curves">Curvas<' in activo
-    assert nav.count('class="dd-item active"') == 1 and 'class="tab active"' not in nav
-    # en Inicio: el link suelto es el activo y ningún grupo
-    nav_i = _nav(ini.text)
-    assert 'aria-current="page" class="tab active" href="/inicio">Inicio<' in nav_i
-    assert 'nav-group active' not in nav_i and 'dd-item active' not in nav_i
-    # desplegables accesibles: botón con aria, menú con rol, un id por grupo
-    assert re.findall(r'id="nav-menu-(\w+)" role="menu"', nav) == ["mercado", "analisis", "historia", "cartera", "operar"]
-    assert nav.count('aria-haspopup="true" aria-expanded="false"') == 5 and nav.count("data-dd-btn") == 5
-    # el viejo "···" ya no está
-    assert "nav-more" not in r.text and "tab-more" not in r.text
-    # barra: buscador a la vista, feed, campana (superuser) y UN menú de usuario
+    assert nav.count('aria-current="page"') == 1 and 'aria-current="page" class="tab active" href="/curves">Curvas<' in nav
+    assert 'aria-current="page" class="tab active" href="/inicio">Inicio<' in _nav(ini.text)
+    assert "<button" not in nav and "nav-group" not in r.text and "nav-menu-" not in r.text
+    # las que no entran: «Más», FUERA del nav (que recorta) y oculto hasta que app.js mida
     t = r.text
+    assert re.search(r'</nav>\s*(?:<!--.*?-->\s*)*<div class="tab-more" id="nav-more" data-dd hidden>', t, re.S)
+    assert 'data-dd-btn id="nav-more-btn" class="tab nav-more-btn"' in t and 'aria-controls="nav-more-menu"' in t
+    assert '<div class="dd-menu dd-right" id="nav-more-menu" role="menu" aria-label="Más pestañas"></div>' in t
+    assert ">Más<span" in t
+    # barra: buscador a la vista, feed, campana (superuser) y UN menú de usuario
     assert 'class="tb-search" onclick="if (window.ckOpen) window.ckOpen()"' in t
-    assert "Buscar bono o pantalla</span>" in t and ">Ctrl K</kbd>" in t
+    assert 'aria-label="Buscar bono o pantalla (Ctrl+K)"' in t and "Buscar</span>" in t and ">Ctrl K</kbd>" in t
     assert 'id="live-link" class="live-link" href="/salud"' in t and 'id="live-dot"' in t and 'id="live-meta"' in t
     assert 'id="alert-bell"' in t and 'id="alert-bell-badge"' in t
     um = _menu_usuario(t)
@@ -255,12 +153,11 @@ async def test_http_premium_y_basico(auth_on) -> None:
         r = await ac.get("/posiciones")
     assert r.status_code == 200
     b = _barra(r.text)
-    assert b[:4] == ESPERADO_SU[:4]
-    assert b[4] == ("Cartera", ["Posiciones", "Matriz Tenencias", "CAFCI", "Créditos"]) and b[5] == ("Órdenes", [])
+    assert b == [t["label"] for t in auth.nav_for("premium")] and b[0] == "Inicio"
+    assert "Posiciones" in b and "Órdenes" in b and "Alertas" not in b and "Fondos" not in b
     nav = _nav(r.text)
-    assert "nav-menu-operar" not in nav and 'href="/alertas"' not in r.text and 'href="/fondos"' not in r.text
-    assert 'class="tab " href="/ordenes">Órdenes<' in nav                      # grupo de una pestaña = link directo
-    assert 'aria-current="page" class="dd-item active" role="menuitem" href="/posiciones">Posiciones<' in nav
+    assert 'href="/alertas"' not in r.text and 'href="/fondos"' not in r.text
+    assert 'aria-current="page" class="tab active" href="/posiciones">Posiciones<' in nav
     um = _menu_usuario(r.text)
     assert 'id="alert-bell"' not in r.text and 'href="/admin"' not in um
     assert 'href="/conexion"' in um and 'href="/logout"' in um and "pepe · premium" in um
@@ -271,23 +168,19 @@ async def test_http_premium_y_basico(auth_on) -> None:
         r = await ac.get("/yas")
         prohibida = await ac.get("/posiciones")
     assert r.status_code == 200 and prohibida.status_code == 403
-    assert _barra(r.text) == [
-        ("Inicio", []),
-        ("Mercado", ["Curvas", "Dólares", "Tasas"]),
-        ("Análisis", ["YAS", "Comparador", "Gráficos", "Break-even", "Nueva especie"]),
-        ("Historia", ["Históricos", "Qué pasó"]),
-    ]
+    b = _barra(r.text)
+    assert b == [t["label"] for t in auth.nav_for("basico")]
+    assert b[0] == "Inicio" and "YAS" in b and "Curvas" in b
     nav = _nav(r.text)
-    # el básico no ve los grupos de pestañas que no tiene, ni un link a ellas
-    for no in ("nav-menu-cartera", "nav-menu-operar", 'href="/posiciones"', 'href="/matriz"', 'href="/ordenes"',
-               'href="/mercado"', 'href="/futuros"', ">Cartera<", ">Operar<"):
+    # el básico no ve las pestañas que no tiene, ni un link a ellas
+    for no in ('href="/posiciones"', 'href="/matriz"', 'href="/ordenes"', 'href="/mercado"', 'href="/futuros"'):
         assert no not in nav, no
-    assert 'class="nav-group active"' in nav and 'aria-current="page" class="dd-item active" role="menuitem" href="/yas">YAS<' in nav
+    assert 'aria-current="page" class="tab active" href="/yas">YAS<' in nav
     um = _menu_usuario(r.text)
     assert 'href="/admin"' not in um and 'href="/conexion"' in um and "ana_lopez · basico" in um
     assert '>AL</span><span class="user-name">ana_lopez</span>' in r.text      # iniciales de las dos partes del usuario
     # la página de error (403) también lleva la barra del rol, sin romperse
-    assert _barra(prohibida.text)[0] == ("Inicio", []) and "nav-menu-cartera" not in prohibida.text
+    assert _barra(prohibida.text) == b
 
 
 @pytest.mark.asyncio
@@ -297,7 +190,7 @@ async def test_http_sin_muro_de_login_la_barra_anda() -> None:
         r = await ac.get("/inicio")
         y = await ac.get("/yas")
     assert r.status_code == 200 and y.status_code == 200
-    assert _barra(r.text) == ESPERADO_SU
+    assert _barra(r.text) == TODAS
     um = _menu_usuario(r.text)
     for x in ('data-theme-opt="dark"', 'data-theme-opt="light"', 'data-theme-opt="delta"', 'id="um-rail"',
               'href="/salud"', 'href="/novedades"', "window.yvShortcuts()"):
@@ -331,16 +224,17 @@ async def test_http_sin_sesion_el_menu_ofrece_lo_que_no_pide_cuenta(auth_on) -> 
 
 
 # ── markup / JS / CSS: lo que no puede volver ────────────────────────────────
-def test_el_mecanismo_viejo_de_los_tres_puntos_se_retiro() -> None:
-    for viejo in ("tab-overflow", "nav-more", "tab-menu", "Topbar priority+"):
-        assert viejo not in JS, viejo
-    for viejo in (".tab-more", ".tab-menu", ".tab.tab-overflow", ".user-chip"):
-        assert viejo not in CSS, viejo
-    for viejo in ("nav-more", "tab-more", "user-chip"):
-        assert viejo not in BASE, viejo
-    assert "{{ nav_html(request.state.nav_groups, request.state.nav_active) }}" in BASE
-    assert "overflow: hidden" not in re.search(r"\n\.tabs \{([^}]*)\}", CSS).group(1)   # el menú cuelga de la nav
-    # los atajos g + letra miran los links del nav (ahora adentro de los desplegables)
+def test_pestanas_en_fila_con_mas_y_sin_grupos() -> None:
+    assert "{{ nav_html(request.state.nav_tabs, request.state.nav_active) }}" in BASE
+    for viejo in ("nav_groups", "nav-group"):
+        assert viejo not in BASE and viejo not in JS and viejo not in CSS, viejo
+    assert "user-chip" not in BASE and ".user-chip" not in CSS
+    # una fila que recorta: lo que no entra lo mide app.js y lo pasa a «Más»
+    regla = re.search(r"\n\.tabs \{([^}]*)\}", CSS).group(1)
+    assert "flex-wrap: nowrap" in regla and "overflow: hidden" in regla
+    assert ".tab.tab-overflow { display: none; }" in CSS and ".tab-more { position: relative;" in CSS
+    assert "// ── Pestañas que no entran: pasan al menú «Más»" in JS and "window.yvNavTabs" in JS
+    # los atajos g + letra y Ctrl+K leen los links del nav (los ocultos siguen ahí)
     assert """document.querySelector('.topbar nav a[href="' + path + '"]')""" in JS
     assert 'CHORD = { i: "/inicio", m: "/mercado", c: "/curves", y: "/yas"' in JS
 
@@ -352,25 +246,26 @@ def test_estado_del_feed_en_palabras_y_ctrlk_sin_clicks_a_botones_ocultos() -> N
         assert txt in meta, txt
     assert "t/min" not in meta and "⚠" not in meta                              # ni "5 t/min" ni el glyph: palabras
     assert "liveLink('/conexion'" in meta and "liveLink('/salud'" in meta
-    # Ctrl+K: orden de auth.TABS, tema por atributo, panel por evento
+    # Ctrl+K: orden de la barra, tema por atributo, panel por evento
     ck = JS[JS.index("Ctrl+K: búsqueda global"):JS.index("Atajos de teclado con leyenda")]
-    assert 'getAttribute("data-ord")' in ck and "out.sort(" in ck
+    assert "out.sort(" in ck
     assert 'new CustomEvent("yv-rail")' in ck and ".theme-switch button[title" not in ck and "rail-toggle" not in ck
     # el menú sigue al atributo data-theme (lo cambian Ctrl+K y la sincronización de prefs)
     assert "MutationObserver" in BASE and 'attributeFilter: ["data-theme"]' in BASE
 
 
 def test_css_de_la_barra() -> None:
-    assert "Barra superior: grupos de pestañas, buscador y menú de usuario (10/12)" in CSS
-    bloque = CSS[CSS.index("Barra superior: grupos de pestañas, buscador y menú de usuario (10/12)"):]
+    titulo = "Barra superior: pestañas en fila, buscador y menú de usuario (10/12)"
+    assert titulo in CSS
+    bloque = CSS[CSS.index(titulo):]
     for sel in (".dd-menu {", "[data-dd].open > .dd-menu { display: block; }", ".dd-item.active {", ".tb-search {",
                 ".user-btn {", ".dd-menu.dd-right {", '[data-theme="dark"] .dd-menu {'):
         assert sel in bloque, sel
-    # celular: buscador en la lupa, targets de 36 px, la nav baja a su renglón
+    # celular: buscador en la lupa, targets de 36 px, las pestañas bajan a su renglón con «Más» al lado
     movil = bloque[bloque.index("@media (max-width: 980px)"):]
     assert ".tb-search-txt, .tb-search .tb-kbd { display: none; }" in movil
-    assert ".dd-item { min-height: 38px;" in movil and ".nav-group-btn { min-height: 36px; }" in movil
-    assert ".tabs { order: 3; flex: 1 0 100%;" in movil
+    assert ".dd-item { min-height: 38px;" in movil and ".nav-more-btn { min-height: 36px; }" in movil
+    assert ".tabs { order: 3; flex: 1 1 calc(100% - 76px);" in movil and ".tab-more { order: 4; }" in movil
     # el tema ya no se esconde a ≤ 820 (vive en el menú) y los relojes siguen ocultándose a ≤ 1100
     assert ".theme-switch { display: none; }" not in CSS and ".mkt-clocks { display: none; }" in CSS
     # en el celular el texto del feed sólo se lee si es una alarma
@@ -386,7 +281,9 @@ def test_barra_en_node() -> None:
     out = json.loads(r.stdout)
     for caso in ("vivo_y_quieto", "alarmas", "conectando", "recien_abierta", "sin_conexion",      # estado del feed en palabras
                  "click", "teclado", "flechas", "cierra_al_activar", "en_pantalla",               # desplegables
-                 "ctrlk_orden"):                                                                  # Ctrl+K en el orden de auth.TABS
+                 "ctrlk_orden",                                                                   # Ctrl+K en el orden de la barra
+                 "pestanas",                                                                      # las que no entran → «Más»
+                 "reiniciar"):                                                                    # cartel "la app se actualizó"
         assert out[caso]["ok"], (caso, out[caso])
     assert out["ok"]
     v = out["vivo_y_quieto"]
@@ -395,3 +292,7 @@ def test_barra_en_node() -> None:
     assert out["alarmas"]["caido"] == {"txt": "Feed caído", "href": "/conexion", "dot": "down", "alarma": True,
                                        "title": "Feed caído — click para reconectar o cambiar de broker"}
     assert out["ctrlk_orden"]["orden"] == ["Inicio", "Mercado", "Curvas", "YAS", "Gráficos", "Tasas", "Suelta"]
+    # pestañas en fila: la activa siempre a la vista, el resto que no entra en «Más», en orden
+    p = out["pestanas"]
+    assert p["activa"]["visibles"] == [0, 1, 2, 3, 8] and p["activa"]["menu"] == ["/p4", "/p5", "/p6", "/p7", "/p9"]
+    assert not p["todas"]["mas"] and p["cinco"]["mas"] and p["sinRearmar"]

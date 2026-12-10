@@ -49,12 +49,20 @@
       </svg>
       <span class="brand-text">YV</span>
     </a>
-    {# Navegación por GRUPOS con nombre (10/12): Inicio suelto y un desplegable
-       por grupo (auth.NAV_GROUPS → request.state.nav_groups, ya filtrado por
-       el rol). El markup vive en partials/_nav.html y lo pega `nav_html()`
-       (main.py), que lo renderiza UNA vez por (grupos del rol, pestaña activa):
-       son ~30 links por página que no dependen de nada más. #}
-    <nav class="tabs" id="nav-tabs" aria-label="Secciones">{{ nav_html(request.state.nav_groups, request.state.nav_active) }}</nav>
+    {# Pestañas en fila (sólo las del rol: auth.nav_for → request.state). El
+       markup vive en partials/_nav.html y lo pega `nav_html()` (main.py), que
+       lo renderiza UNA vez por (pestañas del rol, pestaña activa). Con 20+
+       pestañas no entran todas: app.js mide cuántas caben y pasa el resto al
+       menú «Más» (la activa queda siempre a la vista). #}
+    <nav class="tabs" id="nav-tabs" aria-label="Secciones">{{ nav_html(request.state.nav_tabs, request.state.nav_active) }}</nav>
+    {# Fuera del <nav>: .tabs tiene overflow:hidden (recorta las que no entran)
+       y adentro también recortaría este menú. Es un desplegable como el del
+       usuario ([data-dd]: click, afuera, Esc, flechas). #}
+    <div class="tab-more" id="nav-more" data-dd hidden>
+      <button type="button" data-dd-btn id="nav-more-btn" class="tab nav-more-btn" aria-haspopup="true" aria-expanded="false"
+              aria-controls="nav-more-menu" title="Las pestañas que no entran en la barra">Más<span class="dd-caret" aria-hidden="true">▾</span></button>
+      <div class="dd-menu dd-right" id="nav-more-menu" role="menu" aria-label="Más pestañas"></div>
+    </div>
     {# Buscador a la vista (10/12): abre el overlay de Ctrl+K de siempre
        (app.js, window.ckOpen); a anchos chicos queda sólo la lupa — en el
        celu es la única entrada, no hay Ctrl+K. Va FUERA de .topbar-meta: es
@@ -62,7 +70,7 @@
        de que la nav baje a un segundo renglón. #}
     <button type="button" class="tb-search" onclick="if (window.ckOpen) window.ckOpen()"
             title="Buscar un bono o una pantalla — Ctrl+K / Cmd+K" aria-label="Buscar bono o pantalla (Ctrl+K)"
-            aria-keyshortcuts="Control+K Meta+K">{{ icon("search", 14) }}<span class="tb-search-txt">Buscar bono o pantalla</span><kbd class="tb-kbd">Ctrl K</kbd></button>
+            aria-keyshortcuts="Control+K Meta+K">{{ icon("search", 14) }}<span class="tb-search-txt">Buscar</span><kbd class="tb-kbd">Ctrl K</kbd></button>
     <div class="topbar-meta">
       {# Dot + estado del feed EN PALABRAS ("En vivo · 13:56", "Mercado
          quieto", "Conectando…", "Feed caído", "Precios viejos": app.js

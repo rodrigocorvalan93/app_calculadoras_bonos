@@ -80,6 +80,7 @@ TITULOS = {
     "alertas": "Alertas",
     "paneles": "Paneles de acciones (BYMA)",
     "ust": "Curva del Tesoro de EE.UU.",
+    "version": "Vigilante de la versión en disco",
 }
 
 

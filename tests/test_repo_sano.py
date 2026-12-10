@@ -370,3 +370,167 @@ def test_el_bat_solo_restaura_con_la_s() -> None:
     assert "if not errorlevel 1 (" in bloque and "if errorlevel 2 (" in bloque
     assert bloque.index("if not errorlevel 1") < bloque.index("if errorlevel 2")
     assert bloque.count("exit /b 4") == 2
+
+
+# ── Nunca bajar de versión (10/12) ───────────────────────────────────────────
+# El `.git` viaja por OneDrive igual que los archivos, pero no al mismo tiempo.
+# Una PC con los archivos de la versión nueva (los trajo OneDrive desde la PC
+# que hizo `git pull`) y el repositorio todavía en la anterior veía los
+# archivos nuevos como "distintos del repo" y los devolvía a la versión VIEJA;
+# OneDrive repartía eso a todas (el desk veía la barra de una versión con el
+# JavaScript de otra, y cambiaba cada vez que alguien abría la app).
+
+@pytest.fixture
+def desk(tmp_path: Path, monkeypatch):
+    """"GitHub" (un repo bare) con `main` en la versión 1, una PC del desk
+    clonada ahí (`pc`) y la PC que desarrolla (`dev`), que publica la versión
+    2: cambia backend/main.py y suma backend/nuevo.py."""
+    monkeypatch.setenv("BONOS_LOCAL_DIR", str(tmp_path / "local"))
+    monkeypatch.delenv("REPO_SANO", raising=False)
+    monkeypatch.delenv("REPO_AUTOPULL", raising=False)
+    monkeypatch.delenv("REPO_RAMA_PRINCIPAL", raising=False)
+    monkeypatch.setenv("SECRETS_FILE", str(tmp_path / "secrets-vacio.txt"))
+    (tmp_path / "secrets-vacio.txt").write_text("", encoding="utf-8")
+    github = tmp_path / "github.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(github)], check=True, capture_output=True)
+    dev = tmp_path / "dev"
+    (dev / "backend").mkdir(parents=True)
+    _git(dev, "init", "-q", "-b", "main")
+    (dev / "especies.py").write_text(ESPECIES_OK, encoding="utf-8")
+    (dev / "rentafija.py").write_text("class Bono:\n    pass\n", encoding="utf-8")
+    (dev / "backend" / "main.py").write_text("x = 1\n", encoding="utf-8")
+    _git(dev, "add", "-A")
+    _git(dev, "commit", "-q", "-m", "version 1")
+    _git(dev, "remote", "add", "origin", str(github))
+    _git(dev, "push", "-q", "origin", "main")
+    pc = tmp_path / "pc"
+    subprocess.run(["git", "clone", "-q", str(github), str(pc)], check=True, capture_output=True)
+    (dev / "backend" / "main.py").write_text("x = 2\n", encoding="utf-8")
+    (dev / "backend" / "nuevo.py").write_text("y = 2\n", encoding="utf-8")
+    _git(dev, "add", "-A")
+    _git(dev, "commit", "-q", "-m", "version 2")
+    _git(dev, "push", "-q", "origin", "main")
+    return {"github": github, "dev": dev, "pc": pc}
+
+
+def _onedrive_trae_la_version_2(pc: Path) -> None:
+    """Lo que hace OneDrive en la otra PC: llegan los ARCHIVOS de la versión
+    nueva; el `.git` de esa PC todavía es el de la anterior."""
+    (pc / "backend" / "main.py").write_text("x = 2\n", encoding="utf-8")
+    (pc / "backend" / "nuevo.py").write_text("y = 2\n", encoding="utf-8")
+
+
+def test_repositorio_atrasado_no_baja_de_version_los_archivos_nuevos(desk, capsys) -> None:
+    """El caso del 10/12: archivos nuevos + `.git` viejo. Antes: main.py
+    volvía a `x = 1` y OneDrive se lo llevaba a todas las PCs."""
+    pc = desk["pc"]
+    _onedrive_trae_la_version_2(pc)
+    ref = rs.referencia(pc)
+    assert ref.estado == rs.ATRASADO and not ref.restaurable and ref.local and ref.remoto
+    assert rs.main(["--carpeta", str(pc)]) == 0
+    out = capsys.readouterr().out
+    assert (pc / "backend" / "main.py").read_text(encoding="utf-8") == "x = 2\n"      # NO se bajó de versión
+    assert (pc / "backend" / "nuevo.py").exists()
+    assert "NO es la última versión de GitHub" in out and "no toco nada" in out
+    assert "OneDrive" in out and "backend/main.py" in out and "--forzar" in out
+    assert "volvieron a ser los del repo" not in out
+    # --listar avisa lo mismo y tampoco toca
+    assert rs.main(["--carpeta", str(pc), "--listar"]) == 0
+    assert "NO es la última versión" in capsys.readouterr().out
+    assert (pc / "backend" / "main.py").read_text(encoding="utf-8") == "x = 2\n"
+
+
+def test_forzar_restaura_aunque_el_repositorio_este_atrasado(desk, capsys) -> None:
+    """La salida de emergencia (y la prueba de qué hacía el paso antes)."""
+    pc = desk["pc"]
+    _onedrive_trae_la_version_2(pc)
+    assert rs.main(["--carpeta", str(pc), "--forzar"]) == 0
+    assert (pc / "backend" / "main.py").read_text(encoding="utf-8") == "x = 1\n"
+    assert "1 archivo(s) del código volvieron a ser los del repo" in capsys.readouterr().out
+
+
+def test_repositorio_al_dia_si_repara_lo_que_onedrive_rompio(desk, capsys) -> None:
+    """Con el `.git` ya en la versión nueva (llegó por OneDrive o se hizo
+    `git pull`), lo que difiere SÍ está roto o a medio traer: se repone."""
+    pc = desk["pc"]
+    _git(pc, "pull", "-q", "origin", "main")
+    assert rs.referencia(pc).estado == rs.AL_DIA
+    (pc / "backend" / "main.py").write_text("x = 1\n", encoding="utf-8")        # todavía el archivo viejo
+    (pc / "backend" / "nuevo.py").write_text("a medias", encoding="utf-8")     # OneDrive lo dejó cortado
+    assert rs.main(["--carpeta", str(pc)]) == 0
+    assert (pc / "backend" / "main.py").read_text(encoding="utf-8") == "x = 2\n"
+    assert (pc / "backend" / "nuevo.py").read_text(encoding="utf-8") == "y = 2\n"
+    assert "2 archivo(s) del código volvieron a ser los del repo" in capsys.readouterr().out
+
+
+def test_la_pc_que_desarrolla_va_adelante_de_main_y_repara(desk, capsys) -> None:
+    """Un commit local todavía sin publicar: HEAD contiene el main de GitHub."""
+    dev = desk["dev"]
+    (dev / "rentafija.py").write_text("class Bono:\n    nuevo = 1\n", encoding="utf-8")
+    _git(dev, "commit", "-q", "-am", "local sin publicar")
+    assert rs.referencia(dev).estado == rs.AL_DIA
+    (dev / "backend" / "main.py").write_text("roto", encoding="utf-8")
+    assert rs.main(["--carpeta", str(dev)]) == 0
+    assert (dev / "backend" / "main.py").read_text(encoding="utf-8") == "x = 2\n"
+    capsys.readouterr()
+
+
+def test_otra_rama_que_no_contiene_main_no_restaura(desk, capsys) -> None:
+    """El clon compartido quedó en una rama vieja (pasó el 10/12 con la rama de
+    trabajo, que se reescribe después de cada merge): tampoco es la referencia."""
+    pc = desk["pc"]
+    _git(pc, "checkout", "-q", "-b", "vieja")
+    (pc / "rentafija.py").write_text("class Bono:\n    otra = 1\n", encoding="utf-8")
+    _git(pc, "commit", "-q", "-am", "commit de la rama vieja")
+    _git(pc, "fetch", "-q", "origin")                       # el commit de main está, pero HEAD no lo contiene
+    assert rs.referencia(pc).estado == rs.ATRASADO
+    _onedrive_trae_la_version_2(pc)
+    assert rs.main(["--carpeta", str(pc)]) == 0
+    assert (pc / "backend" / "main.py").read_text(encoding="utf-8") == "x = 2\n"
+    assert "rama vieja" in capsys.readouterr().out
+
+
+def test_sin_poder_consultar_github_no_toca_nada(desk, capsys) -> None:
+    pc = desk["pc"]
+    _git(pc, "remote", "set-url", "origin", str(desk["github"]) + "-no-existe")
+    _onedrive_trae_la_version_2(pc)
+    ref = rs.referencia(pc)
+    assert ref.estado == rs.SIN_VERIFICAR and not ref.restaurable
+    assert rs.main(["--carpeta", str(pc)]) == 0
+    out = capsys.readouterr().out
+    assert (pc / "backend" / "main.py").read_text(encoding="utf-8") == "x = 2\n"
+    assert "no pude consultar GitHub" in out and "no toco nada" in out
+
+
+def test_sin_nada_que_restaurar_no_se_consulta_la_red(desk, monkeypatch, capsys) -> None:
+    """El pedido a GitHub (~1 s) sólo se hace cuando hay algo que decidir."""
+    def nunca(_root):
+        raise AssertionError("no hacía falta consultar GitHub")
+
+    monkeypatch.setattr(rs, "referencia", nunca)
+    assert rs.main(["--carpeta", str(desk["pc"])]) == 0
+    assert "difieren" not in capsys.readouterr().out
+
+
+def test_especies_y_lo_que_escribe_la_app_siguen_protegidos_con_el_repo_atrasado(desk, capsys) -> None:
+    pc = desk["pc"]
+    (pc / "especies.py").write_text(ESPECIES_OK + "NUEVO = {}\n", encoding="utf-8")
+    assert rs.main(["--carpeta", str(pc)]) == 0            # sólo especies tocado: nada que restaurar
+    out = capsys.readouterr().out
+    assert "especies.py tiene cambios locales: se respeta" in out and "no toco nada" not in out
+
+
+def test_git_status_no_reescribe_el_indice_compartido(desk) -> None:
+    """`.git/index` viaja por OneDrive: cada PC lo reescribía en cada arranque
+    (git guarda ahí los stat refrescados) y OneDrive dejaba copias en conflicto
+    adentro de `.git`. Con GIT_OPTIONAL_LOCKS=0 el status sólo lee."""
+    pc = desk["pc"]
+    idx = pc / ".git" / "index"
+    antes = idx.read_bytes()
+    f = pc / "backend" / "main.py"
+    st = f.stat()
+    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))      # mismo contenido, otro mtime
+    est = rs.estado(pc)
+    assert not est.error and est.modificados == []
+    assert idx.read_bytes() == antes
+    assert rs._entorno_git()["GIT_OPTIONAL_LOCKS"] == "0" and rs._entorno_git()["GIT_TERMINAL_PROMPT"] == "0"

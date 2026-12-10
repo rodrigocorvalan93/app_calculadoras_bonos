@@ -157,13 +157,11 @@ select {
   transform: translateY(0.5px);
 }
 .brand-text { color: inherit; }
-/* La nav son Inicio + un desplegable por grupo (10/12; estilos de los grupos
-   al final del archivo, "Barra superior"): siempre entran, así que ya no se
-   recorta (overflow visible: el menú del grupo cuelga de acá). Base = su
-   ancho en un renglón y crece con lo que sobra; si falta lugar primero cede
-   el buscador (.tb-search se acorta) y el wrap queda de red de seguridad de
-   una ventana muy angosta, nunca un desborde. */
-.tabs { display: flex; gap: 0 4px; flex: 1 1 auto; flex-wrap: wrap; align-items: center;
+/* Pestañas en fila, a un click. nowrap + overflow hidden: app.js ("Pestañas
+   que no entran") mide cuántas caben y pasa el resto al menú «Más» — sin esto
+   la nav desbordaba en 2 o 3 renglones o se cortaba. Si falta lugar primero
+   cede el buscador (.tb-search se acorta). */
+.tabs { display: flex; gap: 4px; flex: 1 1 0; flex-wrap: nowrap; overflow: hidden; align-items: center;
   white-space: nowrap; min-width: 0; }
 .tab {
   color: var(--text-muted);
@@ -174,6 +172,8 @@ select {
   flex: 0 0 auto;
   transition: color 0.12s ease, background 0.12s ease;
 }
+.tab.tab-overflow { display: none; }            /* pasó al menú «Más» */
+.tab-more { position: relative; flex: 0 0 auto; }
 .tab:hover { color: var(--text); background: var(--panel-2); text-decoration: none; }
 .tab.active {
   color: var(--accent);
@@ -2585,26 +2585,20 @@ button:disabled, .btn:disabled, .btn-primary:disabled, .btn[aria-disabled="true"
 @media (max-width: 1250px) { .fondo-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .fondo-cols > div:last-child { grid-column: 1 / -1; } }
 @media (max-width: 900px)  { .fondo-charts, .fondo-cols, .attr-grid { grid-template-columns: minmax(0, 1fr); } }
 
-/* ── Barra superior: grupos de pestañas, buscador y menú de usuario (10/12) ──
-   La nav son Inicio + cinco desplegables con nombre (auth.NAV_GROUPS) en vez
-   de 24 pestañas de las que entraban 8; a la derecha, un buscador a la vista
-   (abre Ctrl+K), el estado del feed en palabras, la campana y UN menú de
-   usuario (administración, conexión, salud, novedades, tema, panel del dólar,
-   atajos, salir). Un desplegable = [data-dd] > [data-dd-btn] + .dd-menu; lo
-   abre / cierra app.js ("Menús desplegables de la barra") con .open. */
-.nav-group, .user-menu { position: relative; flex: 0 0 auto; }
-/* Colchón al final de la nav (un item vacío: su gap de 4 px): cuando falta
-   lugar el buscador cede casi todo (flex-shrink 1000 contra 1) pero a la nav
-   le toca una fracción de píxel, y sin colchón eso ya mandaba el último grupo
-   al segundo renglón. La nav baja de renglón recién cuando el buscador llegó
-   a su mínimo (lupa + atajo). */
-.tabs::after { content: ""; flex: 1 1 0; min-width: 0; }
+/* ── Barra superior: pestañas en fila, buscador y menú de usuario (10/12) ──
+   Las pestañas van en fila (las que no entran, en «Más»); a la derecha, un
+   buscador a la vista (abre Ctrl+K), el estado del feed en palabras, la
+   campana y UN menú de usuario (administración, conexión, salud, novedades,
+   tema, panel del dólar, atajos, salir). Un desplegable = [data-dd] >
+   [data-dd-btn] + .dd-menu; lo abre / cierra app.js ("Menús desplegables de
+   la barra") con .open. Lo usan el menú de usuario y «Más». */
+.user-menu { position: relative; flex: 0 0 auto; }
 button.tab { background: none; border: 0; cursor: pointer; font-family: inherit; line-height: inherit; }
-.nav-group-btn { display: inline-flex; align-items: center; gap: 4px; }
+.nav-more-btn { display: inline-flex; align-items: center; gap: 4px; }
 .dd-caret { font-size: 9px; line-height: 1; color: var(--text-muted); transition: transform 0.12s ease; }
 .tab.active .dd-caret { color: inherit; }
 [data-dd].open > [data-dd-btn] .dd-caret { transform: rotate(180deg); }
-.nav-group.open > .nav-group-btn:not(.active) { color: var(--text); background: var(--panel-2); }
+.tab-more.open > .nav-more-btn { color: var(--text); background: var(--panel-2); }
 
 .dd-menu {
   display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 60;
@@ -2677,26 +2671,24 @@ button.tab { background: none; border: 0; cursor: pointer; font-family: inherit;
   .user-av { width: 26px; height: 26px; font-size: 10.5px; }
   .dd-item { min-height: 38px; padding: 8px 10px; }
   .dd-row .theme-switch button { min-height: 34px; padding: 4px 12px; }
-  .nav-group-btn { min-height: 36px; }
+  .nav-more-btn { min-height: 36px; }
 }
 @media (max-width: 900px) {
   .user-name { display: none; }                /* quedan las iniciales; el nombre va en el menú */
 }
 @media (max-width: 720px) {
-  /* la nav baja a su propio renglón, de borde a borde */
+  /* las pestañas bajan a su propio renglón, con «Más» al final del mismo:
+     la base deja lugar para el botón (si no, «Más» caería a un tercer renglón) */
   .topbar { flex-wrap: wrap; row-gap: 2px; }
   .tb-search { margin-left: auto; }
   .topbar-meta { margin-left: 0; }
-  .tabs { order: 3; flex: 1 0 100%; gap: 0; justify-content: space-between; }
-  .tabs::after { display: none; }
-  .tab { padding: 9px 5px; }
-  .nav-group-btn { gap: 3px; }
+  .tabs { order: 3; flex: 1 1 calc(100% - 76px); gap: 2px; }
+  .tab-more { order: 4; }
+  .tab { padding: 9px 6px; }
 }
 @media (max-width: 400px) {
-  /* celulares de 360 / 375 px: Inicio + los cinco grupos en UN renglón */
   .topbar { padding-left: 8px; padding-right: 8px; }
-  .tab { padding: 9px 3px; font-size: 12px; }
-  .nav-group-btn { gap: 2px; }
+  .tab { padding: 9px 5px; font-size: 12px; }
   .dd-caret { font-size: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .dd-caret { transition: none; } }

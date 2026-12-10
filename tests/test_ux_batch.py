@@ -92,17 +92,18 @@ async def test_static_cache_inmutable() -> None:
 
 
 @pytest.mark.asyncio
-async def test_topbar_grupos_y_boton_buscar() -> None:
-    """Nav por grupos con nombre (10/12: reemplazó al priority+ que mandaba las
-    pestañas que no entraban a un menú ⋯; detalle en test_ui_shell_1012) +
-    buscador que abre la paleta Ctrl+K (única entrada táctil en el celu)."""
+async def test_topbar_overflow_y_boton_buscar() -> None:
+    """Pestañas en fila: las que no entran pasan a un menú (priority+; desde el
+    10/12 el botón dice «Más» y el menú es un desplegable como el del usuario)
+    + buscador que abre la paleta Ctrl+K (única entrada táctil en el celu). La
+    barra por grupos del 10/12 se retiró el mismo día: test_ui_shell_1012."""
     async with _client() as ac:
         page = await ac.get("/yas")
         js = await ac.get("/static/js/app.js")
-    assert 'id="nav-tabs"' in page.text and 'id="nav-more"' not in page.text
-    assert 'id="nav-menu-analisis" role="menu"' in page.text and "data-dd-btn" in page.text
+    assert 'id="nav-tabs"' in page.text and 'id="nav-more"' in page.text and 'id="nav-more-menu"' in page.text
+    assert "nav-group" not in page.text and "data-dd-btn" in page.text
     assert "window.ckOpen()" in page.text                 # buscador de la barra
-    assert "Menús desplegables de la barra" in js.text and "tab-overflow" not in js.text
+    assert "Menús desplegables de la barra" in js.text and "tab-overflow" in js.text
     assert "data-skip-same" in js.text                    # skip de swaps idénticos
 
 
