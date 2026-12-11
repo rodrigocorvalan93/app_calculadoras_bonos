@@ -1,0 +1,320 @@
+{# Posiciones · Cashflow combinado (experimental, 11/12).
+   El fondo como si fuera UN bono: la tenencia de cada papel × lo que paga,
+   sumado por fecha de pago. Dos lecturas (a índices de hoy / proyectado) y por
+   moneda (ARS / USB / USD) además del consolidado. Todo llega calculado de
+   services/cashflow_fondo + routes/posiciones._cashflow_ctx; acá sólo se
+   muestra. El flujo por fecha se arma para UNA vista (`ver`): cambiar de
+   vista es un pedido (con 120 tenencias en tres monedas, las cuatro tablas
+   juntas eran 600 filas y la mitad del tiempo). Qué lectura dibuja el gráfico
+   (data-modo) se cambia con CSS. `ver` y `modo` viajan en dos inputs ocultos
+   para que ↻ y «Aplicar» conserven lo elegido. #}
+{% set INC = "[name=fondo], [name=plazo], [name=ccl], [name=mep], [name=modo]" %}
+{% from "partials/_estados.html" import empty %}
+{% macro mill(x, m) %}{% if x is none %}—{% else %}{{ (x / 1000000) | ar_num(0 if m == "ARS" else 2) }}M{% endif %}{% endmacro %}
+{% macro plata(x, m) %}{% if x is none %}—{% elif m == "ARS" %}{{ x | ar_int }}{% else %}{{ x | ar_num(2) }}{% endif %}{% endmacro %}
+{% macro tasa(x) %}{% if x is none %}—{% else %}{{ x | ar_pct(2) }}{% endif %}{% endmacro %}
+{% macro num(x, d=2) %}{% if x is none %}—{% else %}{{ x | ar_num(d) }}{% endif %}{% endmacro %}
+{% macro pct(x, d=1) %}{% if x is none %}—{% else %}{{ (x * 100) | ar_pct_pp(d) }}{% endif %}{% endmacro %}
+{% set MON = {"ARS": "pesos", "USB": "dólar MEP", "USD": "dólar cable"} %}
+{% macro etiqueta(v, mon_fondo) %}{% if v.key == "cons" %}{% if v.unica %}Todo el flujo · {{ mon_fondo }}{% else %}Consolidado en {{ mon_fondo }}{% endif %}{% else %}{{ v.key }} · {{ MON[v.key] }}{% endif %}{% endmacro %}
+
+{% macro barras(bars, total, u, modo) %}
+<div class="venc-chart cf-chart" data-m="ars" data-cfm="{{ modo }}">
+  <div class="cf-chart-tit">
+    <span>{{ "Proyectado" if modo == "proy" else "Sin proyectar" }} · por trimestre y por año</span>
+    <span>
+      <button type="button" class="btn-mini venc-btn venc-btn-ars" onclick="this.closest('.venc-chart').dataset.m='ars'">{{ u }}</button>
+      <button type="button" class="btn-mini venc-btn venc-btn-pct" onclick="this.closest('.venc-chart').dataset.m='pct'"
+              title="Cada barra como porcentaje del valor de hoy de este flujo">% del valor</button>
+    </span>
+  </div>
+  <div class="venc-bars">
+    {% for b in bars %}
+    <div class="venc-col" title="{{ b.label }} · {{ plata(b.ars, u) }} {{ u }}{% if b.pct is not none %} · {{ pct(b.pct, 2) }} del valor{% endif %} — amortización {{ plata(b.amort_ars, u) }} · interés {{ plata(b.renta_ars, u) }}">
+      <div class="venc-val"><span class="v-pct">{{ pct(b.pct) if b.pct is not none else "" }}</span><span class="v-ars">{{ mill(b.ars, u) }}</span></div>
+      <div class="venc-track">
+        <div class="venc-stack" style="height:{{ '%.1f' % b.alto }}%">
+          {% if b.renta_share > 0.5 %}<div class="venc-seg-renta" style="height:{{ '%.1f' % b.renta_share }}%"></div>{% endif %}
+          <div class="venc-seg-amort"></div>
+        </div>
+      </div>
+      <div class="venc-lbl">{{ b.label }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="muted venc-leyenda">
+    <span class="venc-chip venc-chip-amort"></span> Amortización
+    <span class="venc-chip venc-chip-renta" style="margin-left:10px"></span> Interés
+    <span style="margin-left:14px">Σ flujos {{ mill(total, u) }} {{ u }}</span>
+  </div>
+</div>
+{% endmacro %}
+
+{% if fondo is none %}
+  {{ empty("Elegí un fondo", "El cashflow combinado se arma con las tenencias del fondo elegido arriba.", icono="inbox") }}
+{% elif not cob %}
+  {{ empty("Sin tenencias para este fondo", "No hay cartera cargada para el fondo elegido, o no está entre los fondos que podés ver.", icono="inbox") }}
+{% else %}
+{% set ver = ver or (vistas[0].key if vistas else "cons") %}
+{% set modo = "proy" if modo == "proy" else "base" %}
+<div class="cf-wrap" data-ver="{{ ver }}" data-modo="{{ modo }}">
+  <input type="hidden" name="ver" value="{{ ver }}"><input type="hidden" name="modo" value="{{ modo }}">
+
+  {# ── Resumen: una fila por flujo (consolidado + cada moneda) ── #}
+  <div class="card">
+    <div class="card-title">
+      <span>Cashflow combinado · {{ nombre }} <span class="cf-exp" title="Sub-pestaña experimental: revisá los números contra tu planilla antes de usarlos.">experimental</span></span>
+      <span class="card-title-aux">
+        liquidación {{ settle | ar_date }} ({{ plazo }}) · precios {{ render_hora }}{% if asof %} · cartera {{ asof }}{% endif %}
+        · <button type="button" class="lnk" hx-get="/posiciones/cashflow" hx-target="#pos-cf" hx-swap="innerHTML"
+                  hx-include="{{ INC }}, [name=ver]"
+                  title="Vuelve a armar el cashflow con los precios y los índices de este momento">↻ Recalcular</button>
+      </span>
+    </div>
+    <div class="card-body">
+      {% if vistas %}
+      <p class="u-note u-mt0 u-mb8">
+        El fondo como si fuera <b>un bono</b>: lo que cobra cada tenencia (VN × cupón y amortización), sumado por fecha de pago.
+        La TIR y la duration salen de <b>ese flujo</b> contra el valor de hoy de las tenencias, no del promedio de las TIR de cada papel.
+      </p>
+      <div class="table-scroll">
+      <table id="cf-resumen" class="cashflows cf-resumen">
+        <thead>
+          <tr>
+            <th class="u-left" rowspan="2">Flujo</th>
+            <th rowspan="2" title="Valor de hoy de las tenencias de este flujo, en su moneda: VN × el precio que da la TIR de mercado de cada papel">Valor hoy</th>
+            <th rowspan="2" title="Peso de este flujo en el valor consolidado">%</th>
+            <th rowspan="2">Tenencias</th>
+            <th colspan="5" class="cf-grp" title="Cada bono con los flujos de su ficha: CER / UVA al índice de la liquidación, dollar linked al A3500 de hoy, tasa variable a la tasa aplicable">Sin proyectar · a índices de hoy</th>
+            <th colspan="4" class="cf-grp cf-grp-p" title="Los mismos flujos llevados con las series de la pestaña Proyecciones (CER, UVA, A3500)">Proyectado</th>
+            <th rowspan="2" title="Promedio ponderado por valor de las TIR de mercado de cada papel (lo que muestra el chip de Tenencias). Referencia: la TIR del flujo es la de la izquierda.">TIR prom.</th>
+          </tr>
+          <tr>
+            <th title="TIR efectiva anual del flujo agregado">TIR</th>
+            <th title="Duration de Macaulay del flujo agregado, en años">Dur</th>
+            <th title="Duration modificada = Dur / (1 + TIR)">MD</th>
+            <th title="Average life: plazo promedio de las amortizaciones, en años">Avg life</th>
+            <th>Σ flujos</th>
+            <th class="cf-p">TIR</th>
+            <th class="cf-p">Dur</th>
+            <th class="cf-p">MD</th>
+            <th class="cf-p">Σ flujos</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for v in vistas %}
+          <tr class="cf-fila{% if v.key == 'cons' %} cf-fila-cons{% endif %}" data-v="{{ v.key }}"
+              hx-get="/posiciones/cashflow?ver={{ v.key }}" hx-target="#pos-cf" hx-swap="innerHTML" hx-include="{{ INC }}"
+              title="Click: ver este flujo por fecha, abajo">
+            <td class="u-left"><b>{{ etiqueta(v, mon_fondo) }}</b></td>
+            <td title="{{ plata(v.valor, v.moneda) }} {{ v.moneda }}">{{ mill(v.valor, v.moneda) }} {{ v.moneda }}</td>
+            <td>{{ pct(v.pct) }}</td>
+            <td>{{ v.n }}</td>
+            <td class="cf-tir">{{ tasa(v.base.tir) }}</td>
+            <td>{{ num(v.base.dur) }}</td>
+            <td>{{ num(v.base.md) }}</td>
+            <td>{{ num(v.base.al) }}</td>
+            <td title="{{ plata(v.base.total, v.moneda) }} {{ v.moneda }}">{{ mill(v.base.total, v.moneda) }}</td>
+            <td class="cf-p cf-tir">{{ tasa(v.proy.tir) }}</td>
+            <td class="cf-p">{{ num(v.proy.dur) }}</td>
+            <td class="cf-p">{{ num(v.proy.md) }}</td>
+            <td class="cf-p" title="{{ plata(v.proy.total, v.moneda) }} {{ v.moneda }}">{{ mill(v.proy.total, v.moneda) }}</td>
+            <td class="muted">{{ tasa(v.tir_pp) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+        {{ empty("Ninguna tenencia de este fondo tiene flujos calculables", "Abajo está el detalle de lo que falta y por qué.", icono="warning", tipo="warn") }}
+      {% endif %}
+
+      {# Tipo de cambio para consolidar: implícito de hoy o el que tipee el usuario #}
+      <div class="cf-fx">
+        <span class="cf-fx-tit" title="Con qué tipo de cambio se pasan a la moneda del fondo los flujos de las otras monedas">Tipo de cambio para consolidar</span>
+        <label>CCL <input type="text" name="ccl" inputmode="decimal" autocomplete="off"
+                          value="{{ (fx.ccl | ar_num(2)) if fx.ccl else '' }}" placeholder="sin dato"
+                          class="{{ 'cf-manual' if fx.ccl_manual else '' }}"></label>
+        <label>MEP <input type="text" name="mep" inputmode="decimal" autocomplete="off"
+                          value="{{ (fx.mep | ar_num(2)) if fx.mep else '' }}" placeholder="sin dato"
+                          class="{{ 'cf-manual' if fx.mep_manual else '' }}"></label>
+        <button type="button" class="btn btn-sm" hx-get="/posiciones/cashflow" hx-target="#pos-cf" hx-swap="innerHTML"
+                hx-include="{{ INC }}, [name=ver]">Aplicar</button>
+        <span class="muted u-sm">
+          {% if fx.ccl_manual or fx.mep_manual %}tipeado a mano ·{% endif %}
+          implícitos de hoy: CCL {{ (fx.ccl_auto | ar_num(2)) if fx.ccl_auto else "sin dato" }} · MEP {{ (fx.mep_auto | ar_num(2)) if fx.mep_auto else "sin dato" }}
+          {% if fx.ccl_manual or fx.mep_manual %}
+            · <button type="button" class="lnk" hx-get="/posiciones/cashflow" hx-target="#pos-cf" hx-swap="innerHTML"
+                      hx-include="[name=fondo], [name=plazo], [name=ver], [name=modo]">volver a los implícitos</button>
+          {% endif %}
+        </span>
+      </div>
+
+      {# Lo que hay que saber para leer los números #}
+      <ul class="cf-notas">
+        {% if not mon_informada %}<li>La cartera no informa la moneda de este fondo: el consolidado se arma en <b>pesos</b>.</li>{% endif %}
+        {% if fx.nota and usa_fx %}<li class="warn-txt">{{ fx.nota }}</li>{% endif %}
+        {% if usa_fx %}<li>Consolidado: los flujos en otra moneda se pasan a {{ mon_fondo }} con el tipo de cambio de arriba.
+          {% if usa_fx_proy %}En la lectura proyectada el dólar sigue al A3500 proyectado, con la brecha de hoy constante.{% endif %}</li>{% endif %}
+        {% for n in notas %}
+          <li class="warn-txt">
+            {% if n.tipo == "fx" %}Para pasar a {{ mon_fondo }} los flujos de otra moneda, el dólar proyectado llega al {{ n.fin | ar_date }} y después queda en su último valor.
+            {% else %}La proyección de {{ n.indice }} llega al {{ n.fin | ar_date }}: después el índice queda en su último valor.{% endif %}
+            Cae ahí {% if n.pct is not none %}<b>{{ pct(n.pct) }}</b> del flujo proyectado{% else %}parte del flujo proyectado{% endif %}
+            ({{ mill(n.monto, mon_fondo) }} {{ mon_fondo }}). Se extiende en la pestaña Proyecciones.
+          </li>
+        {% endfor %}
+        {% if vistas and vistas[0].pct_mercado is not none and vistas[0].pct_mercado < 0.999 %}
+          <li>{{ pct(1 - vistas[0].pct_mercado) }} del valor no tiene TIR de mercado en este momento y va al valor de la cartera de ESCO (columna «Valor» del detalle).</li>
+        {% endif %}
+        <li class="muted">Tasa variable (TAMAR / BADLAR): cupones a la tasa aplicable de hoy en las dos lecturas.</li>
+      </ul>
+    </div>
+  </div>
+
+  {# ── Cobertura: qué parte del fondo entra y qué falta ── #}
+  <div class="card">
+    <div class="card-title">
+      <span>Cobertura del cashflow</span>
+      <span class="card-title-aux">{{ cob.n_cubiertas }} de {{ cob.n_tenencias }} tenencias · sobre {{ "el PN" if cob.sobre_pn else "lo invertido (sin PN cargado)" }}</span>
+    </div>
+    <div class="card-body">
+      <div class="cf-cob">
+        <div class="cf-cob-num {{ 'cf-ok' if (cob.pct or 0) >= 0.95 else ('cf-medio' if (cob.pct or 0) >= 0.7 else 'cf-bajo') }}">{{ pct(cob.pct) }}</div>
+        <div class="cf-cob-txt">
+          <div>del {{ "PN" if cob.sobre_pn else "total invertido" }} está en el cashflow
+            <span class="muted">({{ mill(cob.cubierto, mon_fondo) }} de {{ mill(cob.denom, mon_fondo) }} {{ mon_fondo }}{% if cob.sobre_pn and cob.pct_invertido is not none %} · {{ pct(cob.pct_invertido) }} de lo invertido{% endif %})</span></div>
+          <div class="cf-cob-bar" aria-hidden="true"><span style="width:{{ '%.1f' % ([[(cob.pct or 0) * 100, 0] | max, 100] | min) }}%"></span></div>
+          {% if cob.calcs %}
+            <div class="cf-calcs"><b>Calcs faltantes</b> ({{ pct(cob.pct_calcs) }} del {{ "PN" if cob.sobre_pn else "total" }}):
+              {% for c in cob.calcs[:30] %}<code>{{ c }}</code>{% if not loop.last %} {% endif %}{% endfor %}{% if cob.calcs | length > 30 %} y {{ (cob.calcs | length) - 30 }} más{% endif %}</div>
+          {% else %}
+            <div class="muted">No falta la ficha de ninguna tenencia de renta fija.</div>
+          {% endif %}
+        </div>
+      </div>
+      {% if grupos %}
+      <div class="table-scroll u-mt12">
+      <table id="cf-faltan" class="cashflows cf-faltan" data-sortable>
+        <thead><tr>
+          <th class="u-left" data-sort>Especie</th><th class="u-left" data-sort>Nombre</th><th class="u-left" data-sort>Categoría</th>
+          <th data-sort>Valor ({{ mon_fondo }})</th><th data-sort>% {{ "PN" if cob.sobre_pn else "total" }}</th><th class="u-left">Por qué no entra</th>
+        </tr></thead>
+        <tbody>
+          {% for g in grupos %}
+          <tr class="cf-grp-row" data-pin><td class="u-left" colspan="3" title="{{ g.ayuda }}"><b>{{ g.titulo }}</b> <span class="muted">· {{ g.n }}</span></td>
+            <td><b>{{ plata(g.valor, mon_fondo) }}</b></td><td><b>{{ pct(g.pct) }}</b></td><td class="u-left muted">{{ g.ayuda }}</td></tr>
+          {% for f in g.filas %}
+          <tr><td class="u-left"><b>{{ f.code }}</b>{% if f.ficha and f.ficha != f.code %} <span class="muted">→ {{ f.ficha }}</span>{% endif %}</td>
+            <td class="u-left u-ellipsis cf-nombre" title="{{ f.nombre }}">{{ f.nombre }}</td>
+            <td class="u-left">{{ f.cat }}</td>
+            <td>{{ plata(f.valor, mon_fondo) }}</td><td>{{ pct(f.pct, 2) }}</td>
+            <td class="u-left muted"{% if f.crudo %} title="{{ f.crudo }}"{% endif %}>{{ f.motivo }}</td></tr>
+          {% endfor %}
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% endif %}
+      {% if cob.resto is not none and cob.pct_resto is not none and (cob.pct_resto | abs) > 0.0005 %}
+        {% if cob.resto > 0 %}
+        <p class="u-note u-mb0">Además, {{ pct(cob.pct_resto, 2) }} del PN ({{ plata(cob.resto, mon_fondo) }} {{ mon_fondo }}) no está en las tenencias de la cartera: cuentas a cobrar y otros netos.</p>
+        {% else %}
+        <p class="u-note u-mb0">Las tenencias suman {{ pct(-cob.pct_resto, 2) }} más que el PN ({{ plata(-cob.resto, mon_fondo) }} {{ mon_fondo }}): hay cuentas a pagar u otros pasivos que no figuran como tenencia.</p>
+        {% endif %}
+      {% endif %}
+    </div>
+  </div>
+
+  {% if vistas %}
+  {# ── El flujo de la vista elegida: gráfico (las dos lecturas) y tabla ── #}
+  {% set v = (vistas | selectattr("key", "equalto", ver) | first) or vistas[0] %}
+  <div class="card">
+    <div class="card-title">
+      <span>Flujo por fecha de pago</span>
+      <span class="card-title-aux cf-botones">
+        {% for x in vistas %}<button type="button" class="btn-mini cf-btn" data-v="{{ x.key }}"
+          hx-get="/posiciones/cashflow?ver={{ x.key }}" hx-target="#pos-cf" hx-swap="innerHTML" hx-include="{{ INC }}">{{ etiqueta(x, mon_fondo) }}</button>{% endfor %}
+        <span class="cf-sep">gráfico</span>
+        <button type="button" class="btn-mini cf-btn-m" data-cfm="base"
+                onclick="var w=this.closest('.cf-wrap'); w.dataset.modo='base'; w.querySelector('input[name=modo]').value='base'">sin proyectar</button>
+        <button type="button" class="btn-mini cf-btn-m" data-cfm="proy"
+                onclick="var w=this.closest('.cf-wrap'); w.dataset.modo='proy'; w.querySelector('input[name=modo]').value='proy'">proyectado</button>
+      </span>
+    </div>
+    <div class="card-body">
+      <div class="cf-vista" data-v="{{ v.key }}">
+        {{ barras(v.base.bars, v.base.total, v.moneda, "base") }}
+        {{ barras(v.proy.bars, v.proy.total, v.moneda, "proy") }}
+        <div class="cf-tbl-tit">
+          <span><b>{{ etiqueta(v, mon_fondo) }}</b> · {{ v.n_fechas }} fechas de pago · montos en {{ v.moneda }}</span>
+          <button type="button" class="lnk" data-csv-of="#cf-tbl" title="Descargar esta tabla (CSV es-AR)">⤓ CSV</button>
+        </div>
+        <div class="table-scroll cf-tbl-scroll">
+        <table id="cf-tbl" class="cashflows cf-tbl" data-sortable data-v="{{ v.key }}">
+          <thead>
+            <tr>
+              <th class="u-left" data-sort>Fecha de pago</th>
+              <th data-sort title="Años desde la liquidación (ACT/365)">Años</th>
+              <th data-sort title="Sin proyectar">Renta</th>
+              <th data-sort title="Sin proyectar">Amortización</th>
+              <th data-sort title="Sin proyectar: renta + amortización">Total</th>
+              <th data-sort title="Peso de la fecha en el total sin proyectar">%</th>
+              <th class="cf-p" data-sort title="Proyectado">Renta proy.</th>
+              <th class="cf-p" data-sort title="Proyectado">Amort. proy.</th>
+              <th class="cf-p" data-sort title="Proyectado: renta + amortización">Total proy.</th>
+              <th data-sort title="Cuántas tenencias pagan ese día">Bonos</th>
+            </tr>
+          </thead>
+          <tbody>{{ v.filas_html | safe }}</tbody>
+          <tfoot>
+            <tr class="cf-total">
+              <td class="u-left"><b>Total</b></td><td></td>
+              <td><b>{{ plata(v.base.renta, v.moneda) }}</b></td>
+              <td><b>{{ plata(v.base.amort, v.moneda) }}</b></td>
+              <td><b>{{ plata(v.base.total, v.moneda) }}</b></td>
+              <td></td>
+              <td class="cf-p"><b>{{ plata(v.proy.renta, v.moneda) }}</b></td>
+              <td class="cf-p"><b>{{ plata(v.proy.amort, v.moneda) }}</b></td>
+              <td class="cf-p"><b>{{ plata(v.proy.total, v.moneda) }}</b></td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {# ── De dónde sale cada peso: las tenencias que entran ── #}
+  <details class="card cf-detalle">
+    <summary class="card-title"><span>Tenencias que entran al cashflow · {{ detalle | length }}</span>
+      <span class="card-title-aux">con qué ficha, a qué valor y cuánto pagan</span></summary>
+    <div class="card-body">
+      <div class="table-scroll">
+      <table id="cf-det" class="cashflows cf-det" data-sortable>
+        <thead><tr>
+          <th class="u-left" data-sort>Especie</th>
+          <th class="u-left" data-sort title="Ficha con la que se arma el flujo (la nativa del bono)">Ficha</th>
+          <th data-sort title="Moneda en que paga">Mon</th>
+          <th data-sort>VN</th>
+          <th data-sort title="Valor de hoy en la moneda en que paga el bono">Valor hoy</th>
+          <th data-sort title="De dónde sale el valor: la TIR de mercado del papel, o el valor de la cartera de ESCO si no hay precio">Valuado a</th>
+          <th data-sort title="TIR de mercado del papel (la de la tabla de Tenencias)">TIR</th>
+          <th data-sort title="Peso en el valor consolidado">%</th>
+          <th data-sort title="Valor de la cartera de ESCO, en la moneda del fondo">Valor cartera</th>
+          <th data-sort title="Valor de hoy contra el de la cartera. Un desvío grande suele ser la unidad del VN (residual u original) o un precio viejo.">vs cartera</th>
+          <th data-sort>Pagos</th>
+          <th data-sort>Próximo</th>
+          <th data-sort>Último</th>
+          <th data-sort title="Σ de lo que paga, sin proyectar, en su moneda">Σ flujos</th>
+          <th class="cf-p" data-sort title="Σ de lo que paga, proyectado, en su moneda">Σ proy.</th>
+        </tr></thead>
+        <tbody>{{ detalle_html | safe }}</tbody>
+      </table>
+      </div>
+    </div>
+  </details>
+  {% endif %}
+</div>
+{% endif %}

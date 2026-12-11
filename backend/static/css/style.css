@@ -2692,3 +2692,65 @@ button.tab { background: none; border: 0; cursor: pointer; font-family: inherit;
   .dd-caret { font-size: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .dd-caret { transition: none; } }
+
+/* ── Posiciones · Cashflow combinado (experimental, 11/12) ──────────────────
+   El fondo como un bono: resumen por flujo (consolidado + por moneda),
+   cobertura con lo que falta, y el flujo por fecha de UNA vista (data-ver:
+   cambiarla es un pedido). Qué lectura dibuja el gráfico (data-modo) es CSS. */
+.cf-exp { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px;
+  font-size: var(--fs-xs); font-weight: 600; letter-spacing: .03em; text-transform: uppercase;
+  color: var(--yellow); border: 1px solid var(--yellow); vertical-align: middle; }
+.cf-wrap .warn-txt { color: var(--yellow); }
+.cf-resumen th.cf-grp { text-align: center; border-bottom: 1px solid var(--border); }
+.cf-wrap th.cf-p, .cf-wrap td.cf-p, .cf-resumen th.cf-grp-p { background: var(--cyan-soft); }
+.cf-fila { cursor: pointer; }
+.cf-fila-cons td { border-bottom: 1px solid var(--border); }
+.cf-tir { font-weight: 650; }
+.cf-wrap[data-ver="cons"] .cf-fila[data-v="cons"] > td:first-child,
+.cf-wrap[data-ver="ARS"] .cf-fila[data-v="ARS"] > td:first-child,
+.cf-wrap[data-ver="USB"] .cf-fila[data-v="USB"] > td:first-child,
+.cf-wrap[data-ver="USD"] .cf-fila[data-v="USD"] > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.cf-fx { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; font-size: var(--fs-md); }
+.cf-fx-tit { font-weight: 600; }
+.cf-fx input { width: 104px; text-align: right; font-variant-numeric: tabular-nums; }
+.cf-fx input.cf-manual { border-color: var(--accent); }
+.cf-notas { margin: 10px 0 0; padding-left: 18px; font-size: var(--fs-md); color: var(--text-soft); }
+.cf-notas li { margin: 3px 0; }
+.cf-cob { display: flex; gap: 18px; align-items: center; }
+.cf-cob-num { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 104px; line-height: 1; }
+.cf-ok { color: var(--green); }
+.cf-medio { color: var(--yellow); }
+.cf-bajo { color: var(--red); }
+.cf-cob-txt { flex: 1; min-width: 0; display: grid; gap: 7px; font-size: var(--fs-base); }
+.cf-cob-bar { height: 6px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.cf-cob-bar > span { display: block; height: 100%; background: var(--accent); }
+.cf-calcs code { display: inline-block; margin: 1px 0; padding: 0 5px; border-radius: 4px;
+  background: var(--panel-3); border: 1px solid var(--border-soft); font-size: var(--fs-sm); }
+.cf-grp-row > td { background: var(--panel-2); }
+.cf-nombre { max-width: 280px; }
+.cf-botones { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.cf-sep { margin: 0 2px 0 12px; color: var(--text-muted); font-size: var(--fs-sm); }
+.cf-wrap[data-ver="cons"] .cf-btn[data-v="cons"],
+.cf-wrap[data-ver="ARS"] .cf-btn[data-v="ARS"],
+.cf-wrap[data-ver="USB"] .cf-btn[data-v="USB"],
+.cf-wrap[data-ver="USD"] .cf-btn[data-v="USD"],
+.cf-wrap[data-modo="base"] .cf-btn-m[data-cfm="base"],
+.cf-wrap[data-modo="proy"] .cf-btn-m[data-cfm="proy"] { color: var(--accent); border-color: var(--accent); }
+.cf-wrap[data-modo="base"] .cf-chart[data-cfm="proy"],
+.cf-wrap[data-modo="proy"] .cf-chart[data-cfm="base"] { display: none; }
+.cf-chart-tit { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  font-size: var(--fs-md); color: var(--text-soft); margin-bottom: 4px; }
+.cf-tbl-tit { display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  margin: 14px 0 6px; font-size: var(--fs-md); }
+.cf-tbl-scroll { max-height: 540px; overflow: auto; }
+.cf-total > td { border-top: 2px solid var(--border); position: sticky; bottom: 0; background: var(--panel); }
+/* la fila de totales queda pegada abajo: su fondo tiene que ser OPACO también en las columnas
+   proyectadas (el celeste solo es translúcido y se veían las filas pasando por debajo) */
+.cf-wrap .cf-total > td.cf-p { background: linear-gradient(var(--cyan-soft), var(--cyan-soft)), var(--panel); }
+details.cf-detalle > summary { cursor: pointer; list-style: none; }
+details.cf-detalle > summary::-webkit-details-marker { display: none; }
+details.cf-detalle > summary > span:first-child::before { content: "▸ "; color: var(--text-muted); }
+details.cf-detalle[open] > summary > span:first-child::before { content: "▾ "; }
+@media (max-width: 720px) {
+  .cf-cob { flex-direction: column; align-items: flex-start; gap: 8px; }
+}

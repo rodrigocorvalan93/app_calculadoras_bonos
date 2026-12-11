@@ -48,12 +48,14 @@ async def test_posiciones_matriz_data_no_cruza_rol(auth_on):
     async with _client() as ac:
         await _login(ac, "nico", "clave123")
         for path in ("/posiciones", "/posiciones/table", "/posiciones/targets",
+                     "/posiciones/cashflow", "/posiciones/vencimientos",
                      "/matriz", "/matriz/table"):
             assert (await ac.get(path)).status_code == 403, path
     # premium (tiene ambas pestañas por default) pasa el gate
     async with _client() as ac:
         await _login(ac, "prem", "clave123")
         assert (await ac.get("/posiciones/table")).status_code == 200
+        assert (await ac.get("/posiciones/cashflow")).status_code == 200
         assert (await ac.get("/matriz/table")).status_code == 200
 
 
