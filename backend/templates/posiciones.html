@@ -1,12 +1,17 @@
 {% extends "base.html" %}
 {% from "partials/_page_head.html" import page_head %}
-{% from "partials/_estados.html" import empty %}
+{% from "partials/_estados.html" import empty, skeleton %}
+{% from "partials/_icons.html" import icon %}
 
 {% block title %}Posiciones{% endblock %}
 {% block tab_posiciones %}active{% endblock %}
 
 {% block content %}
-<section class="curves">
+{# Sub-pestañas: «Tenencias» (lo de siempre) y «Cashflow combinado»
+   (experimental, 11/12). `posCfActiva` le dice al panel del cashflow si tiene
+   que seguir los cambios de fondo / plazo: oculto no pide nada. #}
+<script>window.posCfActiva = {{ "true" if tab == "cf" else "false" }};</script>
+<section class="curves" x-data="{ tab: '{{ 'cf' if tab == 'cf' else 'ten' }}' }">
   {% call page_head("Posiciones", "Tenencias de cada fondo, con precios, tasas y composición.", nota=(("Última cartera: " ~ status.asof) if (status and status.asof) else "")) %}
     <ul>
       <li>Elegí el <b>fondo</b> y el plazo. La página recuerda el último fondo que miraste.</li>
@@ -16,6 +21,7 @@
       <li>En la composición, tocá una fila para ver su torta. Tocar una porción de Categoría te lleva a ese grupo en la tabla.</li>
       <li>Filtrá por especie, emisor o categoría, o con reglas por columna («+ filtro»).</li>
       <li>Más abajo: «Target vs Actual» por categoría (cargás tu target y ves el desvío) y el perfil de vencimientos del fondo.</li>
+      <li><b>Cashflow combinado</b> (experimental): el fondo como si fuera un solo bono. Suma lo que cobra cada tenencia por fecha de pago y da la TIR y la duration de ese flujo, sin proyectar y proyectado, consolidado y por moneda (ARS, USB, USD). Dice qué parte del fondo cubre y qué fichas faltan.</li>
     </ul>
   {% endcall %}
 
@@ -59,6 +65,14 @@
     </div>
   </div>
 
+  <div class="sub-tabs" role="tablist">
+    <button type="button" role="tab" class="sub-tab" :class="{ active: tab==='ten' }" :aria-selected="tab==='ten'"
+            @click="tab='ten'; window.posCfActiva=false">{{ icon("table") }} Tenencias</button>
+    <button type="button" role="tab" class="sub-tab" :class="{ active: tab==='cf' }" :aria-selected="tab==='cf'"
+            @click="tab='cf'; window.posCfActiva=true; $nextTick(()=>htmx.trigger('#pos-cf','reveal'))">{{ icon("chart-bar") }} Cashflow combinado <span class="cf-exp">experimental</span></button>
+  </div>
+
+  <div x-show="tab==='ten'">
   {# Filtros client-side sobre las tenencias (texto + reglas ≥/≤ por columna),
      mismo componente que Curvas/Mercado. Vive FUERA del swap → persiste. #}
   <div class="tbl-filters" data-table-filters="#pos-tbl">
@@ -91,6 +105,18 @@
   <div id="pos-venc" hx-get="/posiciones/vencimientos" hx-swap="innerHTML"
        hx-include="[name=fondo]"
        hx-trigger="load, change from:select[name='fondo']">
+  </div>
+  </div>
+
+  {# Cashflow combinado: se pide al abrir la sub-pestaña (cada vez: toma los
+     precios del momento) y, mientras está a la vista, al cambiar de fondo o
+     de plazo. No es un panel live. #}
+  <div x-show="tab==='cf'" x-cloak>
+    <div id="pos-cf" hx-get="/posiciones/cashflow" hx-swap="innerHTML"
+         hx-include="[name=fondo], [name=plazo]"
+         hx-trigger="load[window.posCfActiva], reveal, change[window.posCfActiva] from:select[name='fondo'], change[window.posCfActiva] from:select[name='plazo']">
+      {{ skeleton(4, "Armando el cashflow del fondo…") }}
+    </div>
   </div>
 </section>
 {# La página recuerda el ÚLTIMO fondo mirado (localStorage, por navegador):

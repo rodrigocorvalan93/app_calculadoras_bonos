@@ -710,6 +710,7 @@ async def posiciones_page(
     fondo: Optional[int] = None,
     plazo: str = "24hs",
     refresh: bool = False,
+    tab: str = "",
 ) -> HTMLResponse:
     bond_universe.ensure_loaded()
     loop = asyncio.get_running_loop()
@@ -729,6 +730,7 @@ async def posiciones_page(
     return await loop.run_in_executor(None, lambda: _render(
         request, "posiciones.html",
         fondos=fs, selected=selected, plazo=plazo, status=positions.status(), pos_status=positions.status(),
+        tab=("cf" if tab == "cf" else ""),       # ?tab=cf abre en «Cashflow combinado»
         **ctx,
     ))
 
@@ -1010,6 +1012,240 @@ async def posiciones_vencimientos(request: Request, fondo: Optional[str] = None)
     ctx = await asyncio.get_running_loop().run_in_executor(
         None, _perfil_vencimientos, _fondo_param(fondo), auth.visible_fondos_for(request))
     return _render(request, "partials/posiciones_vencimientos.html", **ctx)
+
+
+# ── Cashflow combinado del fondo (sub-pestaña experimental, 11/12) ──────────
+# El fondo como si fuera UN bono: la tenencia de cada papel × lo que paga cada
+# cupón y cada amortización, sumado por fecha de pago, a índices de hoy y con
+# las proyecciones; por moneda (ARS / USB / USD) y consolidado. La TIR y la
+# duration salen del flujo agregado. La cuenta vive en services/cashflow_fondo;
+# acá se arma qué tenencia entra (misma ficha y misma TIR de mercado que la
+# tabla de Posiciones) y qué queda afuera, con su peso y el motivo.
+
+# Lo que no tiene flujos contractuales: no es un calc que falte cargar.
+_CF_SIN_FLUJOS = ("fci", "liquidez", "otros activos")
+_CF_GRUPOS = (
+    ("ficha", "Renta fija sin ficha (falta el calc)",
+     "Hay que cargar la ficha en especies.py para que entre al cashflow."),
+    ("error", "Con ficha, pero el flujo no se pudo calcular", ""),
+    ("otros", "Con flujos, pero sin valor o sin tipo de cambio", ""),
+    ("sin_flujos", "Sin flujos contractuales (acciones, FCI, liquidez)",
+     "No tienen cupones ni amortización: no entran a un cashflow."),
+)
+
+
+def _cf_grupo_sin_ficha(cat: str, src: str) -> str:
+    c = (cat or "").lower()
+    if _es_rv(cat, src) or any(c.startswith(x) or x in c for x in _CF_SIN_FLUJOS):
+        return "sin_flujos"
+    return "ficha"
+
+
+def _cf_plata(x: Any, m: str) -> str:
+    if x is None:
+        return "—"
+    return locale_ar.fmt_int(round(x)) if m == "ARS" else locale_ar.fmt_num(x, 2)
+
+
+def _cf_pct(x: Any, d: int = 1) -> str:
+    return "—" if x is None else locale_ar.fmt_pct_pp(x * 100.0, d)
+
+
+def _cf_filas_html(v: Dict[str, Any]) -> str:
+    """Las filas del flujo por fecha, ya armadas: con 600 filas, pasarlas por
+    las macros de Jinja eran 40 ms de render. Los códigos vienen del archivo
+    de la cartera: van escapados."""
+    from html import escape
+    m, P, N = v["moneda"], _cf_plata, locale_ar.fmt_num
+    out = []
+    for f in v["filas"]:
+        out.append(
+            f'<tr><td class="u-left">{f["fecha"]:%d/%m/%Y}</td><td>{N(f["t"], 2)}</td>'
+            f'<td>{P(f["rb"], m)}</td><td>{P(f["ab"], m)}</td><td><b>{P(f["tb"], m)}</b></td>'
+            f'<td class="muted">{_cf_pct(f["pct"])}</td>'
+            f'<td class="cf-p">{P(f["rp"], m)}</td><td class="cf-p">{P(f["ap"], m)}</td>'
+            f'<td class="cf-p"><b>{P(f["tp"], m)}</b></td>'
+            f'<td title="{escape(f["codes"], quote=True)}">{f["n"]}</td></tr>')
+    return "".join(out)
+
+
+def _cf_detalle_html(detalle: List[Dict[str, Any]], mon_f: str) -> str:
+    from html import escape
+    from urllib.parse import quote
+    P, F = _cf_plata, locale_ar.fmt_date
+    out = []
+    for d in detalle:
+        m = d["moneda"]
+        desv = d["desvio"]
+        raro = desv is not None and abs(desv) > 0.25
+        sp = d.get("sin_proy")
+        out.append(
+            f'<tr><td class="u-left"><b>{escape(str(d["code"] or "—"))}</b></td>'
+            f'<td class="u-left"><a class="lnk" href="/yas?code={quote(str(d["ficha"]))}" '
+            f'title="{escape(d["nombre"], quote=True)}">{escape(str(d["ficha"]))}</a></td>'
+            f'<td>{m}</td><td>{locale_ar.fmt_int(round(d["cantidad"]))}</td><td>{P(d["valor"], m)}</td>'
+            + ('<td>mercado</td>' if d["fuente"] == "mercado" else '<td class="warn-txt">cartera</td>')
+            + f'<td>{locale_ar.fmt_pct(d["tir"], 2) if d["tir"] is not None else "—"}</td>'
+            f'<td>{_cf_pct(d["pct"], 2)}</td><td>{P(d["valor_cartera"], mon_f)}</td>'
+            + (f'<td class="warn-txt" title="Revisar: el valor de hoy difiere mucho del de la cartera">{_cf_pct(desv)}</td>'
+               if raro else f'<td class="muted">{_cf_pct(desv)}</td>')
+            + f'<td>{d["n"]}</td><td>{F(d["proximo"])}</td><td>{F(d["ultimo"])}</td><td>{P(d["total_base"], m)}</td>'
+            + (f'<td class="cf-p" title="Sin proyección para esta ficha: queda a índices de hoy ({escape(str(sp), quote=True)})">'
+               f'{P(d["total_proy"], m)} ⚠</td>' if sp else f'<td class="cf-p">{P(d["total_proy"], m)}</td>')
+            + '</tr>')
+    return "".join(out)
+
+
+def _cf_motivo_error(err: str) -> str:
+    """El error del motor en palabras (el texto crudo queda en el tooltip)."""
+    e = str(err or "")
+    if "Sin flujos remanentes" in e or "sin flujos pendientes" in e:
+        return "ya venció a la fecha de liquidación: no le quedan pagos"
+    if e.startswith("KeyError"):
+        return "falta el índice (CER / UVA / A3500) de una fecha que la ficha necesita"
+    return "el motor no pudo armar el flujo"
+
+
+def _cf_num(raw: Optional[str]) -> Optional[float]:
+    v = locale_ar.parse_ar_num(raw, allow_negative=False) if raw not in (None, "") else None
+    return v if (v is not None and v > 0) else None
+
+
+def _cashflow_ctx(selected: Optional[int], plazo: str, visibles: Optional[frozenset] = None,
+                  ccl: Optional[float] = None, mep: Optional[float] = None,
+                  ver: Optional[str] = "cons") -> Dict[str, Any]:
+    """`ver` = la vista cuyo flujo por fecha se muestra (None = armar las filas
+    de todas: tests y exportaciones)."""
+    from backend.locale_ar import hoy_ba
+    from backend.services import cashflow_fondo as cff
+
+    out: Dict[str, Any] = {"fondo": selected, "nombre": "", "vistas": [], "faltantes": [], "grupos": [],
+                           "cob": None, "plazo": plazo}
+    if selected is None:
+        return out
+    hs = positions.holdings(selected, visibles)       # [] si el fondo no es visible para el usuario
+    if not hs:
+        return out
+    hoy = hoy_ba()
+    settle = pricing.settlement_date_str(plazo)
+    settle_d = datetime.strptime(settle, "%d/%m/%Y").date() if settle else hoy
+    fxs = fx_svc.get_fx(plazo)
+    fx = cff.tabla_fx(ccl or fxs.ccl, mep or fxs.usb)
+    mon_cruda = positions.fondo_moneda(selected)
+    mon_f = cff.mon(mon_cruda)
+    pn = positions.pn_of(selected)
+    total_valor = sum((h.get("valor") or 0.0) for h in hs)
+    denom = pn if (pn and pn > 0) else (total_valor if total_valor > 0 else None)
+
+    items: List[Dict[str, Any]] = []
+    faltantes: List[Dict[str, Any]] = []
+    tok = cff.huella()                  # día + índices: una vez por pedido
+
+    def falta(h: Dict[str, Any], grupo: str, motivo: str, cat: str, ficha: Optional[str] = None,
+              crudo: str = "") -> None:
+        valor = h.get("valor") or 0.0
+        code = h.get("cod_delta")
+        nombre = h.get("especie") if h.get("especie") != code else ""
+        faltantes.append({"code": code or "—", "nombre": nombre or "", "cat": cat, "ficha": ficha,
+                          # cómo nombrarlo entre los calcs faltantes: su código o, sin código, lo que dice la cartera
+                          "rotulo": code or (nombre or "sin código")[:40],
+                          "valor": valor, "pct": (valor / denom) if denom else None,
+                          "grupo": grupo, "motivo": motivo, "crudo": crudo})
+
+    for h in hs:
+        code = h.get("cod_delta")
+        fe = esco.resolver_h(h) if code else None
+        calc = fe.calc if fe is not None else code
+        obj0 = _bono(calc)
+        cat, src = _clasif(h, obj0)
+        m = _fila_precio(h, fe, plazo, settle) if code else None
+        # la ficha que valuó la fila (la nativa del bono): con ésa se arma el flujo
+        ficha = (m or {}).get("calc") or calc
+        obj = _bono(ficha)
+        if obj is None or not hasattr(obj, "generate_cashflows"):
+            g = _cf_grupo_sin_ficha(cat, src)
+            falta(h, g, "sin ficha" if g == "ficha" else "no tiene flujos", cat)
+            continue
+        cant = h.get("cantidad")
+        if not cant or cant <= 0:
+            falta(h, "otros", "sin cantidad (VN) en la cartera", cat, ficha)
+            continue
+        fl = cff.flujos_ficha(ficha, settle, tok)
+        if fl.get("error"):
+            falta(h, "error", _cf_motivo_error(fl["error"]), cat, ficha, crudo=str(fl["error"])[:200])
+            continue
+        nombre = h.get("especie") if h.get("especie") != code else None
+        items.append({"code": code, "ficha": ficha, "h": h, "cat": cat,
+                      "nombre": nombre or (pricing.bond_meta(ficha) or {}).get("nombre") or "",
+                      "cantidad": float(cant), "valor_cartera": h.get("valor"),
+                      "tir": (m or {}).get("tirea"), "fl": fl})
+
+    res = cff.combinar(items, settle_d, mon_f, fx, hoy, ver)
+    for it in res["sin_valor"]:
+        falta(it["h"], "otros", "sin TIR de mercado ni valor de cartera para valuarlo", it["cat"], it["ficha"])
+    for it in res["sin_fx"]:
+        falta(it["h"], "otros", "falta el tipo de cambio para consolidarlo (está en el flujo de su moneda)",
+              it["cat"], it["ficha"])
+    fuera = {id(it["h"]) for it in res["sin_valor"]} | {id(it["h"]) for it in res["sin_fx"]}
+    cubierto = sum((it.get("valor_cartera") or 0.0) for it in items if id(it["h"]) not in fuera)
+
+    faltantes.sort(key=lambda f: -(f["valor"] or 0.0))
+    grupos = []
+    for key, titulo, ayuda in _CF_GRUPOS:
+        filas = [f for f in faltantes if f["grupo"] == key]
+        if filas:
+            v = sum(f["valor"] or 0.0 for f in filas)
+            grupos.append({"key": key, "titulo": titulo, "ayuda": ayuda, "filas": filas, "n": len(filas),
+                           "valor": v, "pct": (v / denom) if denom else None})
+    falta_v = sum(f["valor"] or 0.0 for f in faltantes)
+    for v in res["vistas"]:
+        v["filas_html"] = _cf_filas_html(v) if v["filas"] else ""
+    res["detalle_html"] = _cf_detalle_html(res["detalle"], mon_f)
+    out.update(
+        res,
+        nombre=positions.fondo_label(selected), faltantes=faltantes, grupos=grupos,
+        fx={"ccl": fx.get("USD"), "mep": fx.get("USB"), "nota": fx.get("nota"),
+            "ccl_auto": fxs.ccl, "mep_auto": fxs.usb, "ccl_manual": bool(ccl), "mep_manual": bool(mep)},
+        mon_fondo=mon_f, mon_informada=bool(mon_cruda), settle=settle_d,
+        asof=positions.status().get("asof"),
+        render_hora=datetime.now(_TZ_BA).strftime("%H:%M"),
+        cob={
+            "pn": pn, "total_valor": total_valor, "denom": denom, "sobre_pn": bool(pn and pn > 0),
+            "cubierto": cubierto, "pct": (cubierto / denom) if denom else None,
+            "pct_invertido": (cubierto / total_valor) if total_valor > 0 else None,
+            "falta": falta_v, "pct_falta": (falta_v / denom) if denom else None,
+            # lo que el PN tiene y no está en las tenencias (pasivos, cuentas a cobrar / pagar)
+            "resto": (pn - total_valor) if (pn and pn > 0) else None,
+            "pct_resto": ((pn - total_valor) / pn) if (pn and pn > 0) else None,
+            "n_cubiertas": len(res["detalle"]), "n_tenencias": len(hs),
+            # los calcs que faltan, de mayor a menor peso
+            "calcs": [f["rotulo"] for f in faltantes if f["grupo"] == "ficha"],
+            "pct_calcs": (sum(f["valor"] or 0.0 for f in faltantes if f["grupo"] == "ficha") / denom) if denom else None,
+        },
+    )
+    return out
+
+
+@router.get("/posiciones/cashflow", response_class=HTMLResponse)
+async def posiciones_cashflow(request: Request, fondo: Optional[str] = None, plazo: str = "24hs",
+                              ccl: Optional[str] = None, mep: Optional[str] = None,
+                              ver: str = "cons", modo: str = "base") -> HTMLResponse:
+    """Sub-pestaña «Cashflow combinado» (experimental). No es un panel live:
+    se pide al abrirla, al cambiar de fondo / plazo y con ↻. Filtrada por los
+    fondos visibles del usuario como todo el subárbol de /posiciones."""
+    bond_universe.ensure_loaded()
+    fp, vis = _fondo_param(fondo), auth.visible_fondos_for(request)
+    plazo = plazo if plazo in ("24hs", "CI") else "24hs"
+    c, m = _cf_num(ccl), _cf_num(mep)
+    ver = ver if ver in ("cons", "ARS", "USB", "USD") else "cons"
+    modo = "proy" if modo == "proy" else "base"
+
+    def _build() -> HTMLResponse:
+        ctx = _cashflow_ctx(fp, plazo, vis, c, m, ver)
+        return _render(request, "partials/posiciones_cashflow.html", pos_status=positions.status(),
+                       modo=modo, **ctx)
+
+    return await asyncio.get_running_loop().run_in_executor(None, _build)
 
 
 # ── Matriz de tenencias (pestaña aparte) ───────────────────────────────────

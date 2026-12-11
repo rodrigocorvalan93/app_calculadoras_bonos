@@ -1190,6 +1190,90 @@ inventa una desde su primera rueda). Antes "1 mes" podía medir mes y medio sin
 decirlo (CER +4,35 % con el mercado en 2-3 %, 30/09). El CSV lleva las
 mismas columnas (Precio ini/fin, Fecha ini/fin) y el aviso.
 
+## Posiciones · Cashflow combinado (experimental, 11/12)
+
+Pedido del desk: tratar al fondo como si fuera UN bono. La tenencia de cada
+papel × lo que paga cada cupón y cada amortización, sumado por fecha de pago;
+de ese flujo salen una TIR y una duration "puras" (las del flujo, no el
+promedio ponderado de las TIR de cada papel, que es lo que muestra el chip de
+Tenencias). Con dos lecturas (sin proyectar / proyectado), por moneda y
+consolidado, y diciendo qué parte del fondo cubre y qué calcs faltan.
+
+- **Dónde**: sub-pestaña de Posiciones (`.sub-tabs`: Tenencias · Cashflow
+  combinado; `?tab=cf` abre ahí). `GET /posiciones/cashflow?fondo&plazo&ccl&
+  mep&ver&modo` → `partials/posiciones_cashflow.html`; la cuenta en
+  `services/cashflow_fondo.py`, qué entra y qué no en
+  `routes/posiciones._cashflow_ctx`. NO es un panel live: se pide al abrir la
+  sub-pestaña (`reveal`, cada vez), con ↻ y, mientras está a la vista, al
+  cambiar de fondo o de plazo (`window.posCfActiva` filtra el trigger: oculta
+  no pide nada).
+- **Qué entra**: la MISMA ficha y la misma TIR de mercado que la fila de
+  Tenencias (`_fila_precio` → `row["calc"]`, la nativa del bono: `AL30` en un
+  fondo en pesos arma el flujo con `AL30D`). Flujos =
+  `pricing.cashflow_table(ficha, liquidación, "pendientes")` × VN, con los
+  tiempos de rentafija (ACT/365 hasta la fecha HÁBIL de pago). Un bono solo
+  reproduce su TIREA a 1e-12 y su duration / MD / convexidad / average life a
+  1e-6 (test sobre una muestra de cada curva).
+- **Valor de cada tenencia** (el "precio" del bono-fondo) = VN × Σ
+  flujo·(1 + TIR)^(−t): el precio sucio por VN original que da la TIR de
+  mercado. A propósito NO se usa `precio_mercado_pct`: es la cotización de la
+  ficha (clean, % del residual) y en 61 fichas no es el sucio por VN original.
+  Sin TIR de mercado vale lo que dice la cartera de ESCO (columna «Valuado a
+  = cartera»); sin ninguna de las dos la tenencia queda afuera. El detalle
+  trae «vs cartera»: un desvío de más de 25 % suele ser la unidad del VN
+  (residual u original) o un precio viejo.
+- **Sin proyectar** = a índices de hoy: CER / UVA al índice de la liquidación,
+  dollar linked al A3500 aplicable, tasa variable a la tasa aplicable.
+  **Proyectado** = UNA regla para todos: flujo de hoy × índice proyectado a la
+  fecha de ajuste del cupón ÷ índice que usó el flujo de hoy (`_SERIES`:
+  `cer_proyectado` / `uva_proyectado` / `a3500_proyectado`, las de la pestaña
+  Proyecciones; `_ratio_proyectado`). Un cupón cuyo índice ya está publicado
+  no cambia. No se usa la ficha hermana «j»: está cargada aparte y difiere de
+  la base en algo más que el índice (fecha de emisión, base de días): 0,08 %
+  de mediana y hasta 0,9 % por cupón. **Después del final de una serie
+  proyectada el índice queda en su último valor** (rentafija, en CER / UVA,
+  vuelve al de la liquidación: un escalón hacia abajo) y una nota dice qué
+  porcentaje del flujo proyectado cae ahí. TAMAR / BADLAR van igual en las
+  dos lecturas.
+- **Por moneda** (pedido del mismo día): cada bono paga en ARS, USB (MEP) o
+  USD (cable) — `cashflow_fondo.mon`; dollar linked paga pesos — y hay un
+  flujo por moneda, cada uno con su TIR y su duration, más el **consolidado**
+  en la moneda del fondo. Consolidar usa el CCL / MEP implícito del plazo o
+  el que tipee el usuario (`ccl` / `mep`, es-AR; `tabla_fx` / `tasa`: con uno
+  solo se usa para los dos dólares, sin ninguno pesos y dólares no se cruzan y
+  esas tenencias quedan sólo en el flujo de su moneda). En la lectura
+  proyectada el dólar sigue al A3500 proyectado con la brecha de hoy constante
+  (`crecimiento_fx`). Una sola moneda igual a la del fondo = una sola fila
+  («Todo el flujo»), sin duplicar.
+- **Cobertura**: % del PN (o de lo invertido, sin PN) que está en el
+  cashflow y lo que falta por grupo (`_CF_GRUPOS`): renta fija sin ficha =
+  **calcs faltantes** (plazos fijos, cauciones y cheques caen acá: no tienen
+  ficha), con ficha pero flujo incalculable (vencido, índice faltante),
+  sin valor / sin tipo de cambio, y lo que no tiene flujos contractuales
+  (acciones, FCI, liquidez). La caja no entra como flujo de hoy.
+- **Eficiencia**: `flujos_ficha` memoiza por (ficha, liquidación, `huella()` =
+  día + índices + proyecciones; 0,38 ms frío, 11 µs en hit; la huella se
+  calcula UNA vez por pedido); las filas se arman en Python
+  (`_cf_filas_html` / `_cf_detalle_html`, códigos de la cartera ESCAPADOS:
+  por macros de Jinja eran 43 ms con 600 filas); el flujo por fecha se arma de
+  UNA vista (`ver`: cambiarla es un pedido que conserva lectura y tipo de
+  cambio; las medidas y las barras van siempre de todas); la TIR es Newton
+  acotado por un intervalo que contiene la raíz. Medido (ms avg · p50 · p95 ·
+  p99): fondo de 17 tenencias en tres monedas 9,1 · 8,5 · 12,2 · 12,8 (57
+  KB); fondo sintético de 123 tenencias en tres monedas, 293 fechas, 28,3 ·
+  27,4 · 34,3 · 36,0 (179 KB; la tabla de Tenencias del mismo fondo, 26,9 ·
+  23,8 · 28,5).
+- Seguridad: cuelga del subárbol gateado de `/posiciones`, pasa por
+  `auth.visible_fondos_for` (un fondo oculto responde el estado vacío, aun
+  con `?fondo=` a mano).
+- Queda afuera, y la pantalla lo dice: flujos de plazos fijos / cauciones /
+  cheques, dividendos, y la proyección de TAMAR. Es experimental: el desk lo
+  contrasta contra su planilla antes de usar los números.
+- Regresión: `tests/test_cashflow_fondo.py` (fórmulas contra scipy, un bono
+  solo contra rentafija, la regla del proyectado contra una cuenta con pandas,
+  el final de la proyección, por moneda y consolidado contra una cuenta
+  independiente, cobertura, fondos visibles y HTTP).
+
 ## Proyecciones editables — inflación mensual y A3500 (13/11)
 
 Pedido del desk: dejar de editar `indices.py` a mano y que un cambio de
