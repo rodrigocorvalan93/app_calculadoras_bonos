@@ -1,0 +1,374 @@
+{# Diseño de Portafolio · el análisis de la cartera teórica (13/12).
+   Llega calculado de routes/portafolio.analizar; acá sólo se muestra. Va
+   adentro de #pf-analisis, que es el que guarda qué sección se ve
+   (data-sec), qué flujo (data-ver) y qué lectura dibuja el gráfico
+   (data-modo): esos tres atributos viven en el contenedor y sobreviven a
+   cada recálculo. Se dibuja SÓLO la sección pedida (`sec`; vacío = todas):
+   cambiar de sección o de flujo es un pedido del editor (data-pf-ver); la
+   lectura del gráfico se cambia con CSS. Sin htmx acá adentro: el HTML lo
+   inserta el editor. #}
+{% from "partials/_cf_macros.html" import mill, plata, tasa, num, pct, etiqueta, barras %}
+{% from "partials/_estados.html" import empty %}
+{% if not detalle %}
+  {{ empty("Todavía no hay nada para analizar",
+           "Cargá arriba un bono, una acción o una colocación y ponele un peso, un VN o un monto.",
+           icono="inbox") }}
+  {% if avisos %}<ul class="cf-notas">{% for a in avisos %}<li class="warn-txt">{{ a }}</li>{% endfor %}</ul>{% endif %}
+{% else %}
+{% set B = base %}
+{% set cons = (vistas[0] if (vistas and vistas[0].key == "cons") else none) %}
+
+{# ════════ Resumen ════════ #}
+{% if not sec or sec == "resumen" %}
+<div class="pf-sec" data-s="resumen">
+  <div class="metrics-grid pf-kpis">
+    <div class="metric">
+      <span class="metric-label">{{ "Patrimonio" if kpi.con_pn else "Total de la cartera" }} <span class="conv">{{ B }}</span></span>
+      <span class="metric-value">{% if kpi.base100 %}100{% else %}{{ plata(kpi.total, B) }}{% endif %}</span>
+      <span class="metric-sub">{% if kpi.base100 %}sin patrimonio cargado: pesos sobre base 100{% else %}{{ kpi.n }} líneas · invertido {{ pct(kpi.invertido / kpi.total if kpi.total else none) }}{% endif %}</span>
+    </div>
+    <div class="metric is-result" title="TIR efectiva anual del flujo combinado de todo lo que tiene flujos (renta fija y colocaciones), a índices de hoy. No es el promedio de las TIR.">
+      <span class="metric-label">TIR del flujo <span class="conv">sin proyectar</span></span>
+      <span class="metric-value">{{ tasa(kpi.tir) }}</span>
+      <span class="metric-sub">promedio ponderado de las TIR {{ tasa(kpi.tir_pp) }}</span>
+    </div>
+    <div class="metric" title="El mismo flujo con CER, UVA y A3500 proyectados (pestaña Proyecciones). Con base en pesos es la TIR nominal esperada.">
+      <span class="metric-label">TIR del flujo <span class="conv">proyectada</span></span>
+      <span class="metric-value">{{ tasa(kpi.tir_proy) }}</span>
+      <span class="metric-sub">duration {{ num(kpi.dur_proy) }}</span>
+    </div>
+    <div class="metric" title="Duration de Macaulay del flujo combinado (años) y su modificada. «Sobre el total» cuenta en cero lo que no tiene flujos.">
+      <span class="metric-label">Duration <span class="conv">Macaulay</span></span>
+      <span class="metric-value">{{ num(kpi.dur) }}</span>
+      <span class="metric-sub">MD {{ num(kpi.md) }} · sobre el total {{ num(kpi.md_total) }}</span>
+    </div>
+    <div class="metric" title="Convexidad del flujo combinado (años²) y average life (plazo promedio de las amortizaciones).">
+      <span class="metric-label">Convexidad</span>
+      <span class="metric-value">{{ num(kpi.conv) }}</span>
+      <span class="metric-sub">average life {{ num(kpi.al) }}</span>
+    </div>
+    <div class="metric" title="Lo que pierde la cartera, en {{ B }}, si la TIR de todas las líneas sube 1 punto básico.">
+      <span class="metric-label">DV01 <span class="conv">{{ B }} por 1 bp</span></span>
+      <span class="metric-value">{{ plata(kpi.dv01, B) }}</span>
+      <span class="metric-sub">con flujos {{ pct(kpi.pct_flujos) }} de la cartera</span>
+    </div>
+  </div>
+
+  {% if avisos %}
+  <ul class="cf-notas pf-avisos">{% for a in avisos %}<li class="warn-txt">{{ a }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  <div class="card">
+    <div class="card-title">
+      <span>Qué hay en la cartera</span>
+      <span class="card-title-aux">liquidación {{ settle | ar_date }} ({{ plazo }}) · precios {{ render_hora }}</span>
+    </div>
+    <div class="card-body">
+      <div class="pf-tipos">
+        {% for t in kpi.por_tipo %}
+        <div class="pf-tipo" title="{{ plata(t.monto, B) }} {{ B }}">
+          <span class="pf-tipo-pct">{{ pct(t.pct) }}</span>
+          <span class="pf-tipo-lbl">{{ t.tipo }}</span>
+          <span class="cf-cob-bar" aria-hidden="true"><span style="width:{{ '%.1f' % ([[(t.pct or 0) * 100, 0] | max, 100] | min) }}%"></span></span>
+        </div>
+        {% endfor %}
+      </div>
+      {% if vistas %}
+      <p class="u-note u-mb8">
+        La cartera como si fuera <b>un bono</b>: lo que cobra cada línea, sumado por fecha de pago. La TIR y la duration salen de <b>ese flujo</b>
+        contra el valor de hoy. Cada moneda tiene su flujo; el consolidado pasa todo a {{ B }}.
+      </p>
+      <div class="table-scroll">
+      <table class="cashflows cf-resumen" id="pf-resumen">
+        <thead>
+          <tr>
+            <th class="u-left" rowspan="2">Flujo</th>
+            <th rowspan="2" title="Valor de hoy de las líneas de este flujo, en su moneda">Valor hoy</th>
+            <th rowspan="2" title="Peso de este flujo en el valor consolidado">%</th>
+            <th rowspan="2">Líneas</th>
+            <th colspan="5" class="cf-grp" title="CER / UVA al índice de la liquidación, dólar linked al A3500 de hoy, tasa variable a la tasa aplicable">Sin proyectar · a índices de hoy</th>
+            <th colspan="4" class="cf-grp cf-grp-p" title="Con las series de la pestaña Proyecciones (CER, UVA, A3500)">Proyectado</th>
+            <th rowspan="2" title="Promedio ponderado por valor de las TIR de cada línea. Referencia: la TIR del flujo es la de la izquierda.">TIR prom.</th>
+          </tr>
+          <tr>
+            <th>TIR</th><th>Dur</th><th>MD</th><th>Avg life</th><th>Σ flujos</th>
+            <th class="cf-p">TIR</th><th class="cf-p">Dur</th><th class="cf-p">MD</th><th class="cf-p">Σ flujos</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for v in vistas %}
+          <tr class="cf-fila{% if v.key == 'cons' %} cf-fila-cons{% endif %}" data-v="{{ v.key }}" data-pf-ver="{{ v.key }}"
+              title="Click: ver este flujo por fecha en «Cashflow»">
+            <td class="u-left"><b>{{ etiqueta(v, B) }}</b></td>
+            <td title="{{ plata(v.valor, v.moneda) }} {{ v.moneda }}">{{ mill(v.valor, v.moneda) }} {{ v.moneda }}</td>
+            <td>{{ pct(v.pct) }}</td>
+            <td>{{ v.n }}</td>
+            <td class="cf-tir">{{ tasa(v.base.tir) }}</td>
+            <td>{{ num(v.base.dur) }}</td>
+            <td>{{ num(v.base.md) }}</td>
+            <td>{{ num(v.base.al) }}</td>
+            <td title="{{ plata(v.base.total, v.moneda) }} {{ v.moneda }}">{{ mill(v.base.total, v.moneda) }}</td>
+            <td class="cf-p cf-tir">{{ tasa(v.proy.tir) }}</td>
+            <td class="cf-p">{{ num(v.proy.dur) }}</td>
+            <td class="cf-p">{{ num(v.proy.md) }}</td>
+            <td class="cf-p" title="{{ plata(v.proy.total, v.moneda) }} {{ v.moneda }}">{{ mill(v.proy.total, v.moneda) }}</td>
+            <td class="muted">{{ tasa(v.tir_pp) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <ul class="cf-notas">
+        {% if usa_fx %}<li>Consolidado: lo que está en otra moneda se pasa a {{ B }} con CCL {{ (fx.ccl | ar_num(2)) if fx.ccl else "sin dato" }} y MEP {{ (fx.mep | ar_num(2)) if fx.mep else "sin dato" }}{{ " (tipeados a mano)" if fx.manual else " (implícitos de hoy)" }}.
+          {% if usa_fx_proy %}En la lectura proyectada el dólar sigue al A3500 proyectado, con la brecha de hoy constante.{% endif %}</li>{% endif %}
+        {% for n in notas %}
+          <li class="warn-txt">
+            {% if n.tipo == "fx" %}El dólar proyectado llega al {{ n.fin | ar_date }} y después queda en su último valor.
+            {% else %}La proyección de {{ n.indice }} llega al {{ n.fin | ar_date }}: después el índice queda en su último valor.{% endif %}
+            Cae ahí {% if n.pct is not none %}<b>{{ pct(n.pct) }}</b> del flujo proyectado{% else %}parte del flujo proyectado{% endif %}. Se extiende en la pestaña Proyecciones.
+          </li>
+        {% endfor %}
+        {% if cons and not cons.unica %}<li class="muted">La TIR consolidada sin proyectar mezcla tasas en pesos, tasas reales y tasas en dólares: para comparar entre monedas mirá la proyectada o cada flujo por separado.</li>{% endif %}
+        <li class="muted">Tasa variable (TAMAR / BADLAR): cupones a la tasa aplicable de hoy en las dos lecturas. Acciones, FCI y montos sueltos no tienen flujo: cuentan en el total y en la composición, no en la TIR.</li>
+      </ul>
+      {% else %}
+      <p class="u-note u-mb0">Ninguna línea tiene flujos todavía: la TIR, la duration y el cashflow aparecen cuando cargues un bono o una colocación con su tamaño.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{# ════════ Riesgo ════════ #}
+{% if not sec or sec == "riesgo" %}
+<div class="pf-sec" data-s="riesgo">
+  <div class="card">
+    <div class="card-title">
+      <span>Si las tasas se mueven</span>
+      <span class="card-title-aux">movimiento paralelo de la TIR de cada línea · revaluación exacta de cada flujo</span>
+    </div>
+    <div class="card-body">
+      {% if shocks.total %}
+      <div class="table-scroll">
+      <table class="cashflows pf-shocks" id="pf-shocks">
+        <thead>
+          <tr>
+            <th class="u-left" rowspan="2">Tramo</th>
+            <th rowspan="2" title="Valor de hoy de las líneas del tramo, en {{ B }}">Valor ({{ B }})</th>
+            <th rowspan="2">% cartera</th>
+            <th rowspan="2" title="Duration modificada del tramo">MD</th>
+            <th rowspan="2" title="Lo que pierde el tramo, en {{ B }}, si su TIR sube 1 punto básico">DV01</th>
+            <th colspan="{{ shocks.bps | length }}" class="cf-grp" title="Cuánto cambia el valor de TODA la cartera (en % del total) si la TIR de ese tramo se mueve esa cantidad de puntos básicos">Efecto sobre la cartera, en % del total</th>
+          </tr>
+          <tr>{% for b in shocks.bps %}<th>{{ "%+d" % b }} bps</th>{% endfor %}</tr>
+        </thead>
+        <tbody>
+          {% for f in shocks.filas %}
+          <tr title="{{ f.ayuda }}">
+            <td class="u-left"><b>{{ f.titulo }}</b> <span class="muted">· {{ f.n }}</span></td>
+            <td>{{ plata(f.valor, B) }}</td>
+            <td>{{ pct(f.pct) }}</td>
+            <td>{{ num(f.md) }}</td>
+            <td>{{ plata(f.dv01, B) }}</td>
+            {% for d in f.deltas_pct %}<td class="{{ 'var-up' if (d or 0) > 0 else ('var-down' if (d or 0) < 0 else '') }}"
+                title="{{ plata(f.deltas[loop.index0], B) }} {{ B }} · {{ pct(f.deltas_propio[loop.index0], 2) }} del tramo">{{ pct(d, 2) }}</td>{% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          {% set f = shocks.total %}
+          <tr class="cf-total">
+            <td class="u-left"><b>{{ f.titulo }}</b></td>
+            <td><b>{{ plata(f.valor, B) }}</b></td>
+            <td><b>{{ pct(f.pct) }}</b></td>
+            <td><b>{{ num(f.md) }}</b></td>
+            <td><b>{{ plata(f.dv01, B) }}</b></td>
+            {% for d in f.deltas_pct %}<td class="{{ 'var-up' if (d or 0) > 0 else ('var-down' if (d or 0) < 0 else '') }}"
+                title="{{ plata(f.deltas[loop.index0], B) }} {{ B }}"><b>{{ pct(d, 2) }}</b></td>{% endfor %}
+          </tr>
+        </tfoot>
+      </table>
+      </div>
+      <p class="u-note u-mb0">
+        Cada tramo es una «curva» distinta: el total supone que todas se mueven juntas. En CER / UVA el movimiento es de la tasa real.
+        La tasa variable se revalúa como si el cupón no se ajustara, así que su sensibilidad está sobreestimada.
+        Lo que no tiene flujos (acciones, FCI, liquidez) no se mueve acá.
+      </p>
+      {% else %}
+      <p class="u-note u-m0">Ninguna línea tiene flujos con TIR: no hay sensibilidad a tasas para mostrar.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="pf-dos">
+    <div class="card">
+      <div class="card-title"><span>Si saltan el dólar o el CER</span><span class="card-title-aux">con las tasas quietas</span></div>
+      <div class="card-body">
+        <table class="cashflows pf-saltos">
+          <thead><tr><th class="u-left">Salto</th><th title="Parte de la cartera expuesta a ese salto">Expuesto</th><th>Efecto sobre la cartera</th></tr></thead>
+          <tbody>
+            {% for s in saltos %}
+            <tr title="{{ s.nota }}">
+              <td class="u-left"><b>{{ s.titulo }}</b><div class="muted u-xs">{{ s.nota }}</div></td>
+              <td>{{ pct(s.peso) }}</td>
+              <td class="{{ 'var-up' if s.delta > 0 else ('var-down' if s.delta < 0 else '') }}"><b>{{ pct(s.delta, 2) }}</b></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <p class="u-note u-mb0">Efecto de primer orden, medido en {{ B }} ({{ base_txt }}).</p>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span>Concentración</span><span class="card-title-aux">{{ conc.n }} posiciones</span></div>
+      <div class="card-body">
+        {% if conc.n %}
+        <div class="pf-conc">
+          <div title="Suma de los cinco pesos más grandes"><span class="muted">Las 5 más grandes</span><b>{{ pct(conc.top5) }}</b></div>
+          <div title="Inversa del índice de Herfindahl sobre lo invertido: a cuántas posiciones de igual tamaño equivale la cartera"><span class="muted">Posiciones «efectivas»</span><b>{{ num(conc.n_ef, 1) }}</b></div>
+          <div title="Índice de Herfindahl sobre lo invertido (1 = todo en una posición)"><span class="muted">Herfindahl</span><b>{{ num(conc.hhi, 3) }}</b></div>
+        </div>
+        <div class="pf-dos pf-dos-chico">
+          <table class="cashflows">
+            <thead><tr><th class="u-left">Posición</th><th>Peso</th></tr></thead>
+            <tbody>{% for t in conc.top %}<tr><td class="u-left">{{ t.rotulo }}</td><td>{{ pct(t.peso) }}</td></tr>{% endfor %}</tbody>
+          </table>
+          {% if conc.emisores %}
+          <table class="cashflows">
+            <thead><tr><th class="u-left">Emisor</th><th>Peso</th></tr></thead>
+            <tbody>{% for e in conc.emisores %}<tr><td class="u-left">{{ e.emisor }}</td><td>{{ pct(e.peso) }}</td></tr>{% endfor %}</tbody>
+          </table>
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{# ════════ Composición (el mismo cuadro de Posiciones) ════════ #}
+{% if not sec or sec == "comp" %}
+<div class="pf-sec" data-s="comp">
+  {% include "partials/composicion_resumen.html" %}
+</div>
+{% endif %}
+
+{# ════════ Cashflow ════════ #}
+{% if not sec or sec == "cf" %}
+<div class="pf-sec" data-s="cf">
+  {% if vistas %}
+  {% set v = (vistas | selectattr("key", "equalto", ver) | first) or vistas[0] %}
+  <div class="card">
+    <div class="card-title">
+      <span>Flujo por fecha de pago</span>
+      <span class="card-title-aux cf-botones">
+        {% for x in vistas %}<button type="button" class="btn-mini cf-btn" data-v="{{ x.key }}" data-pf-ver="{{ x.key }}">{{ etiqueta(x, B) }}</button>{% endfor %}
+        <span class="cf-sep">gráfico</span>
+        <button type="button" class="btn-mini cf-btn-m" data-cfm="base" data-pf-modo="base">sin proyectar</button>
+        <button type="button" class="btn-mini cf-btn-m" data-cfm="proy" data-pf-modo="proy">proyectado</button>
+      </span>
+    </div>
+    <div class="card-body">
+      <div class="cf-vista" data-v="{{ v.key }}">
+        {{ barras(v.base.bars, v.base.total, v.moneda, "base") }}
+        {{ barras(v.proy.bars, v.proy.total, v.moneda, "proy") }}
+        <div class="cf-tbl-tit">
+          <span><b>{{ etiqueta(v, B) }}</b> · {{ v.n_fechas }} fechas de pago · montos en {{ v.moneda }}</span>
+          <button type="button" class="lnk" data-csv-of="#pf-cf-tbl" title="Descargar esta tabla (CSV es-AR)">⤓ CSV</button>
+        </div>
+        <div class="table-scroll cf-tbl-scroll">
+        <table id="pf-cf-tbl" class="cashflows cf-tbl" data-sortable data-v="{{ v.key }}">
+          <thead>
+            <tr>
+              <th class="u-left" data-sort>Fecha de pago</th>
+              <th data-sort title="Años desde la liquidación (ACT/365)">Años</th>
+              <th data-sort title="Sin proyectar">Renta</th>
+              <th data-sort title="Sin proyectar">Amortización</th>
+              <th data-sort title="Sin proyectar: renta + amortización">Total</th>
+              <th data-sort title="Peso de la fecha en el total sin proyectar">%</th>
+              <th class="cf-p" data-sort title="Proyectado">Renta proy.</th>
+              <th class="cf-p" data-sort title="Proyectado">Amort. proy.</th>
+              <th class="cf-p" data-sort title="Proyectado: renta + amortización">Total proy.</th>
+              <th class="u-left" data-sort title="Qué líneas pagan ese día, de la que más paga a la que menos. Con el mouse encima de la celda se ve cuánto paga cada una.">Pagan</th>
+            </tr>
+          </thead>
+          <tbody>{{ v.filas_html | safe }}</tbody>
+          <tfoot>
+            <tr class="cf-total">
+              <td class="u-left"><b>Total</b></td><td></td>
+              <td><b>{{ plata(v.base.renta, v.moneda) }}</b></td>
+              <td><b>{{ plata(v.base.amort, v.moneda) }}</b></td>
+              <td><b>{{ plata(v.base.total, v.moneda) }}</b></td>
+              <td></td>
+              <td class="cf-p"><b>{{ plata(v.proy.renta, v.moneda) }}</b></td>
+              <td class="cf-p"><b>{{ plata(v.proy.amort, v.moneda) }}</b></td>
+              <td class="cf-p"><b>{{ plata(v.proy.total, v.moneda) }}</b></td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% else %}
+    {{ empty("Ninguna línea tiene flujos", "El cashflow aparece cuando cargues un bono o una colocación con su tamaño.", icono="inbox") }}
+  {% endif %}
+</div>
+{% endif %}
+
+{# ════════ Detalle por línea ════════ #}
+{% if not sec or sec == "det" %}
+<div class="pf-sec" data-s="det">
+  <div class="card">
+    <div class="card-title">
+      <span>Detalle por línea</span>
+      <span class="card-title-aux">ordenado por peso · <button type="button" class="lnk" data-csv-of="#pf-det" title="Descargar esta tabla (CSV es-AR)">⤓ CSV</button></span>
+    </div>
+    <div class="card-body table-scroll">
+      <table id="pf-det" class="cashflows pf-det" data-sortable>
+        <thead><tr>
+          <th class="u-left" data-sort>Activo</th>
+          <th class="u-left" data-sort>Nombre</th>
+          <th class="u-left" data-sort>Categoría</th>
+          <th data-sort title="Moneda en la que cotiza">Mon.</th>
+          <th data-sort title="Precio usado: de mercado (último o cierre) o cargado a mano">Precio</th>
+          <th data-sort>VN</th>
+          <th data-sort>Monto ({{ B }})</th>
+          <th data-sort>Peso</th>
+          <th data-sort title="TIR efectiva anual de la línea a ese precio">TIR</th>
+          <th data-sort title="Duration de Macaulay">Dur</th>
+          <th data-sort title="Duration modificada">MD</th>
+          <th data-sort title="Convexidad, en años²">Conv.</th>
+          <th data-sort>Vto</th>
+          <th data-sort title="VN de la línea dividido por el VN operado hoy en el mercado: cuántas ruedas como la de hoy harían falta para armarla">× vol. hoy</th>
+          <th class="u-left">Notas</th>
+        </tr></thead>
+        <tbody>
+          {% for d in detalle %}
+          <tr>
+            <td class="u-left"><b>{{ d.rotulo }}</b>{% if d.es_bono and d.ficha and d.ficha != d.rotulo %} <span class="muted">→ <a class="lnk" href="/yas?code={{ d.ficha | urlencode }}">{{ d.ficha }}</a></span>{% elif d.es_bono %} <a class="lnk u-xs" href="/yas?code={{ d.ficha | urlencode }}" title="Abrir en YAS">YAS</a>{% endif %}</td>
+            <td class="u-left u-ellipsis cf-nombre" title="{{ d.nombre }}">{{ d.nombre }}</td>
+            <td class="u-left">{{ d.cat }}</td>
+            <td>{{ d.mon }}</td>
+            <td{% if d.px_manual %} class="pf-manual" title="Precio cargado a mano"{% elif d.px_src == "CL" %} title="Cierre previo: hoy no operó"{% endif %}>{{ (d.px | ar_num(2 if d.px >= 10 else 4)) if d.px is not none else "—" }}{% if d.px_src == "CL" and not d.px_manual %}<span class="muted u-xs"> c</span>{% endif %}</td>
+            <td>{{ (d.vn | ar_int) if (d.vn is not none and not kpi.base100) else "—" }}</td>
+            <td>{{ (d.monto | ar_num(2)) if kpi.base100 else plata(d.monto, B) }}</td>
+            <td>{{ pct(d.peso, 2) }}</td>
+            <td>{{ tasa(d.tir) }}</td>
+            <td>{{ num(d.dur) }}</td>
+            <td>{{ num(d.md) }}</td>
+            <td>{{ num(d.conv) }}</td>
+            <td>{{ (d.vto | ar_date) if d.vto else "—" }}</td>
+            <td>{{ num(d.vol_x, 1) if d.vol_x is not none else "—" }}</td>
+            <td class="u-left muted u-xs">{{ d.aviso or d.nota }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endif %}

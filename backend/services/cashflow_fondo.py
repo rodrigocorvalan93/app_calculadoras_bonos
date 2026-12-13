@@ -261,12 +261,14 @@ def reset() -> None:
 
 
 # ── TIR y medidas de un flujo agregado ───────────────────────────────────────
-def tir(t: np.ndarray, cf: np.ndarray, valor: Optional[float]) -> Optional[float]:
+def tir(t: np.ndarray, cf: np.ndarray, valor: Optional[float], y0: Optional[float] = None) -> Optional[float]:
     """TIR efectiva anual del flujo `cf` (≥ 0) a los plazos `t` (años) contra
     `valor` hoy. Con flujos no negativos el valor presente baja con la tasa:
     hay una sola raíz. Newton acotado por un intervalo que siempre la contiene
     (si un paso se sale, bisección). None si no hay con qué (sin valor, sin
-    flujos, o ni al −99 % el flujo alcanza el valor)."""
+    flujos, o ni al −99 % el flujo alcanza el valor). `y0` = por dónde
+    empezar (una TIR aproximada ya conocida ahorra iteraciones; la raíz es la
+    misma)."""
     if valor is None or not np.isfinite(valor) or valor <= 0 or len(cf) == 0:
         return None
     t = np.asarray(t, dtype=float)
@@ -285,7 +287,7 @@ def tir(t: np.ndarray, cf: np.ndarray, valor: Optional[float]) -> Optional[float
         if hi > 1e6:
             return None
     tcf = t * cf
-    y = min(max(0.10, lo), hi)
+    y = min(max(float(y0) if (y0 is not None and np.isfinite(y0)) else 0.10, lo), hi)
     for _ in range(80):
         base = np.power(1.0 + y, -t)
         f = float(np.sum(cf * base)) - valor
@@ -484,8 +486,11 @@ def _barras(ords: List[int], renta: np.ndarray, amort: np.ndarray, hoy: date,
 
 
 def combinar(items: List[Dict[str, Any]], settle: date, mon_fondo: str, fx: Dict[str, Any],
-             hoy: Optional[date] = None, ver: Optional[str] = None) -> Dict[str, Any]:
+             hoy: Optional[date] = None, ver: Optional[str] = None, con_filas: bool = True) -> Dict[str, Any]:
     """Arma el cashflow combinado.
+
+    `con_filas=False` no arma el flujo por fecha de ninguna vista (medidas y
+    barras sí): lo usa Diseño de Portafolio cuando la tabla no está a la vista.
 
     `ver` = de qué vista se arman las FILAS por fecha ("cons", "ARS", "USB",
     "USD"; None = de todas). Las medidas y las barras van siempre para todas:
@@ -577,12 +582,12 @@ def combinar(items: List[Dict[str, Any]], settle: date, mon_fondo: str, fx: Dict
     claves = (["cons"] if cons.n else []) + ([] if unica else [m for m in MONEDAS if m in por_mon])
     ver = ver if (ver is None or ver in claves) else (claves[0] if claves else None)
     if cons.n:
-        vistas.append(cons.cerrar(settle, hoy, ver in (None, "cons")))
+        vistas.append(cons.cerrar(settle, hoy, con_filas and ver in (None, "cons")))
     for m in (() if unica else MONEDAS):
         vm = por_mon.get(m)
         if vm is None:
             continue
-        v = vm.cerrar(settle, hoy, ver in (None, m))
+        v = vm.cerrar(settle, hoy, con_filas and ver in (None, m))
         r = tasa(m, mf, fx)
         v["valor_fondo"] = (vm.valor * r) if r else None
         v["pct"] = (v["valor_fondo"] / total_cons) if (v["valor_fondo"] and total_cons) else None

@@ -323,6 +323,10 @@ async def test_la_clave_separa_filtros_y_comparte_con_curvas(monkeypatch) -> Non
     est = {"filas": _curva()}
     _filas_falsas(monkeypatch, est)
     cuenta, _soltar = _ajustes_contados(monkeypatch)
+    # Acá se cuenta UN ajuste por selección: la ventana no puede vencer a mitad del test. Con la
+    # real (10 s) y nueve ajustes pausados, un runner lento tardaba más que la ventana, la primera
+    # selección se re-ajustaba y la cuenta daba 10 (CI de macOS, 13/12). La ventana tiene su test.
+    monkeypatch.setattr(cr, "_REG_TTL_S", 3600.0)
     async with _client() as ac:
         a = await _con_curva(ac, curve="lecap")
         # la pestaña Curvas, misma curva: usa ESE ajuste (no hay otro) y da la misma línea

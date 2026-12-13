@@ -1,0 +1,42 @@
+{# Macros del cashflow combinado, compartidas por Posiciones · Cashflow combinado
+   (partials/posiciones_cashflow.html) y Diseño de Portafolio
+   (partials/portafolio_analisis.html): formato de montos y tasas, la etiqueta de
+   cada flujo (consolidado / por moneda) y las barras por trimestre y por año. #}
+{% macro mill(x, m) %}{% if x is none %}—{% else %}{{ (x / 1000000) | ar_num(0 if m == "ARS" else 2) }}M{% endif %}{% endmacro %}
+{% macro plata(x, m) %}{% if x is none %}—{% elif m == "ARS" %}{{ x | ar_int }}{% else %}{{ x | ar_num(2) }}{% endif %}{% endmacro %}
+{% macro tasa(x) %}{% if x is none %}—{% else %}{{ x | ar_pct(2) }}{% endif %}{% endmacro %}
+{% macro num(x, d=2) %}{% if x is none %}—{% else %}{{ x | ar_num(d) }}{% endif %}{% endmacro %}
+{% macro pct(x, d=1) %}{% if x is none %}—{% else %}{{ (x * 100) | ar_pct_pp(d) }}{% endif %}{% endmacro %}
+{% macro etiqueta(v, mon_fondo) %}{% set MON = {"ARS": "pesos", "USB": "dólar MEP", "USD": "dólar cable"} %}{% if v.key == "cons" %}{% if v.unica %}Todo el flujo · {{ mon_fondo }}{% else %}Consolidado en {{ mon_fondo }}{% endif %}{% else %}{{ v.key }} · {{ MON[v.key] }}{% endif %}{% endmacro %}
+
+{% macro barras(bars, total, u, modo) %}
+<div class="venc-chart cf-chart" data-m="ars" data-cfm="{{ modo }}">
+  <div class="cf-chart-tit">
+    <span>{{ "Proyectado" if modo == "proy" else "Sin proyectar" }} · por trimestre y por año</span>
+    <span>
+      <button type="button" class="btn-mini venc-btn venc-btn-ars" onclick="this.closest('.venc-chart').dataset.m='ars'">{{ u }}</button>
+      <button type="button" class="btn-mini venc-btn venc-btn-pct" onclick="this.closest('.venc-chart').dataset.m='pct'"
+              title="Cada barra como porcentaje del valor de hoy de este flujo">% del valor</button>
+    </span>
+  </div>
+  <div class="venc-bars">
+    {% for b in bars %}
+    <div class="venc-col" title="{{ b.label }} · {{ plata(b.ars, u) }} {{ u }}{% if b.pct is not none %} · {{ pct(b.pct, 2) }} del valor{% endif %} — amortización {{ plata(b.amort_ars, u) }} · interés {{ plata(b.renta_ars, u) }}">
+      <div class="venc-val"><span class="v-pct">{{ pct(b.pct) if b.pct is not none else "" }}</span><span class="v-ars">{{ mill(b.ars, u) }}</span></div>
+      <div class="venc-track">
+        <div class="venc-stack" style="height:{{ '%.1f' % b.alto }}%">
+          {% if b.renta_share > 0.5 %}<div class="venc-seg-renta" style="height:{{ '%.1f' % b.renta_share }}%"></div>{% endif %}
+          <div class="venc-seg-amort"></div>
+        </div>
+      </div>
+      <div class="venc-lbl">{{ b.label }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="muted venc-leyenda">
+    <span class="venc-chip venc-chip-amort"></span> Amortización
+    <span class="venc-chip venc-chip-renta" style="margin-left:10px"></span> Interés
+    <span style="margin-left:14px">Σ flujos {{ mill(total, u) }} {{ u }}</span>
+  </div>
+</div>
+{% endmacro %}

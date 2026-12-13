@@ -2756,3 +2756,70 @@ details.cf-detalle[open] > summary > span:first-child::before { content: "▾ ";
 @media (max-width: 720px) {
   .cf-cob { flex-direction: column; align-items: flex-start; gap: 8px; }
 }
+
+/* ── Diseño de Portafolio (cartera teórica, sólo superuser, 13/12) ── */
+.pf-barra { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; }
+.pf-barra + .pf-barra { border-top: 1px solid var(--border-soft); }
+.pf-barra .field { margin: 0; }
+.pf-f-nombre input { width: 230px; }
+.pf-sep { flex: 1 1 12px; }
+.pf-estado { padding-bottom: 7px; }
+.pf input.pf-num { width: 78px; text-align: right; font-variant-numeric: tabular-nums; }
+.pf input.pf-num.pf-ancho { width: 124px; }
+.pf-params input.pf-num { width: 96px; }
+.pf-params input.pf-num.pf-ancho { width: 150px; }
+.pf input.pf-num.pf-tna { width: 68px; }
+/* editor: la medida que cargó el usuario va resaltada; las otras dos (calculadas) en gris */
+.pf-ed th, .pf-ed td { padding-left: 8px; padding-right: 8px; }
+.pf-ed td { vertical-align: top; }
+.pf-ed input, .pf-ed select { padding: 4px 6px; font-size: var(--fs-md); }
+.pf-ed input.pf-num { color: var(--text-muted); }
+.pf-ed input.pf-num.pf-ancla, .pf-ed input.pf-num:focus { color: var(--text); }
+.pf-ed input.pf-ancla { border-color: var(--accent); font-weight: 600; }
+.pf-ed input.pf-code { width: 118px; font-weight: 600; }
+.pf-ed td:nth-child(4) input.pf-num { width: 100px; }      /* precio: un CER viejo cotiza en cientos de miles */
+.pf-ed input.pf-desc { width: 210px; }
+.pf-ed input[type="date"] { width: 128px; }
+.pf-sint { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.pf-sint select { min-width: 92px; }
+.pf-sint select.pf-k { min-width: 112px; }
+.cashflows td.pf-que { text-align: left; min-width: 190px; max-width: 300px; }
+.pf-que-n { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-nota { display: block; margin-top: 2px; white-space: normal; }
+.cashflows td.pf-activo { white-space: normal; }
+.pf-err > td { background: rgba(239, 68, 68, 0.07); }
+.pf-tot > td { border-top: 2px solid var(--border); }
+.pf-tabs { margin: 4px 0 12px; }
+/* análisis: una sección a la vista (el contenedor guarda cuál) */
+.pf-an .pf-sec { display: none; }
+.pf-an[data-sec="resumen"] .pf-sec[data-s="resumen"],
+.pf-an[data-sec="riesgo"] .pf-sec[data-s="riesgo"],
+.pf-an[data-sec="comp"] .pf-sec[data-s="comp"],
+.pf-an[data-sec="cf"] .pf-sec[data-s="cf"],
+.pf-an[data-sec="det"] .pf-sec[data-s="det"] { display: block; }
+.pf-an .card { margin-bottom: 12px; }
+.pf-kpis { margin-bottom: 12px; grid-template-columns: repeat(6, 1fr); }
+@media (max-width: 1250px) { .pf-kpis { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 640px) { .pf-kpis { grid-template-columns: repeat(2, 1fr); } }
+.pf-avisos { margin: 0 0 12px; }
+.pf-tipos { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 16px; margin-bottom: 14px; }
+.pf-tipo { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: baseline; }
+.pf-tipo-pct { font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.pf-tipo-lbl { color: var(--text-soft); font-size: var(--fs-md); }
+.pf-tipo .cf-cob-bar { grid-column: 1 / -1; }
+.pf-dos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.pf-dos-chico { margin-top: 10px; }
+.pf-conc { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 12px; margin-bottom: 4px; }
+.pf-conc > div { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-md); }
+.pf-conc b { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
+.cashflows td.pf-manual { color: var(--accent); font-weight: 600; }
+/* detalle: 15 columnas en un renglón por línea (la tabla se desplaza); sólo las notas parten */
+.pf-det th, .pf-det td { white-space: nowrap; padding-left: 9px; padding-right: 9px; }
+.pf-det td:last-child { white-space: normal; min-width: 220px; }
+.pf-shocks td.var-up, .pf-saltos td.var-up { color: var(--green); }
+.pf-shocks td.var-down, .pf-saltos td.var-down { color: var(--red); }
+@media (max-width: 900px) {
+  .pf-dos { grid-template-columns: 1fr; }
+  .pf-f-nombre input { width: 100%; }
+  .pf-sep { display: none; }
+}
