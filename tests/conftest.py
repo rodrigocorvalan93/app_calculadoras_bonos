@@ -45,6 +45,8 @@ os.environ.setdefault("BNA_FX_PATH", os.path.join(tempfile.gettempdir(), "bonos_
 os.environ.setdefault("PIZARRA_PATH", os.path.join(tempfile.mkdtemp(prefix="bonos_test_pizarra_"), "pizarra.json"))
 # Prefs de interfaz por usuario (glow-up D): nunca el data/prefs.json real.
 os.environ.setdefault("PREFS_PATH", os.path.join(tempfile.mkdtemp(prefix="bonos_test_prefs_"), "prefs.json"))
+# carteras teóricas guardadas (Diseño de Portafolio): nunca en data/ del repo
+os.environ.setdefault("PORTAFOLIOS_PATH", os.path.join(tempfile.mkdtemp(prefix="bonos_test_portafolios_"), "portafolios.json"))
 # Proyecciones (inflación / A3500) editables: archivo compartido en un tmp (sin
 # archivo = las tablas de indices.py) y sin el vigilante de otras PCs.
 os.environ.setdefault("PROYECCIONES_PATH", os.path.join(tempfile.mkdtemp(prefix="bonos_test_proy_"), "proyecciones.json"))

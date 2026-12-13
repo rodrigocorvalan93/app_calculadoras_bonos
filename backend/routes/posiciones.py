@@ -1041,10 +1041,19 @@ def _cf_grupo_sin_ficha(cat: str, src: str) -> str:
     return "ficha"
 
 
+_CF_SWAP = str.maketrans(",.", ".,")
+
+
 def _cf_plata(x: Any, m: str) -> str:
-    if x is None:
+    """Monto es-AR: pesos sin decimales, dólares con dos. Es lo mismo que
+    `locale_ar.fmt_int(round(x))` / `fmt_num(x, 2)` armado en una pasada: el
+    flujo por fecha de una cartera grande son miles de montos por pedido."""
+    if x is None or x != x:
         return "—"
-    return locale_ar.fmt_int(round(x)) if m == "ARS" else locale_ar.fmt_num(x, 2)
+    try:
+        return f"{int(round(x)):,d}".replace(",", ".") if m == "ARS" else f"{float(x):,.2f}".translate(_CF_SWAP)
+    except (TypeError, ValueError, OverflowError):
+        return "—"
 
 
 def _cf_pct(x: Any, d: int = 1) -> str:

@@ -590,6 +590,31 @@ def test_la_tabla_dice_quien_paga_cada_dia() -> None:
     assert not re.search(r"<td[^>]*>2</td></tr>", filas)
 
 
+def test_el_monto_rapido_da_el_mismo_texto_que_locale_ar() -> None:
+    """`_cf_plata` arma el monto en una pasada (el flujo por fecha de una
+    cartera grande son miles de montos por pedido): tiene que dar el MISMO
+    texto que los filtros de siempre, y un guion para lo que no es un número."""
+    import random
+
+    from backend import locale_ar
+    from backend.routes import posiciones as rp
+
+    rnd = random.Random(7)
+    casos = [0.0, 0.5, 1.5, 2.5, -0.5, 999.995, 1e15 + 0.5, -1234567.891]
+    casos += [rnd.uniform(-1e12, 1e12) for _ in range(2000)] + [rnd.uniform(-2, 2) for _ in range(2000)]
+    for x in casos:
+        assert rp._cf_plata(x, "ARS") == locale_ar.fmt_int(round(x)), x
+        assert rp._cf_plata(x, "USD") == locale_ar.fmt_num(x, 2) == rp._cf_plata(x, "USB"), x
+    for raro in (None, float("nan"), float("inf"), "abc"):
+        assert rp._cf_plata(raro, "ARS") == "—", raro
+    assert rp._cf_plata(None, "USD") == "—" and rp._cf_plata(float("nan"), "USD") == "—"
+    # la TIR con punto de partida: la misma raíz, desde cualquier lado
+    t, cf = np.array([0.5, 1.0, 2.0]), np.array([0.1, 0.1, 1.1])
+    y = cff.tir(t, cf, 0.9)
+    for y0 in (None, -0.5, 0.0, y, 3.0, float("nan")):
+        assert cff.tir(t, cf, 0.9, y0) == pytest.approx(y, abs=1e-12), y0
+
+
 def test_los_codigos_de_la_cartera_van_escapados() -> None:
     from backend.routes import posiciones as rp
 

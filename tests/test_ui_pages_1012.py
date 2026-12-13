@@ -45,7 +45,7 @@ PAGINAS = {
     "/tasas": "tasas.html", "/forwards": "forwards.html", "/total-return": "total_return.html",
     "/escenario": "escenario.html", "/proyecciones": "proyecciones.html", "/que-paso": "que_paso.html",
     "/creditos": "creditos.html", "/cafci": "cafci.html", "/ordenes": "ordenes.html",
-    "/alertas": "alertas.html", "/fondos": "fondos.html", "/salud": "salud.html",
+    "/alertas": "alertas.html", "/fondos": "fondos.html", "/portafolio": "portafolio.html", "/salud": "salud.html",
     "/novedades": "novedades.html", "/conexion": "conexion.html", "/admin": "admin.html",
 }
 # Lo que la ayuda NO puede nombrar: cómo está hecha la pantalla por dentro.

@@ -1280,6 +1280,102 @@ consolidado, y diciendo qué parte del fondo cubre y qué calcs faltan.
   el final de la proyección, por moneda y consolidado contra una cuenta
   independiente, cobertura, fondos visibles y HTTP).
 
+## Diseño de Portafolio — cartera teórica (sólo superuser, 13/12)
+
+Pedido del desk: una especie de PORT. Una tabla donde se cargan bonos (por
+código o por nombre), acciones y colocaciones a devengamiento (plazo fijo,
+caución, cheque, pagaré); la app levanta el precio y cada línea se dimensiona
+por peso, por VN o por monto. Devuelve valuación, TIR y duration del flujo
+combinado, riesgo, cashflow y composición, y la cartera se puede guardar.
+
+- **Dónde**: pestaña `portafolio` («Diseño Portafolio», después de Matriz) en
+  `auth.TABS` + `_SUPERUSER_ONLY_TABS`, y `/portafolio` entero en
+  `main._SUPERUSER_ONLY` (se puede partir de las tenencias reales de un
+  fondo). `routes/portafolio.py` (resolver cada línea contra el mercado y armar
+  el análisis), `services/portafolio.py` (lo que no depende del mercado:
+  sanear, tamaños, colocaciones, shocks, saltos, concentración, composición),
+  `services/portafolios.py` (carteras guardadas), `templates/portafolio.html`
+  (editor Alpine `pfDiseno()`) y `partials/portafolio_analisis.html`.
+- **Contrato**: `POST /portafolio/calc?ver=<flujo>&sec=<sección>` con la
+  cartera en JSON → `{ok, filas, tot, html}`. `filas` va POR POSICIÓN (una por
+  línea, las vacías incluidas) con los textos es-AR que muestra el editor;
+  `html` es el análisis. Los números llegan como los tipea el usuario (es-AR)
+  y los parsea `locale_ar.parse_ar_num`; `portafolio.normalizar` no confía en
+  tipos ni tamaños (tope `MAX_LINEAS` 300, cuerpo 400 KB). El editor manda un
+  pedido a la vez (el anterior se aborta, las respuestas viejas se descartan
+  por generación) y espera 450 ms mientras se tipea un número.
+- **Sólo la sección a la vista** (`sec` ∈ resumen / riesgo / comp / cf / det):
+  el server dibuja ESA y sólo para `cf` arma el flujo por fecha
+  (`cashflow_fondo.combinar(con_filas=…)`). Cambiar de sección o de flujo es un
+  pedido. Con las cinco juntas una cartera de 11 líneas eran 101 KB por tecla;
+  ahora 14 KB. `analizar(spec, ver, sec=None)` arma todo (tests).
+- **Una línea de mercado** (`_resolver`): el ticker se resuelve con
+  `patas.leg_de` (ficha que lo valúa + moneda en que cotiza ESE ticker:
+  `AL30` pesos, `AL30D` MEP, `AL30C` cable), si no como renta variable
+  (`equities` / Base RV) y si no por nombre: vale sólo si señala UN bono
+  (`_catalogo`: el `<datalist>` y el índice de nombres, sin las patas «j» /
+  «v»). Precio = último o cierre de `_row_for_code`, o el que tipee el usuario.
+  Monto = VN × precio ÷ 100 en la moneda del ticker, llevado a la moneda base
+  con `cashflow_fondo.tasa`.
+- **La TIR de cada línea sale del FLUJO de la ficha contra el precio sucio en
+  el dólar de la ficha** (`patas.precio_nativo` + `cashflow_fondo.tir`, que
+  arranca en la TIR de la fila de Curvas). Es la TIREA de la calculadora, pero
+  exacta para ese precio: `metrics_for_market_price` redondea el precio a 2
+  decimales para su cache y con eso VN × precio y VN × valor presente diferían
+  en 1e-5. Así el valor por precio y el del flujo coinciden a 1e-9 (test) y la
+  cuenta no depende de cómo cotiza la ficha (clean / residual). El MISMO tipo
+  de cambio (implícito o tipeado) lleva el precio a la ficha y consolida.
+- **Tamaño** (`dimensionar`): cada línea trae UNA medida (`u` = pct / vn /
+  monto, la última que tocó el usuario; el editor la resalta y muestra las
+  otras dos calculadas). Total = el patrimonio si está; si no, la suma de los
+  montos; con pesos y montos mezclados, fijos ÷ (1 − Σ pesos); con todo por
+  peso, base 100 (sin VN). Lo que sobra es «liquidez sin asignar» (negativa =
+  la cartera pide más que el patrimonio, y se avisa).
+- **Colocaciones** (`sintetico`, por 1 de VN, ACT/365, interés simple desde la
+  liquidación): cheque / pagaré = 1 al vencimiento, precio 1 ÷ (1 + TNA × días
+  ÷ 365); plazo fijo / caución = capital que cobra 1 + TNA × plazo ÷ 365,
+  precio 1 + lo devengado. Cobro el hábil siguiente si el vencimiento no lo
+  es; TIR efectiva hasta ese cobro. Entran al flujo combinado como un bono de
+  un pago. «Otro» = monto suelto sin flujos (FCI, caja).
+- **Análisis**: el flujo combinado es `cashflow_fondo.combinar` (por moneda de
+  PAGO y consolidado, sin proyectar y proyectado, mismas notas). **Riesgo**:
+  `shocks` = movimiento paralelo de la TIR de cada línea con REVALUACIÓN
+  EXACTA de cada flujo (no la aproximación por duration), por tramo (pesos
+  fija, pesos variable, CER / UVA, dólar linked, dólar; `_bucket`) con MD y
+  DV01; `saltos` = efecto de primer orden de +10 % en dólar financiero, dólar
+  oficial o CER (con base en dólares el financiero resta en lo que vale
+  pesos); `concentracion` = las 5 más grandes, Herfindahl y emisores.
+  **Composición**: el cuadro de Posiciones (`composicion_resumen.html` con
+  `comp_pct_label` / `comp_sin_tabla`) por tipo de activo, categoría (la
+  clasificación de Posiciones, `rpos._clasif`), moneda / ajuste, tasa,
+  calificación, vencimiento y emisor (los 9 más grandes y el resto). El
+  detalle trae «× vol. hoy» (VN ÷ VN operado hoy).
+- **Guardar**: `data/portafolios.json` por usuario (compartido por OneDrive
+  como la pizarra; `PORTAFOLIOS_PATH`, la suite lo apunta a un tmp), tope 60,
+  sin nombres repetidos, escritura atómica y `strict` al escribir. Lo que no
+  se guardó queda como borrador en `localStorage` (`pf_borrador`). **Partir de
+  un fondo** (`desde_fondo`): cada tenencia con precio por su VN (el código de
+  ESCO pasa por `esco.resolver_h`) y el resto como monto suelto con la
+  categoría de Posiciones; respeta `auth.visible_fondos_for`.
+- Las macros del cashflow (`mill`, `plata`, `barras`…) pasaron a
+  `partials/_cf_macros.html`, que comparten Posiciones y esta pestaña.
+  `_cf_plata` arma el monto en una pasada (mismo texto que `fmt_int` /
+  `fmt_num`, verificado sobre 200.000 valores).
+- Seguridad: lo que tipea el usuario (nombres, códigos) va escapado en el HTML
+  y por `x-text` en el editor; el análisis se inserta con `innerHTML` y no
+  lleva htmx. Un básico o premium recibe 403 en la página y en cada ruta.
+- Medido (80 llamadas, ms avg · p50 · p95 · p99): cartera de 11 líneas en
+  tres monedas, resumen 5,9 · 5,8 · 7,2 · 7,7 (14 KB), riesgo 5,5 · 5,3 · 7,3
+  · 7,8, composición 7,3 · 6,7 · 10,8 · 11,4, cashflow 7,9 · 6,5 · 15,5 ·
+  17,9, detalle 5,7 · 5,4 · 7,9 · 8,7; página 1,8 · 1,8 · 1,9 · 2,0. Caso
+  extremo, 120 bonos con precio a mano: resumen 33,1 · 31,4 · 43,6 · 45,8,
+  detalle 35,4 · 34,6 · 39,9 · 44,5 y cashflow (403 fechas, 239 KB) 41,8 ·
+  39,4 · 59,1 · 89,8: ese solo queda arriba de 50 ms.
+- Queda afuera: volatilidad histórica y backtest de la cartera, comparar
+  contra un fondo con la lista de compras y ventas para llegar, pagarés dólar
+  linked o CER, y compartir una cartera entre usuarios.
+- Regresión: `tests/test_portafolio.py`.
+
 ## Proyecciones editables — inflación mensual y A3500 (13/11)
 
 Pedido del desk: dejar de editar `indices.py` a mano y que un cambio de

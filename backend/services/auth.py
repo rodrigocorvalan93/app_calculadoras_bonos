@@ -60,6 +60,8 @@ TABS: List[Tuple[str, str, str]] = [
     ("graficos",     "Gráficos",     "/graficos"),
     ("posiciones",   "Posiciones",   "/posiciones"),
     ("matriz",       "Matriz Tenencias", "/matriz"),
+    # Cartera teórica (13/12): sólo superuser, al lado de las tenencias reales
+    ("portafolio",   "Diseño Portafolio", "/portafolio"),
     ("nueva",        "Nueva especie", "/nueva"),
     ("comparador",   "Comparador",   "/comparador"),
     ("breakeven",    "Break-even",   "/breakeven"),
@@ -78,7 +80,7 @@ TABS: List[Tuple[str, str, str]] = [
 # Tabs que NO entran en los defaults de ningún rol: son superuser-only por
 # middleware (main._SUPERUSER_ONLY); listarlas en la nav de premium/básico
 # sólo mostraría un link a un 403.
-_SUPERUSER_ONLY_TABS = ("alertas", "fondos")
+_SUPERUSER_ONLY_TABS = ("alertas", "fondos", "portafolio")
 # Tabs que ve TODO rol, siempre: no se guardan en `role_tabs` ni se ofrecen
 # como checkbox en /admin (Inicio es la página de aterrizaje de la app).
 ALWAYS_TABS: Tuple[str, ...] = ("home",)

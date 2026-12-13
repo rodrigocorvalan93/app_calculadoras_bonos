@@ -1,0 +1,388 @@
+{% extends "base.html" %}
+{% from "partials/_page_head.html" import page_head %}
+{% from "partials/_icons.html" import icon %}
+{% block title %}Diseño de Portafolio{% endblock %}
+
+{% block content %}
+<section class="curves pf" x-data="pfDiseno()" x-init="iniciar()">
+  {% call page_head("Diseño de Portafolio", "Armá una cartera teórica y mirá su TIR, duration, riesgo, flujo y composición.") %}
+    <p>Una cartera <b>de prueba</b>: no manda órdenes ni toca las tenencias de ningún fondo.</p>
+    <ul>
+      <li><b>Activo</b>: escribí el código (<code>AL30</code>, <code>GD35D</code>, <code>TX28</code>, <code>GGAL</code>) o parte del nombre y elegilo de la lista. El ticker decide en qué moneda cotiza: <code>AL30</code> en pesos, <code>AL30D</code> en dólar MEP, <code>AL30C</code> en cable.</li>
+      <li><b>Tamaño</b>: cargá UNA de las tres columnas (Peso, VN o Monto) y las otras dos se calculan. La que cargaste queda resaltada. Con pesos conviene poner el <b>patrimonio</b>; sin patrimonio los pesos van sobre base 100.</li>
+      <li><b>Precio</b>: se levanta solo del mercado (último, o el cierre si hoy no operó). Si escribís uno, se usa ése y la TIR sale de ese precio. Borrarlo vuelve al de mercado.</li>
+      <li><b>Colocaciones</b>: plazo fijo y caución (capital que rinde una TNA hasta el vencimiento) y cheque / pagaré (se compran a descuento). Llevan moneda, vencimiento y tasa.</li>
+      <li><b>Otro</b>: un monto suelto sin flujos (un FCI, caja en otra moneda). Cuenta en el total y en la composición.</li>
+      <li>Podés <b>pegar desde Excel</b> en la celda Activo: una fila por línea, código y cantidad.</li>
+      <li><b>Partir de un fondo</b> copia las tenencias reales de un fondo para modificarlas acá.</li>
+      <li><b>Guardar</b> deja la cartera con ese nombre para abrirla después desde cualquier PC. Lo que no guardaste queda como borrador en este navegador.</li>
+    </ul>
+  {% endcall %}
+
+  <div class="alert u-mb8" x-show="msg.txt" x-cloak :class="msg.tipo === 'error' ? 'alert-error' : 'alert-ok'" x-text="msg.txt"></div>
+
+  {# ── La cartera: nombre, guardar / abrir, parámetros ── #}
+  <div class="card u-mb12">
+    <div class="card-body pf-barra">
+      <label class="field pf-f-nombre"><span>Cartera</span>
+        <input type="text" x-model="nombre" maxlength="80" placeholder="Sin nombre" autocomplete="off" @change="borrador()"></label>
+      <button type="button" class="btn btn-primary field-end" @click="guardar(false)" title="Guarda la cartera con este nombre">{{ icon("save") }} Guardar</button>
+      <button type="button" class="btn field-end" x-show="id" x-cloak @click="guardar(true)" title="Guarda una copia aparte: cambiale el nombre antes">Guardar copia</button>
+      <label class="field"><span>Abrir</span>
+        <select x-model="abrirId" @change="abrir()">
+          <option value="" x-text="'Mis carteras (' + guardadas.length + ')'">Mis carteras</option>
+          <template x-for="c in guardadas" :key="c.id">
+            <option :value="c.id" x-text="c.nombre + ' · ' + c.n + (c.n === 1 ? ' línea' : ' líneas')"></option>
+          </template>
+        </select></label>
+      <button type="button" class="btn field-end" @click="nueva()" title="Empieza una cartera vacía">Nueva</button>
+      <button type="button" class="btn btn-danger field-end" x-show="id" x-cloak @click="borrar()" title="Borra la cartera guardada">Borrar</button>
+      <span class="pf-sep"></span>
+      <label class="field"><span>Partir de un fondo</span>
+        <select x-model="fondo">
+          <option value="">Elegir fondo…</option>
+          {% for f in fondos %}<option value="{{ f.cod }}">{{ f.nombre }}</option>{% endfor %}
+        </select></label>
+      <button type="button" class="btn field-end" :disabled="!fondo" @click="desdeFondo()" title="Reemplaza las líneas por las tenencias de ese fondo">Copiar tenencias</button>
+    </div>
+    <div class="card-body pf-barra pf-params">
+      <label class="field"><span>Moneda base</span>
+        <select x-model="base" @change="calcular()">
+          <option value="ARS">Pesos</option><option value="USB">Dólar MEP</option><option value="USD">Dólar cable</option>
+        </select></label>
+      <label class="field"><span title="El total sobre el que van los pesos. Vacío: sale de las líneas.">Patrimonio</span>
+        <input type="text" class="pf-num pf-ancho" x-model="pn" inputmode="decimal" autocomplete="off" placeholder="opcional" @input="pronto()"></label>
+      <label class="field"><span>Liquidación</span>
+        <select x-model="plazo" @change="calcular()"><option value="24hs">24 hs</option><option value="CI">Contado inmediato</option></select></label>
+      <label class="field"><span title="Vacío: el CCL implícito del mercado">CCL</span>
+        <input type="text" class="pf-num" x-model="ccl" inputmode="decimal" autocomplete="off" :placeholder="tot.ccl || 'implícito'" @input="pronto()"></label>
+      <label class="field"><span title="Vacío: el MEP implícito del mercado">MEP</span>
+        <input type="text" class="pf-num" x-model="mep" inputmode="decimal" autocomplete="off" :placeholder="tot.mep || 'implícito'" @input="pronto()"></label>
+      <label class="field"><span title="En qué columna entra el número de una línea nueva o pegada">Cargar por</span>
+        <select x-model="uDef"><option value="pct">Peso %</option><option value="vn">VN</option><option value="monto">Monto</option></select></label>
+      <button type="button" class="btn field-end" @click="calcular()" title="Vuelve a levantar los precios del mercado">↻ Precios</button>
+      <span class="muted u-sm field-end pf-estado" x-show="tot.hora" x-cloak>
+        precios <span x-text="tot.hora"></span> · liquida <span x-text="tot.settle"></span><span x-show="cargando"> · calculando…</span>
+      </span>
+    </div>
+  </div>
+
+  {# ── El editor ── #}
+  <div class="card u-mb12">
+    <div class="card-title">
+      <span>{{ icon("table") }} Líneas</span>
+      <span class="card-title-aux">
+        <span x-text="vivas()"></span> de {{ max_lineas }} ·
+        <button type="button" class="lnk" @click="agregar('m')">+ bono / acción</button> ·
+        <button type="button" class="lnk" @click="agregar('pf')">+ plazo fijo</button> ·
+        <button type="button" class="lnk" @click="agregar('cau')">+ caución</button> ·
+        <button type="button" class="lnk" @click="agregar('chq')">+ cheque</button> ·
+        <button type="button" class="lnk" @click="agregar('pag')">+ pagaré</button> ·
+        <button type="button" class="lnk" @click="agregar('otro')">+ otro</button>
+      </span>
+    </div>
+    <div class="card-body table-scroll">
+      <table class="cashflows pf-ed" id="pf-ed">
+        <thead><tr>
+          <th class="u-left">Activo</th>
+          <th class="u-left">Qué es</th>
+          <th title="Moneda en la que cotiza">Mon.</th>
+          <th title="De mercado (último o cierre). Escribí uno para usar el tuyo.">Precio</th>
+          <th title="Porcentaje del total de la cartera">Peso %</th>
+          <th title="Valor nominal (bonos) o cantidad (acciones)">VN</th>
+          <th>Monto (<span x-text="base"></span>)</th>
+          <th title="TIR efectiva anual de la línea">TIR</th>
+          <th title="Duration de Macaulay">Dur</th>
+          <th>Vto</th>
+          <th></th>
+        </tr></thead>
+        <tbody>
+          <template x-for="(row, i) in lineas" :key="row.uid">
+            <tr :class="{ 'pf-err': row.calc && row.calc.error }">
+              <td class="u-left pf-activo" :colspan="row.k === 'm' ? 1 : 2">
+                <template x-if="row.k === 'm'">
+                  <input type="text" class="pf-code" list="pf-codigos" x-model="row.code" maxlength="40" autocomplete="off" spellcheck="false"
+                         placeholder="código o nombre" @change="calcular()" @keydown.enter="calcular()" @paste="pegar($event, i)">
+                </template>
+                <template x-if="esSint(row)">
+                  <span class="pf-sint">
+                    <select class="pf-k" x-model="row.k" @change="calcular()" title="Tipo de colocación">
+                      {% for k, t in sint.items() %}<option value="{{ k }}">{{ t }}</option>{% endfor %}
+                    </select>
+                    <select x-model="row.mon" @change="calcular()" title="Moneda"><option value="ARS">ARS</option><option value="USB">USD MEP</option><option value="USD">USD cable</option></select>
+                    <input type="date" x-model="row.vto" @change="calcular()" title="Vencimiento">
+                    <input type="text" class="pf-num pf-tna" x-model="row.tna" inputmode="decimal" autocomplete="off" placeholder="TNA %" title="Tasa nominal anual, en %" @input="pronto()">
+                    <span class="muted u-xs pf-nota" x-show="row.calc" :class="{ 'warn-txt': row.calc && (row.calc.error || row.calc.aviso) }"
+                          x-text="row.calc && (row.calc.error || row.calc.aviso || row.calc.nota)"></span>
+                  </span>
+                </template>
+                <template x-if="row.k === 'otro'">
+                  <span class="pf-sint">
+                    <input type="text" class="pf-desc" x-model="row.nombre" maxlength="80" autocomplete="off" placeholder="descripción (FCI, caja…)" @change="row.cat = ''; calcular()">
+                    <select x-model="row.mon" @change="calcular()" title="Moneda"><option value="ARS">ARS</option><option value="USB">USD MEP</option><option value="USD">USD cable</option></select>
+                    <span class="muted u-xs" x-show="row.calc && row.calc.cat" x-text="row.calc && row.calc.cat"></span>
+                  </span>
+                </template>
+              </td>
+              <td class="u-left pf-que" x-show="row.k === 'm'">
+                <span x-show="row.calc && row.calc.error" class="warn-txt pf-nota" x-text="row.calc && row.calc.error"></span>
+                <span x-show="row.calc && !row.calc.error">
+                  <span class="pf-que-n" x-text="que(row)" :title="que(row)"></span>
+                  <span class="muted u-xs" x-text="row.calc && row.calc.cat"></span>
+                  <span class="muted u-xs pf-nota" x-show="row.calc && (row.calc.aviso || row.calc.nota)"
+                        :class="{ 'warn-txt': row.calc && row.calc.aviso }" x-text="row.calc && (row.calc.aviso || row.calc.nota)"></span>
+                </span>
+              </td>
+              <td x-text="row.calc && !row.calc.error ? row.calc.mon : ''"></td>
+              <td>
+                <input x-show="row.k === 'm'" type="text" class="pf-num" :class="{ 'pf-ancla': row.px }" x-model="row.px" inputmode="decimal" autocomplete="off"
+                       :placeholder="(row.calc && row.calc.px_mkt) || '—'"
+                       :title="row.px ? 'Precio cargado a mano (borralo para volver al de mercado)' : ((row.calc && row.calc.px_src === 'CL') ? 'Cierre previo: hoy no operó' : 'Último operado')"
+                       @input="pronto()">
+                <span x-show="row.k !== 'm'" class="muted" x-text="(row.calc && row.calc.px) || ''"></span>
+              </td>
+              <td><input type="text" class="pf-num" :class="{ 'pf-ancla': row.u === 'pct' && row.x }" :value="celda(row, 'pct')" inputmode="decimal" autocomplete="off" @input="tam(row, 'pct', $event.target.value)"></td>
+              <td><input type="text" class="pf-num pf-ancho" :class="{ 'pf-ancla': row.u === 'vn' && row.x }" :value="celda(row, 'vn')" inputmode="decimal" autocomplete="off" :disabled="row.k === 'otro'" @input="tam(row, 'vn', $event.target.value)"></td>
+              <td><input type="text" class="pf-num pf-ancho" :class="{ 'pf-ancla': row.u === 'monto' && row.x }" :value="celda(row, 'monto')" inputmode="decimal" autocomplete="off" @input="tam(row, 'monto', $event.target.value)"></td>
+              <td x-text="(row.calc && row.calc.tir) || ''"></td>
+              <td x-text="(row.calc && row.calc.dur) || ''"></td>
+              <td x-text="(row.calc && row.calc.vto) || ''"></td>
+              <td><button type="button" class="btn-mini btn-danger" @click="quitar(i)" title="Quitar la línea" aria-label="Quitar la línea">✕</button></td>
+            </tr>
+          </template>
+        </tbody>
+        <tfoot>
+          <tr class="pf-tot">
+            <td class="u-left" colspan="4"><b>Invertido</b>
+              <span class="muted u-sm" x-show="tot.base100" x-cloak> · sin patrimonio: sobre base 100</span></td>
+            <td><b x-text="tot.pct"></b></td>
+            <td></td>
+            <td><b x-text="tot.invertido"></b></td>
+            <td colspan="4" class="u-left muted u-sm"><span x-show="tot.liquidez && tot.liquidez !== '0' && tot.liquidez !== '0,00'" x-cloak>liquidez sin asignar <b x-text="tot.liquidez"></b></span></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+
+  {# ── El análisis ── #}
+  <div class="sub-tabs pf-tabs" role="tablist">
+    <button type="button" role="tab" class="sub-tab" :class="{ active: sec === 'resumen' }" @click="ir('resumen')">Resumen</button>
+    <button type="button" role="tab" class="sub-tab" :class="{ active: sec === 'riesgo' }" @click="ir('riesgo')">Riesgo</button>
+    <button type="button" role="tab" class="sub-tab" :class="{ active: sec === 'comp' }" @click="ir('comp')">Composición</button>
+    <button type="button" role="tab" class="sub-tab" :class="{ active: sec === 'cf' }" @click="ir('cf')">Cashflow</button>
+    <button type="button" role="tab" class="sub-tab" :class="{ active: sec === 'det' }" @click="ir('det')">Detalle</button>
+  </div>
+  <div id="pf-analisis" class="cf-wrap pf-an" :data-sec="sec" :data-ver="ver" :data-modo="modo" @click="clickAnalisis($event)"></div>
+
+  <datalist id="pf-codigos">{{ opciones | safe }}</datalist>
+  <script type="application/json" id="pf-datos">{{ {"guardadas": guardadas, "max": max_lineas} | tojson }}</script>
+</section>
+
+<script>
+function pfDiseno() {
+  var SINT = ['pf', 'cau', 'chq', 'pag'];
+  var uid = 0;
+  function fila(k, extra) {
+    var r = { uid: ++uid, k: k || 'm', code: '', nombre: '', cat: '', u: 'pct', x: '', px: '', mon: 'ARS', vto: '', tna: '', ini: '', calc: null };
+    for (var a in (extra || {})) r[a] = extra[a];
+    return r;
+  }
+  function txt(v) { return v === null || v === undefined ? '' : String(v); }
+  // número guardado (punto decimal) → texto es-AR para el campo
+  function esAr(v) {
+    if (v === null || v === undefined || v === '') return '';
+    if (typeof v !== 'number') return String(v);
+    try { return v.toLocaleString('es-AR', { maximumFractionDigits: 8 }); } catch (e) {}
+    return String(v).replace('.', ',');
+  }
+  return {
+    id: '', nombre: '', base: 'ARS', pn: '', plazo: '24hs', ccl: '', mep: '', uDef: 'pct',
+    lineas: [], guardadas: [], abrirId: '', fondo: '', max: 300,
+    sec: 'resumen', ver: 'cons', modo: 'base',
+    tot: {}, msg: { tipo: '', txt: '' }, cargando: false,
+    _gen: 0, _ctl: null, _t: null, _tmsg: null,
+
+    iniciar() {
+      try {
+        var d = JSON.parse(document.getElementById('pf-datos').textContent || '{}');
+        this.guardadas = d.guardadas || []; this.max = d.max || 300;
+      } catch (e) {}
+      var b = null;
+      try { b = JSON.parse(localStorage.getItem('pf_borrador') || 'null'); } catch (e) {}
+      if (b && b.spec) { this.poner(b.spec, b.id || '', b.nombre || ''); }
+      else { this.lineas = [fila('m'), fila('m'), fila('m')]; }
+      this.calcular();
+    },
+
+    // ── estado → lo que viaja al server ──
+    spec() {
+      return {
+        nombre: this.nombre, base: this.base, plazo: this.plazo, pn: this.pn, ccl: this.ccl, mep: this.mep,
+        lineas: this.lineas.map(function (r) {
+          return { k: r.k, code: r.code, nombre: r.nombre, cat: r.cat, u: r.u, x: r.x, px: r.px, mon: r.mon, vto: r.vto, tna: r.tna, ini: r.ini };
+        })
+      };
+    },
+    poner(spec, id, nombre) {
+      spec = spec || {};
+      this.id = id || ''; this.nombre = nombre || spec.nombre || '';
+      this.base = spec.base || 'ARS'; this.plazo = spec.plazo || '24hs';
+      this.pn = esAr(spec.pn); this.ccl = esAr(spec.ccl); this.mep = esAr(spec.mep);
+      var ls = (spec.lineas || []).map(function (l) {
+        return fila(l.k, { code: txt(l.code), nombre: txt(l.nombre), cat: txt(l.cat), u: l.u || 'pct', x: esAr(l.x), px: esAr(l.px),
+                           mon: l.mon || 'ARS', vto: txt(l.vto), tna: esAr(l.tna), ini: txt(l.ini) });
+      });
+      this.lineas = ls.length ? ls : [fila('m')];
+      this.abrirId = this.id;
+    },
+    borrador() {
+      try { localStorage.setItem('pf_borrador', JSON.stringify({ id: this.id, nombre: this.nombre, spec: this.spec() })); } catch (e) {}
+    },
+
+    // ── editor ──
+    esSint(r) { return SINT.indexOf(r.k) >= 0; },
+    vivas() { return this.lineas.filter(function (r) { return r.k !== 'm' || r.code; }).length; },
+    que(r) {
+      var c = r.calc; if (!c) return '';
+      if (c.tipo === 'bono' && c.ficha && c.ficha !== c.code) return c.nombre ? c.nombre : c.ficha;
+      return c.nombre || '';
+    },
+    celda(r, u) { return r.u === u ? r.x : ((r.calc && r.calc[u]) || ''); },
+    tam(r, u, v) { r.u = u; r.x = v; this.pronto(); },
+    agregar(k) {
+      if (this.lineas.length >= this.max) { this.avisar('error', 'La cartera llegó al tope de ' + this.max + ' líneas.'); return; }
+      this.lineas.push(fila(k, { u: k === 'otro' && this.uDef === 'vn' ? 'monto' : this.uDef }));
+      var self = this;
+      this.$nextTick(function () {
+        var trs = self.$root.querySelectorAll('#pf-ed tbody tr'), tr = trs[trs.length - 1];
+        var el = tr && tr.querySelector('input, select'); if (el) el.focus();
+      });
+    },
+    quitar(i) {
+      this.lineas.splice(i, 1);
+      if (!this.lineas.length) this.lineas.push(fila('m'));
+      this.calcular();
+    },
+    // Pegar desde Excel en la celda Activo: una fila por línea, «código <tab> número».
+    pegar(ev, i) {
+      var t = (ev.clipboardData || window.clipboardData).getData('text') || '';
+      if (!/[\n\t;]/.test(t.trim())) return;          // un código suelto: pegado normal
+      ev.preventDefault();
+      var filas = t.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+      var nuevas = [], u = this.uDef;
+      filas.forEach(function (s) {
+        var c = s.split(/\t|;/).map(function (x) { return x.trim(); });
+        if (!c[0]) return;
+        var num = '';
+        for (var j = 1; j < c.length; j++) if (/\d/.test(c[j])) { num = c[j].replace(/[%$\s]/g, ''); break; }
+        nuevas.push(fila('m', { code: c[0], u: u, x: num }));
+      });
+      if (!nuevas.length) return;
+      var lugar = this.max - (this.lineas.length - 1);
+      if (nuevas.length > lugar) { nuevas = nuevas.slice(0, Math.max(lugar, 0)); this.avisar('error', 'Se pegaron sólo las líneas que entran (tope ' + this.max + ').'); }
+      this.lineas.splice.apply(this.lineas, [i, this.lineas[i] && !this.lineas[i].code ? 1 : 0].concat(nuevas));
+      this.calcular();
+    },
+
+    // ── cálculo ──
+    pronto() { var s = this; clearTimeout(this._t); this._t = setTimeout(function () { s.calcular(); }, 450); },
+    calcular() {
+      clearTimeout(this._t);
+      var self = this, gen = ++this._gen, spec = this.spec();
+      this.borrador();
+      if (this._ctl) { try { this._ctl.abort(); } catch (e) {} }
+      var ctl = this._ctl = (window.AbortController ? new AbortController() : null);
+      var plazo = setTimeout(function () { if (ctl) { try { ctl.abort(); } catch (e) {} } }, 20000);
+      this.cargando = true;
+      fetch('/portafolio/calc?ver=' + encodeURIComponent(this.ver) + '&sec=' + encodeURIComponent(this.sec), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify(spec), signal: ctl ? ctl.signal : undefined
+      }).then(function (r) { return r.json().then(function (j) { return { st: r.status, j: j }; }); })
+        .then(function (o) {
+          if (gen !== self._gen) return;
+          if (!o.j || !o.j.ok) { self.avisar('error', (o.j && o.j.error) || 'No pude calcular la cartera.'); return; }
+          var fs = o.j.filas || [];
+          for (var i = 0; i < self.lineas.length; i++) {
+            var r = self.lineas[i], c = fs[i] && !fs[i].vacia ? fs[i] : null;
+            r.calc = c;
+            // el código queda como lo resolvió el server (may/min, o el nombre → su código)
+            if (c && c.code && r.k === 'm' && r.code !== c.code && !c.error) r.code = c.code;
+          }
+          self.tot = o.j.tot || {};
+          if (self.tot.ver) self.ver = self.tot.ver;
+          var caja = document.getElementById('pf-analisis');
+          if (caja) caja.innerHTML = o.j.html || '';
+        })
+        .catch(function (e) {
+          if (gen !== self._gen || (e && e.name === 'AbortError' && gen !== self._gen)) return;
+          self.avisar('error', 'No pude calcular la cartera: ' + ((e && e.name === 'AbortError') ? 'el servidor tardó demasiado.' : 'sin respuesta del servidor.'));
+        })
+        .then(function () { clearTimeout(plazo); if (gen === self._gen) self.cargando = false; });
+    },
+    // El server dibuja sólo la sección a la vista: cambiar de sección (o de flujo) la pide.
+    ir(sec) { if (sec === this.sec) return; this.sec = sec; this.calcular(); },
+    clickAnalisis(ev) {
+      var t = ev.target, v = t.closest && t.closest('[data-pf-ver]'), m = t.closest && t.closest('[data-pf-modo]');
+      if (m) { this.modo = m.getAttribute('data-pf-modo'); return; }
+      if (v) {
+        var k = v.getAttribute('data-pf-ver');
+        if (k === this.ver && this.sec === 'cf') return;
+        this.ver = k; this.sec = 'cf'; this.calcular();
+      }
+    },
+
+    // ── guardar / abrir ──
+    avisar(tipo, t) {
+      var s = this; this.msg = { tipo: tipo, txt: t }; clearTimeout(this._tmsg);
+      this._tmsg = setTimeout(function () { s.msg = { tipo: '', txt: '' }; }, tipo === 'error' ? 9000 : 4000);
+    },
+    pedir(url, cuerpo) {
+      var op = { credentials: 'same-origin' };
+      if (cuerpo !== undefined) { op.method = 'POST'; op.headers = { 'Content-Type': 'application/json' }; op.body = JSON.stringify(cuerpo); }
+      return fetch(url, op).then(function (r) { return r.json(); });
+    },
+    guardar(copia) {
+      var self = this;
+      if (!this.nombre.trim()) { this.avisar('error', 'Ponele un nombre a la cartera para guardarla.'); return; }
+      this.pedir('/portafolio/guardar', { id: copia ? '' : this.id, nombre: this.nombre, spec: this.spec() }).then(function (j) {
+        if (!j || !j.ok) { self.avisar('error', (j && j.error) || 'No pude guardar la cartera.'); return; }
+        self.id = j.id; self.guardadas = j.carteras || []; self.abrirId = j.id; self.borrador();
+        self.avisar('ok', 'Cartera «' + j.nombre + '» guardada.');
+      }).catch(function () { self.avisar('error', 'No pude guardar la cartera: sin respuesta del servidor.'); });
+    },
+    abrir() {
+      var self = this, id = this.abrirId;
+      if (!id) return;
+      this.pedir('/portafolio/cargar?id=' + encodeURIComponent(id)).then(function (j) {
+        if (!j || !j.ok) { self.avisar('error', (j && j.error) || 'No pude abrir la cartera.'); return; }
+        self.poner(j.spec, j.id, j.nombre); self.ver = 'cons'; self.calcular();
+      }).catch(function () { self.avisar('error', 'No pude abrir la cartera: sin respuesta del servidor.'); });
+    },
+    nueva() {
+      if (this.vivas() && !window.confirm('¿Empezar una cartera vacía? Lo que no guardaste se pierde.')) return;
+      this.poner({ lineas: [] }, '', ''); this.lineas = [fila('m'), fila('m'), fila('m')];
+      this.ver = 'cons'; this.calcular();
+    },
+    borrar() {
+      var self = this;
+      if (!this.id || !window.confirm('¿Borrar la cartera guardada «' + this.nombre + '»?')) return;
+      this.pedir('/portafolio/borrar', { id: this.id }).then(function (j) {
+        if (!j || !j.ok) { self.avisar('error', (j && j.error) || 'No pude borrar la cartera.'); return; }
+        self.guardadas = j.carteras || []; self.id = ''; self.abrirId = ''; self.borrador();
+        self.avisar('ok', 'Cartera borrada. Las líneas siguen en pantalla como borrador.');
+      }).catch(function () { self.avisar('error', 'No pude borrar la cartera: sin respuesta del servidor.'); });
+    },
+    desdeFondo() {
+      var self = this;
+      if (!this.fondo) return;
+      if (this.vivas() && !window.confirm('¿Reemplazar las líneas por las tenencias del fondo? Lo que no guardaste se pierde.')) return;
+      this.pedir('/portafolio/desde-fondo?fondo=' + encodeURIComponent(this.fondo)).then(function (j) {
+        if (!j || !j.ok) { self.avisar('error', (j && j.error) || 'No pude copiar las tenencias.'); return; }
+        self.poner(j.spec, '', j.spec.nombre || ''); self.ver = 'cons'; self.calcular();
+      }).catch(function () { self.avisar('error', 'No pude copiar las tenencias: sin respuesta del servidor.'); });
+    }
+  };
+}
+</script>
+{% endblock %}

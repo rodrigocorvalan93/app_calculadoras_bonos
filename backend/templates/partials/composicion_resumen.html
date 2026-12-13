@@ -2,7 +2,7 @@
 <div class="card comp-card">
   <div class="card-title">
     <span>Composición por categoría</span>
-    <span class="card-title-aux">{% if pn %}PN {{ pn | ar_int }} · {% endif %}<span class="muted">tocá una fila para ver la torta{% if "Sector" in summary %} · una porción de Sector te lleva a ese sector en la tabla{% elif "Categoría" in summary %} · una porción de Categoría te lleva al grupo en la tabla{% endif %}</span></span>
+    <span class="card-title-aux">{% if pn %}PN {{ pn | ar_int }} · {% endif %}<span class="muted">tocá una fila para ver la torta{% if comp_sin_tabla %}{% elif "Sector" in summary %} · una porción de Sector te lleva a ese sector en la tabla{% elif "Categoría" in summary %} · una porción de Categoría te lleva al grupo en la tabla{% endif %}</span></span>
   </div>
   <div class="card-body">
     <div class="resumen-grid">
@@ -17,7 +17,7 @@
       <div class="comp-dim" data-dim="{{ label }}">
         <div class="resumen-h">{{ label }}</div>
         <table class="cashflows comp-tbl">
-          <thead><tr><th class="u-left">Categoría</th><th>Monto</th><th>% PN</th></tr></thead>
+          <thead><tr><th class="u-left">Categoría</th><th>Monto</th><th>{{ comp_pct_label or "% PN" }}</th></tr></thead>
           <tbody>
             {% for r in summary[label] %}
             {# "Resto de la cartera" (lo que no es renta variable) va último y
