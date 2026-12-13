@@ -1054,18 +1054,24 @@ def _cf_pct(x: Any, d: int = 1) -> str:
 def _cf_filas_html(v: Dict[str, Any]) -> str:
     """Las filas del flujo por fecha, ya armadas: con 600 filas, pasarlas por
     las macros de Jinja eran 40 ms de render. Los códigos vienen del archivo
-    de la cartera: van escapados."""
+    de la cartera: van escapados. La última columna dice QUIÉN paga ese día
+    (del que más paga al que menos) y el tooltip, cuánto paga cada uno."""
     from html import escape
     m, P, N = v["moneda"], _cf_plata, locale_ar.fmt_num
     out = []
     for f in v["filas"]:
+        tip = []
+        for cod, b, p in f["pagan"]:
+            tb, tp = P(b, m), P(p, m)
+            tip.append(f"{cod} · {tb}" + (f" · proyectado {tp}" if tp != tb else ""))
+        tip_txt = escape("\n".join(tip), quote=True).replace("\n", "&#10;")
         out.append(
             f'<tr><td class="u-left">{f["fecha"]:%d/%m/%Y}</td><td>{N(f["t"], 2)}</td>'
             f'<td>{P(f["rb"], m)}</td><td>{P(f["ab"], m)}</td><td><b>{P(f["tb"], m)}</b></td>'
             f'<td class="muted">{_cf_pct(f["pct"])}</td>'
             f'<td class="cf-p">{P(f["rp"], m)}</td><td class="cf-p">{P(f["ap"], m)}</td>'
             f'<td class="cf-p"><b>{P(f["tp"], m)}</b></td>'
-            f'<td title="{escape(f["codes"], quote=True)}">{f["n"]}</td></tr>')
+            f'<td class="cf-pagan" title="{tip_txt}">{escape(f["codes"])}</td></tr>')
     return "".join(out)
 
 

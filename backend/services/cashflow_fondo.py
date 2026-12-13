@@ -394,7 +394,8 @@ class _Vista:
         self.valor = 0.0
         self.valor_mercado = 0.0
         self.n = 0
-        self.por_fecha: Dict[int, list] = {}      # ordinal de pago → [rb, ab, rp, ap, {códigos}]
+        # ordinal de pago → [rb, ab, rp, ap, {código: [total sin proyectar, total proyectado]}]
+        self.por_fecha: Dict[int, list] = {}
         self.tir_num = 0.0
         self.tir_den = 0.0
 
@@ -416,12 +417,17 @@ class _Vista:
         for o, a, b, c, d in zip(fl["pago"].tolist(), rb.tolist(), ab.tolist(), rp.tolist(), ap.tolist()):
             cel = self.por_fecha.get(o)
             if cel is None:
-                cel = self.por_fecha[o] = [0.0, 0.0, 0.0, 0.0, set()]
+                cel = self.por_fecha[o] = [0.0, 0.0, 0.0, 0.0, {}]
             cel[0] += a
             cel[1] += b
             cel[2] += c
             cel[3] += d
-            cel[4].add(code)
+            quien = cel[4].get(code)
+            if quien is None:
+                cel[4][code] = [a + b, c + d]
+            else:
+                quien[0] += a + b
+                quien[1] += c + d
 
     def cerrar(self, settle: date, hoy: date, con_filas: bool = True) -> Dict[str, Any]:
         ords = sorted(self.por_fecha)
@@ -443,12 +449,14 @@ class _Vista:
         filas = []
         out["n_fechas"] = len(ords)
         for i, o in enumerate(ords if con_filas else ()):
-            cods = sorted(self.por_fecha[o][4])
+            # quién paga ese día, del que más paga al que menos (empate: por código)
+            pagan = sorted(((c, x[0], x[1]) for c, x in self.por_fecha[o][4].items()),
+                           key=lambda p: (-p[1], p[0]))
             filas.append({"fecha": date.fromordinal(o), "t": float(t[i]),
                           "rb": float(rb[i]), "ab": float(ab[i]), "tb": float(tb[i]),
                           "rp": float(rp[i]), "ap": float(ap[i]), "tp": float(tp[i]),
                           "pct": (float(tb[i]) / sb) if sb else None,
-                          "n": len(cods), "codes": ", ".join(cods[:12]) + (" …" if len(cods) > 12 else "")})
+                          "n": len(pagan), "pagan": pagan, "codes": ", ".join(p[0] for p in pagan)})
         out["filas"] = filas
         for modo, (r, a) in (("base", (rb, ab)), ("proy", (rp, ap))):
             out[modo]["bars"] = _barras(ords, r, a, hoy, v)

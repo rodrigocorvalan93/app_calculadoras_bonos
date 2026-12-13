@@ -2743,6 +2743,8 @@ button.tab { background: none; border: 0; cursor: pointer; font-family: inherit;
 .cf-tbl-tit { display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
   margin: 14px 0 6px; font-size: var(--fs-md); }
 .cf-tbl-scroll { max-height: 540px; overflow: auto; }
+/* quién paga ese día: texto a la izquierda que puede partir en renglones (un día con muchos pagos) */
+.cashflows td.cf-pagan { text-align: left; white-space: normal; min-width: 120px; max-width: 380px; cursor: help; }
 .cf-total > td { border-top: 2px solid var(--border); position: sticky; bottom: 0; background: var(--panel); }
 /* la fila de totales queda pegada abajo: su fondo tiene que ser OPACO también en las columnas
    proyectadas (el celeste solo es translúcido y se veían las filas pasando por debajo) */
