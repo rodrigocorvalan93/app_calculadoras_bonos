@@ -315,9 +315,20 @@ def test_por_moneda_y_consolidado_contra_una_cuenta_independiente(monkeypatch) -
              for x, d in zip((it["fl"]["rb"] + it["fl"]["ab"]).tolist(), (it["fl"]["pago"] - sd.toordinal()).tolist()))
              * a_ars[it["fl"]["moneda"]] for it in items) / v_cons
     assert c["tir_pp"] == pytest.approx(pp, rel=1e-12) and abs(c["tir_pp"] - c["base"]["tir"]) > 1e-4
-    # las fechas con dos bonos pagando lo dicen
+    # cada fecha dice QUIÉN paga, del que más paga al que menos, con el monto de cada uno
     f365 = next(f for f in c["filas"] if f["fecha"] == sd + timedelta(days=365))
-    assert f365["n"] == 3 and f365["codes"] == "CABLE, MEP, PESO"
+    esperado = sorted(((it["code"],
+                        sum(x for x, d in zip((it["fl"]["rb"] + it["fl"]["ab"]).tolist(),
+                                              (it["fl"]["pago"] - sd.toordinal()).tolist()) if d == 365)
+                        * it["cantidad"] * a_ars[it["fl"]["moneda"]]) for it in items),
+                      key=lambda p: (-p[1], p[0]))
+    assert f365["n"] == 3 and {p[0] for p in f365["pagan"]} == {"CABLE", "MEP", "PESO"}
+    assert [p[0] for p in f365["pagan"]] == [p[0] for p in esperado]
+    assert f365["codes"] == ", ".join(p[0] for p in esperado)
+    for (cod, b, _p), (cod_e, b_e) in zip(f365["pagan"], esperado):
+        assert cod == cod_e and b == pytest.approx(b_e, rel=1e-12)
+    assert sum(p[1] for p in f365["pagan"]) == pytest.approx(f365["tb"], rel=1e-12)
+    assert sum(p[2] for p in f365["pagan"]) == pytest.approx(f365["tp"], rel=1e-12)
     # barras por trimestre / año: suman el total
     assert sum(b["ars"] for b in c["base"]["bars"]) == pytest.approx(c["base"]["total"])
     assert max(b["alto"] for b in c["proy"]["bars"]) == pytest.approx(100.0)
@@ -496,6 +507,7 @@ async def test_http_cashflow_combinado(cartera, monkeypatch) -> None:
         assert r.status_code == 200
         h = r.text
         assert 'class="cf-wrap" data-ver="cons" data-modo="base"' in h and "Cashflow combinado · 77 — Renta Mixta" in h
+        assert ">Pagan</th>" in r.text and ">Bonos</th>" not in r.text and 'class="cf-pagan"' in r.text
         for frag in ("Consolidado en ARS", "ARS · pesos", "USB · dólar MEP", 'id="cf-tbl"', 'data-v="cons"',
                      "Sin proyectar · a índices de hoy", "Proyectado", "Cobertura del cashflow",
                      "Calcs faltantes", "<code>ZZZZ9</code>", "Renta fija sin ficha (falta el calc)",
@@ -546,6 +558,38 @@ async def test_http_cashflow_combinado(cartera, monkeypatch) -> None:
         assert "ZZZZ9" not in r.text and el["cer"] not in r.text and "Renta Mixta" not in r.text
 
 
+def test_la_tabla_dice_quien_paga_cada_dia() -> None:
+    """Pedido del desk (13/12): en vez de CUÁNTOS bonos pagan ese día, cuáles.
+    Van del que más paga al que menos y el tooltip trae el monto de cada uno
+    (y el proyectado, si es distinto)."""
+    import re
+
+    from backend.routes import posiciones as rp
+
+    sd = date(2027, 1, 4)
+    items = [
+        {"code": "CHICO", "ficha": "CHICO", "nombre": "", "cantidad": 1e6, "valor_cartera": 1e6, "tir": 0.1,
+         "fl": _fl("ARS", [90, 180], [0.1, 0.1], [0.0, 1.0], sd)},
+        {"code": "GRANDE", "ficha": "GRANDE", "nombre": "", "cantidad": 5e6, "valor_cartera": 5e6, "tir": 0.1,
+         "fl": _fl("ARS", [90], [0.3], [0.0], sd, proy=1.5)},
+    ]
+    res = cff.combinar(items, sd, "ARS", cff.tabla_fx(None, None))
+    v = res["vistas"][0]
+    f90, f180 = v["filas"]
+    assert f90["codes"] == "GRANDE, CHICO" and f90["n"] == 2
+    assert f90["pagan"] == [("GRANDE", pytest.approx(1.5e6), pytest.approx(2.25e6)),
+                            ("CHICO", pytest.approx(1e5), pytest.approx(1e5))]
+    assert f180["codes"] == "CHICO" and f180["pagan"][0][1] == pytest.approx(1.1e6)
+    filas = rp._cf_filas_html(v)
+    celdas = re.findall(r'<td class="cf-pagan" title="([^"]*)">([^<]*)</td>', filas)
+    assert [c[1] for c in celdas] == ["GRANDE, CHICO", "CHICO"]
+    # el tooltip: un renglón por bono, el proyectado sólo cuando cambia
+    assert celdas[0][0] == "GRANDE · 1.500.000 · proyectado 2.250.000&#10;CHICO · 100.000"
+    assert celdas[1][0] == "CHICO · 1.100.000"
+    # ya no hay una columna con la cuenta
+    assert not re.search(r"<td[^>]*>2</td></tr>", filas)
+
+
 def test_los_codigos_de_la_cartera_van_escapados() -> None:
     from backend.routes import posiciones as rp
 
@@ -556,4 +600,6 @@ def test_los_codigos_de_la_cartera_van_escapados() -> None:
     filas = rp._cf_filas_html(res["vistas"][0])
     det = rp._cf_detalle_html(res["detalle"], "ARS")
     assert "<img" not in filas and "&lt;img" in filas
+    # la celda «Pagan» y su tooltip: el código de la cartera escapado en los dos lugares
+    assert 'title="&lt;img src=x onerror=1&gt; · ' in filas and ">&lt;img src=x onerror=1&gt;</td></tr>" in filas
     assert "<img" not in det and "&lt;img src=x onerror=1&gt;" in det and "<b>x</b>" not in det and "A%22B" in det

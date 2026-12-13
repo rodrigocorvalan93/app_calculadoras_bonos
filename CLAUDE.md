@@ -1245,6 +1245,12 @@ consolidado, y diciendo qué parte del fondo cubre y qué calcs faltan.
   proyectada el dólar sigue al A3500 proyectado con la brecha de hoy constante
   (`crecimiento_fx`). Una sola moneda igual a la del fondo = una sola fila
   («Todo el flujo»), sin duplicar.
+- **Quién paga cada día** (13/12, pedido del desk): la última columna del
+  flujo por fecha («Pagan») lista los códigos de la cartera que pagan ese día,
+  del que más paga al que menos (antes era la cuenta: 2, 1…). El tooltip trae
+  cuánto paga cada uno y el proyectado si es distinto. `_Vista.por_fecha`
+  guarda por fecha `{código: [sin proyectar, proyectado]}` y la fila lleva
+  `pagan` / `codes`; sin tope de códigos (la celda parte en renglones).
 - **Cobertura**: % del PN (o de lo invertido, sin PN) que está en el
   cashflow y lo que falta por grupo (`_CF_GRUPOS`): renta fija sin ficha =
   **calcs faltantes** (plazos fijos, cauciones y cheques caen acá: no tienen
