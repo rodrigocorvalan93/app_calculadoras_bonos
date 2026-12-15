@@ -180,7 +180,10 @@ def refresh() -> bool:
                 if t:
                     by_ticker.setdefault(t, []).append(row)
             _snap["by_ticker"] = by_ticker
-            _snap["ts"] = ahora              # versión de los caches que usan el match
+            # Versión de los memos que usan el match: SIEMPRE sube cuando el
+            # contenido cambia (el reloj de Windows avanza de a ~15 ms: dos
+            # lecturas seguidas pueden dar el mismo valor).
+            _snap["ts"] = ahora if ahora > _snap["ts"] else _snap["ts"] + 1e-3
         if not errores:
             _ok_total = ahora
         _caidos = tuple(errores)

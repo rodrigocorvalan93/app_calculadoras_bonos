@@ -372,3 +372,18 @@ def test_probar_tls_lectura_de_los_resultados_y_nombre_que_no_resuelve(capsys) -
     assert pt.saludar("127.0.0.1", puerto=1, timeout=1.0)[0] is False          # nunca tira
     assert pt.main(["nombre-que-no-existe.invalid"]) == 2
     assert "no resuelve" in capsys.readouterr().out
+
+
+def test_la_version_del_snapshot_sube_aunque_el_reloj_no_avance(limpio, monkeypatch) -> None:
+    """Windows: `time.time()` avanza de a ~15 ms y dos refrescos seguidos
+    pueden leer el mismo instante (así falló el CI). La versión que keyea los
+    memos del match tiene que subir igual cuando el contenido cambia."""
+    import time as _time
+    monkeypatch.setattr(_time, "time", lambda: 1_797_342_172.5)
+    _mae_responde(monkeypatch, {"rentafija": [{"ticker": "AL30"}], "cauciones": [], "repo": []})
+    assert mae.refresh() is True
+    v1 = mae.snapshot_ts()
+    _mae_responde(monkeypatch, {"rentafija": [{"ticker": "GD30"}], "cauciones": [], "repo": []})
+    assert mae.refresh() is True
+    v2 = mae.snapshot_ts()
+    assert v2 > v1 and mae.tickers() == ["GD30"]
