@@ -68,6 +68,7 @@ _snap: Dict[str, Any] = {"rentafija": [], "cauciones": [], "repo": [],
                          "by_ticker": {}, "ts": 0.0}
 _ok_ts: Dict[str, float] = {}      # último lote bueno por endpoint (epoch)
 _ok_total = 0.0                    # último refresh con los TRES endpoints sanos
+_caidos: Tuple[str, ...] = ()      # endpoints que fallaron en el último refresh
 _fuente = Fuente(logger, "mae", "MAE (renta fija / cauciones / repo)",
                  reintento="se reintenta solo, a lo sumo cada minuto")
 
@@ -145,7 +146,7 @@ def refresh() -> bool:
     """Relee los snapshots MAE (sync, blocking). Sólo el poller lo llama.
     True si MAE respondió al menos un endpoint; False si no respondió nada
     (o no hay key): el poller espacia el sondeo con eso."""
-    global _ok_total
+    global _ok_total, _caidos
     if not enabled():
         return False
     nuevo: Dict[str, List[Dict[str, Any]]] = {}
@@ -182,6 +183,7 @@ def refresh() -> bool:
             _snap["ts"] = ahora              # versión de los caches que usan el match
         if not errores:
             _ok_total = ahora
+        _caidos = tuple(errores)
         n = tuple(len(_snap[c]) for c, _ in _ENDPOINTS)
     resumen = "%d rentafija, %d cauciones, %d repo" % n
     if errores:
@@ -212,6 +214,7 @@ def status() -> Dict[str, Any]:
                 "n_repo": len(_snap["repo"]), "fresh": bool(ref) and (time.time() - ref) < _FRESCO_S}
     # Por qué no hay datos, si no los hay (lo leen /salud y /admin · Salud).
     base["error"] = est["error"]
+    base["caidos"] = ", ".join(_caidos) if est["error"] else ""      # cuáles; los tres = MAE entero
     base["sin_responder"] = lapso(est["caida_s"]) if est["error"] else None
     base["sin_responder_s"] = round(est["caida_s"]) if est["error"] else 0
     base["fallos"] = est["fallos"]

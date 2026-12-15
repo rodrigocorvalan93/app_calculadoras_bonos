@@ -231,6 +231,11 @@ def _mae() -> Dict[str, Any]:
         sio = {}
     txt = f"{s.get('n_rentafija', 0)} renta fija · {s.get('n_cauciones', 0)} cauciones"
     err = s.get("error")
+    caidos = [c for c in str(s.get("caidos") or "").split(", ") if c]
+    if err and 0 < len(caidos) < 3:
+        # Responde, pero no todo (p. ej. repo con HTTP 500): no es "MAE caído".
+        return _item("mae", t, "warn", f"MAE responde a medias · sin {' ni '.join(caidos)}",
+                     f"{txt}. No llega: {err}. Se reintenta solo.")
     if err:
         # MAE no contesta (15/12: antes este ítem decía "ok · snapshot fresco"
         # con cero filas, porque el sello se pisaba también al fallar).

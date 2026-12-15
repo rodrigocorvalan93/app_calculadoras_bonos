@@ -3239,7 +3239,8 @@ Qué quedó:
 - **`/salud` · MAE (OTC)**: «MAE no responde desde que arrancó la app / hace
   N min» con el motivo, qué falta (cauciones, repo, renta fija MAE y, si
   SIOPEL también cayó, el dólar mayorista intradía de los dólar linked) y que
-  se reintenta solo; «Sin dólar mayorista (SIOPEL)» si sólo falla eso.
+  se reintenta solo; «MAE responde a medias · sin repo» si falla sólo algún
+  endpoint (`status()["caidos"]`); «Sin dólar mayorista (SIOPEL)» si sólo falla eso.
 - **`python -m backend.tools.probar_tls [host[:puerto]]`** (stdlib, sólo
   lectura; default `api.mae.com.ar`): versión de OpenSSL, a qué IP resuelve y
   el saludo TLS de cuatro maneras (como la app · sólo TLS 1.2 · saludo corto

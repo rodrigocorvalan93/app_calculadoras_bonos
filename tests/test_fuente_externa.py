@@ -50,6 +50,7 @@ def limpio(monkeypatch):
         mae._snap.update({"rentafija": [], "cauciones": [], "repo": [], "by_ticker": {}, "ts": 0.0})
     mae._ok_ts.clear()
     monkeypatch.setattr(mae, "_ok_total", 0.0)
+    monkeypatch.setattr(mae, "_caidos", ())
     mae._fuente.reset()
     dolares._siopel.reset()
     yield
@@ -146,6 +147,7 @@ def test_mae_caido_desde_el_arranque_un_aviso_y_salud_lo_dice(limpio, monkeypatc
     st = mae.status()
     assert st["fresh"] is False and st["ts"] == 0.0 and st["fallos"] == 60
     assert "no reconoce el nombre" in st["error"] and st["ultimo_ok"] == 0.0
+    assert st["caidos"] == "rentafija, cauciones, repo"
     it = salud._mae()
     assert it["estado"] == "warn" and it["texto"] == "MAE no responde desde que arrancó la app"
     assert "no reconoce el nombre del sitio" in it["detalle"] and "cauciones, repo y renta fija" in it["detalle"]
@@ -195,8 +197,12 @@ def test_mae_un_endpoint_con_error_http_no_voltea_a_los_otros(limpio, monkeypatc
         assert mae.refresh() is True                                   # algo respondió: el sondeo no se espacia
     st = mae.status()
     assert st["n_rentafija"] == 1 and st["error"].startswith("cauciones: HTTP 500 · repo: HTTP 401")
-    assert "clave" in st["error"] and st["fresh"] is False
+    assert "clave" in st["error"] and st["fresh"] is False and st["caidos"] == "cauciones, repo"
     assert len(_avisos(caplog)) == 1
+    # /salud no dice "MAE no responde": responde a medias, y dice qué falta
+    it = salud._mae()
+    assert it["estado"] == "warn" and it["texto"] == "MAE responde a medias · sin cauciones ni repo"
+    assert "1 renta fija" in it["detalle"] and "HTTP 500" in it["detalle"]
     # compatibilidad: _get_all sigue devolviendo sólo las filas
     assert mae._get_all("cotizaciones/rentafija") == rf and mae._get_all("cotizaciones/cauciones") == []
 
