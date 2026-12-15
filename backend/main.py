@@ -185,6 +185,9 @@ async def lifespan(app: FastAPI):
     # y qué versión corre) antes de la secuencia de arranque.
     consola.imprimir_banner(consola.url_app(),
                             f"https://localhost:{settings.tls_port}" if settings.tls_bridge else "")
+    _aviso_host = consola.aviso_host()
+    if _aviso_host:
+        logger.info(_aviso_host)
     # Segunda instancia (la app ya abierta en otra ventana): uvicorn bindea
     # el puerto recién DESPUÉS del arranque (~15 s) y moría con "solo se
     # permite un uso de cada dirección de socket" al final. Con PORT (lo

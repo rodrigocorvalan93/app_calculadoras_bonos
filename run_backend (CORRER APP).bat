@@ -251,7 +251,7 @@ if defined RELOAD set "OMS_RELOAD=1"
 if defined RELOAD (
   echo   Modo    : DEV, auto-reload al tocar un .py
 ) else (
-  echo   Modo    : estable, sin auto-reload  ^(dev: "run_backend ^(CORRER APP^).bat" dev^)
+  echo   Modo    : estable, sin auto-reload  ^(para desarrollar: abrir este .bat con el argumento  dev^)
   echo             tras un git pull o un cambio en especies.py: Ctrl+C y volver a abrir
 )
 echo   App     : http://127.0.0.1:8000
