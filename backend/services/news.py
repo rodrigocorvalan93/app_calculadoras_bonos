@@ -42,9 +42,14 @@ logger = logging.getLogger(__name__)
 _FEEDS: List[Tuple[str, List[str], int]] = [
     ("Ámbito", ["https://www.ambito.com/rss/economia.xml"], 6),
     ("Ámbito Fin.", ["https://www.ambito.com/rss/finanzas.xml"], 5),
-    ("Cronista", ["https://www.cronista.com/files/rss/feed_finanzas.xml",
-                  "https://www.cronista.com/rss/finanzas-mercados/",
-                  "https://www.cronista.com/rss/"], 5),
+    # 15/12: las tres de antes daban 404 en la PC del desk. Las dos primeras
+    # son las que usa código público de terceros (la general, leída el 11/12);
+    # sin verificar desde acá: la primera que responda queda fija.
+    ("Cronista", ["https://www.cronista.com/files/rss/finanzas-mercados.xml",
+                  "https://www.cronista.com/files/rss/news.xml",
+                  "https://www.cronista.com/arc/outboundfeeds/rss/?outputType=xml",
+                  "https://www.cronista.com/files/rss/feed_finanzas.xml",
+                  "https://www.cronista.com/rss/finanzas-mercados/"], 5),
     ("Infobae", ["https://www.infobae.com/feeds/rss/economia/",
                  "https://www.infobae.com/arc/outboundfeeds/rss/category/economia/?outputType=xml",
                  "https://www.infobae.com/feeds/rss/"], 4),
@@ -55,12 +60,17 @@ _FEEDS: List[Tuple[str, List[str], int]] = [
     ("iProfesional", ["https://www.iprofesional.com/rss/finanzas",
                       "https://www.iprofesional.com/rss"], 4),
     ("Perfil", ["https://www.perfil.com/feed/economia"], 3),
-    ("Página/12", ["https://www.pagina12.com.ar/rss/secciones/economia/notas"], 3),
+    # El sitio pasó a Arc: las rutas /rss/… dan 404 (15/12). Sin verificar
+    # desde acá, igual que Cronista.
+    ("Página/12", ["https://www.pagina12.com.ar/arc/outboundfeeds/rss/secciones/economia/notas/",
+                   "https://www.pagina12.com.ar/arc/outboundfeeds/rss/?outputType=xml",
+                   "https://www.pagina12.com.ar/rss/secciones/economia/notas"], 3),
     # Un solo pedido que agrega muchos medios sobre el mercado local; la
     # fuente real de cada ítem viene en <source>.
     ("Google News", ["https://news.google.com/rss/search?q=(bonos+OR+merval+OR+d%C3%B3lar+OR+BCRA+OR+"
                      "%22riesgo+pa%C3%ADs%22)+when:1d&hl=es-419&gl=AR&ceid=AR:es-419"], 8),
-    ("Yahoo Finance", ["https://finance.yahoo.com/news/rssindex"], 3),
+    # Yahoo Finance salió de la lista el 15/12: sus RSS generales dan 404 desde
+    # octubre de 2026 y el que queda (por símbolo) sirve notas de semanas atrás.
     ("CNBC", ["https://www.cnbc.com/id/100003114/device/rss/rss.html"], 3),
     ("MarketWatch", ["https://feeds.content.dowjones.io/public/rss/mw_topstories"], 3),
 ]

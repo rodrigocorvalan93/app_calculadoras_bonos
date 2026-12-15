@@ -863,15 +863,36 @@ def _describir_plan(plan: Optional[Tuple[List[Path], List[str]]]) -> str:
     return " · ".join(partes)
 
 
+def _es_vector_cafci(nombre: str) -> bool:
+    stem, punto, ext = nombre.rpartition(".")
+    return bool(punto) and ext.lower() == "xlsx" and stem.isdigit() and len(stem) == 8
+
+
 def esenciales(esc: Escaneo) -> List[Archivo]:
     """Los pendientes que el arranque necesita YA: `ESENCIALES_DATOS` por
-    nombre (sin distinguir mayúsculas) y los `CAFCI_ULTIMOS` vectores CAFCI
-    (AAAAMMDD.xlsx) más nuevos. El resto lo baja OneDrive por el pin."""
+    nombre (sin distinguir mayúsculas) y, de los `CAFCI_ULTIMOS` vectores
+    CAFCI (AAAAMMDD.xlsx) más nuevos DE LA CARPETA, los que falten. El resto
+    lo baja OneDrive por el pin.
+
+    Los más nuevos se eligen entre TODOS los vectores (bajados o no), no entre
+    los pendientes (15/12): con los tres últimos ya en el disco y la historia
+    en la nube —el estado normal de una PC con Archivos a petición— cada
+    arranque bajaba tres vectores viejos más que la app no abre."""
     out = [a for a in esc.pendientes if a.path.name.lower() in ESENCIALES_DATOS]
-    cafci = sorted((a for a in esc.pendientes
-                    if a.path.suffix.lower() == ".xlsx" and a.path.stem.isdigit() and len(a.path.stem) == 8),
+    cafci = sorted((a for a in esc.pendientes if _es_vector_cafci(a.path.name)),
                    key=lambda a: a.path.stem, reverse=True)
-    out.extend(cafci[:CAFCI_ULTIMOS])
+    if not cafci:
+        return out
+    try:
+        todos = sorted({Path(n).stem for d in {a.path.parent for a in cafci}
+                        for n in os.listdir(d) if _es_vector_cafci(n)}, reverse=True)
+    except OSError:
+        todos = []                                    # sin listado: el criterio de antes
+    if todos:
+        nuevos = set(todos[:CAFCI_ULTIMOS])
+        out.extend(a for a in cafci if a.path.stem in nuevos)
+    else:
+        out.extend(cafci[:CAFCI_ULTIMOS])
     return out
 
 
@@ -948,8 +969,16 @@ def _datos(args) -> int:
         if not esc.pendientes:
             say(f"[onedrive] {label}: datos completos en esta PC ({_n(esc.total)} archivos)")
             continue
+        # "bajando ahora los 0 que…" / "los 1 que…" (log del desk, 15/12): se dice bien.
+        if not ese:
+            ahora_txt = "ninguno hace falta para arrancar"
+        elif len(ese) == 1:
+            ahora_txt = "bajando ahora el único que la app necesita al arrancar…"
+        else:
+            ahora_txt = f"bajando ahora los {_n(len(ese))} que la app necesita al arrancar…"
+        otros = "los otros" if ese else "esos"
         _say(f"[onedrive] {label}: {_n(len(esc.pendientes))} de {_n(esc.total)} archivos están 'sólo en la nube' "
-             f"({_tam(total_b)}); bajando ahora los {_n(len(ese))} que la app necesita al arrancar…")
+             f"({_tam(total_b)}); {ahora_txt}")
         fallos = hidratar(ese, avisar=lambda m: _say(f"[onedrive] {m}") if m.startswith("x ") else say(f"[onedrive] {m}"))
         if fallos:
             salida = EXIT_SIN_BAJAR
@@ -957,15 +986,17 @@ def _datos(args) -> int:
                  "los entregó (cerrado, pausado, sin sesión o sin red). La app arranca igual, pero Posiciones / "
                  "Matriz / Históricos van a estar vacíos hasta que OneDrive los baje (después: ↻ en la pestaña).")
         resto = len(esc.pendientes) - len(ese)
+        # lo que queda en la nube pesa el total menos lo que se acaba de bajar
+        resto_b = max(0, total_b - sum(a.size for a in ese))
         if resto > 0:
             if modo == "todo":
-                say(f"[onedrive] {label}: los otros {_n(resto)} (cierres, historia CAFCI…) los baja OneDrive en "
+                say(f"[onedrive] {label}: {otros} {_n(resto)} (cierres, historia CAFCI…) los baja OneDrive en "
                     "segundo plano; Históricos los toma solo cuando llegan")
             elif plan is not None:
-                say(f"[onedrive] {label}: los otros {_n(resto)} ({_tam(total_b)} en total) quedan en la nube; "
+                say(f"[onedrive] {label}: {otros} {_n(resto)} ({_tam(resto_b)} en total) quedan en la nube; "
                     "OneDrive baja en segundo plano lo fijado (cierres…) y el resto sólo si la app lo lee")
             else:
-                say(f"[onedrive] {label}: los otros {_n(resto)} ({_tam(total_b)}) quedan en la nube y se bajan "
+                say(f"[onedrive] {label}: {otros} {_n(resto)} ({_tam(resto_b)}) quedan en la nube y se bajan "
                     "sólo si la app los lee")
     return salida
 

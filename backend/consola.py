@@ -212,14 +212,45 @@ def app_ya_corriendo(port: int, host: str = "127.0.0.1", timeout: float = 0.8) -
         return False
 
 
-def url_app() -> str:
-    """Dónde escucha, según APP_HOST / PORT de secrets.txt (los launchers usan
-    127.0.0.1:8000). uvicorn imprime la URL exacta justo después."""
-    host = (os.environ.get("APP_HOST") or "127.0.0.1").strip()
-    port = (os.environ.get("PORT") or os.environ.get("APP_PORT") or "8000").strip()
-    if host in ("0.0.0.0", "::", ""):
+_RED = ("0.0.0.0", "::", "")
+_SOLO_ESTA_PC = ("127.0.0.1", "localhost", "::1")
+
+
+def _arg_uvicorn(nombre: str, argv: Optional[List[str]] = None) -> Optional[str]:
+    """El valor de `--host` / `--port` con que se lanzó el proceso (`python -m
+    uvicorn backend.main:app --host X`), o None si no vino por ahí."""
+    args = list(sys.argv if argv is None else argv)
+    for i, a in enumerate(args):
+        if a == nombre and i + 1 < len(args):
+            return args[i + 1].strip() or None
+        if a.startswith(nombre + "="):
+            return a.split("=", 1)[1].strip() or None
+    return None
+
+
+def url_app(argv: Optional[List[str]] = None) -> str:
+    """Dónde escucha. Manda el `--host` / `--port` REAL de uvicorn; sin eso,
+    APP_HOST / PORT de secrets.txt. Log del 15/12: el .bat de Windows abre
+    siempre en 127.0.0.1 y, con APP_HOST=0.0.0.0 en secrets.txt, el recuadro
+    decía "también en la red" con uvicorn escuchando sólo en esta PC."""
+    host = _arg_uvicorn("--host", argv) or (os.environ.get("APP_HOST") or "127.0.0.1").strip()
+    port = (_arg_uvicorn("--port", argv) or os.environ.get("PORT") or os.environ.get("APP_PORT") or "8000").strip()
+    if host in _RED:
         return f"http://127.0.0.1:{port}  (también en la red: {host or '0.0.0.0'})"
     return f"http://{host}:{port}"
+
+
+def aviso_host(argv: Optional[List[str]] = None) -> str:
+    """Una línea si secrets.txt pide abrir la app a la red (APP_HOST=0.0.0.0)
+    y el proceso se lanzó sólo para esta PC: desde otro equipo o el celular no
+    se va a poder entrar. "" si no hay diferencia."""
+    real = _arg_uvicorn("--host", argv)
+    pedido = (os.environ.get("APP_HOST") or "").strip()
+    if real and real.lower() in _SOLO_ESTA_PC and pedido in ("0.0.0.0", "::"):
+        return (f"APP_HOST={pedido} en secrets.txt, pero la app se abrió sólo para esta PC ({real}): "
+                "desde otro equipo o el celular no se entra. El lanzador de Windows no lee APP_HOST "
+                "(el de Mac sí).")
+    return ""
 
 
 def banner(url: str, url_addin: str = "", encoding: Optional[str] = None) -> List[str]:

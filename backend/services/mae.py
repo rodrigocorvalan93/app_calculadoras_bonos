@@ -20,16 +20,30 @@ import math
 import os
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from backend.services import latido
+from backend.services.fuente_externa import Fuente, lapso, motivo_de, motivo_http, proxima_espera
 
 logger = logging.getLogger("backend.mae")
 
 _API_BASE = "https://api.mae.com.ar/MarketData/v1/mercado"
 _TIMEOUT = 4
 _MAX_PAGES = 25            # tope defensivo de paginación
-_TTL = 20.0                # frescura del snapshot (s)
+_TTL = 20.0                # cada cuánto se refresca el snapshot (s)
+# "Fresco" para /salud = el último refresh SANO es de hace menos que esto. Era
+# `_TTL` contra un `ts` que se pisaba también cuando MAE no respondía: con MAE
+# caído /salud decía "ok · 0 renta fija · snapshot fresco" (log del 15/12) y,
+# sano, parpadeaba a "warn" cuando el refresh tardaba más de 20 s.
+_FRESCO_S = 75.0
+# Un endpoint que falla conserva su último lote bueno este tiempo (un timeout
+# suelto no vacía cauciones / renta fija por un ciclo); pasado eso se vacía:
+# un precio de hace rato no se muestra como si fuera de ahora.
+_GRACIA_S = 90.0
+_ESPERA_MAX_S = 60.0       # con MAE sin responder NADA, el sondeo se espacia hasta acá
+_ENDPOINTS = (("rentafija", "cotizaciones/rentafija"),
+              ("cauciones", "cotizaciones/cauciones"),
+              ("repo", "cotizaciones/repo"))
 
 # Moneda MAE (anexo del doc) → leg de la app. X = Dólar Transferencia ≈ cable;
 # D = USD (MEP/local); $ y T = pesos. La preferencia es OBLIGATORIA para
@@ -52,6 +66,10 @@ def _pref_monedas(code: str, leg: str) -> tuple:
 _lock = threading.Lock()
 _snap: Dict[str, Any] = {"rentafija": [], "cauciones": [], "repo": [],
                          "by_ticker": {}, "ts": 0.0}
+_ok_ts: Dict[str, float] = {}      # último lote bueno por endpoint (epoch)
+_ok_total = 0.0                    # último refresh con los TRES endpoints sanos
+_fuente = Fuente(logger, "mae", "MAE (renta fija / cauciones / repo)",
+                 reintento="se reintenta solo, a lo sumo cada minuto")
 
 
 def enabled() -> bool:
@@ -68,11 +86,15 @@ def _num(x: object) -> Optional[float]:
 
 # ── Fetch (sólo el poller/refresh lo llama; nunca el path de request) ───────
 
-def _get_all(path: str, params: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-    """Trae TODAS las páginas de un endpoint MAE. [] si no hay key o falla."""
+def _traer(path: str, params: Optional[Dict[str, Any]] = None) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """Trae TODAS las páginas de un endpoint MAE → (filas, error). `error` es
+    None si todas las páginas respondieron; si no, el motivo en palabras (y
+    las filas que se alcanzó a traer). Un HTTP que no es 2xx también es error
+    (antes cortaba en silencio: una clave vencida dejaba todo vacío sin decir
+    nada)."""
     api_key = os.getenv("MAE_API_KEY")
     if not api_key:
-        return []
+        return [], None
     import requests  # lazy: legacy ya lo usa para forex
     headers = {"x-api-key": api_key}
     out: List[Dict[str, Any]] = []
@@ -83,11 +105,11 @@ def _get_all(path: str, params: Optional[Dict[str, Any]] = None) -> List[Dict[st
         try:
             r = requests.get(f"{_API_BASE}/{path}", headers=headers, params=q, timeout=_TIMEOUT)
             if not r.ok:
-                break
+                return out, motivo_http(int(r.status_code))
             data = r.json()
         except Exception as exc:  # noqa: BLE001
-            logger.warning("[mae] %s page %d falló: %s", path, page, exc)
-            break
+            logger.debug("[mae] %s page %d falló: %s", path, page, exc)
+            return out, motivo_de(exc)
         if not isinstance(data, list) or not data:
             break
         out.extend(d for d in data if isinstance(d, dict))
@@ -102,28 +124,71 @@ def _get_all(path: str, params: Optional[Dict[str, Any]] = None) -> List[Dict[st
         if total_pages is None or page >= total_pages:
             break
         page += 1
-    return out
+    return out, None
+
+
+def _get_all(path: str, params: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Las filas de un endpoint MAE ([] si no hay key o falla)."""
+    return _traer(path, params)[0]
+
+
+def _motivo_conjunto(errores: Dict[str, str]) -> str:
+    """Un motivo para el aviso: el mismo en los tres endpoints se dice una
+    vez; si no, cuál falló con qué."""
+    distintos = set(errores.values())
+    if len(errores) == len(_ENDPOINTS) and len(distintos) == 1:
+        return next(iter(distintos))
+    return " · ".join(f"{k}: {v}" for k, v in errores.items())
 
 
 def refresh() -> bool:
-    """Relee los snapshots MAE (sync, blocking). Sólo el poller lo llama."""
+    """Relee los snapshots MAE (sync, blocking). Sólo el poller lo llama.
+    True si MAE respondió al menos un endpoint; False si no respondió nada
+    (o no hay key): el poller espacia el sondeo con eso."""
+    global _ok_total
     if not enabled():
         return False
-    rf = _get_all("cotizaciones/rentafija")
-    ca = _get_all("cotizaciones/cauciones")
-    rp = _get_all("cotizaciones/repo")
-    # Índice por ticker para el match cross-venue (renta fija).
-    by_ticker: Dict[str, List[Dict[str, Any]]] = {}
-    for row in rf:
-        t = str(row.get("ticker") or "").strip().upper()
-        if t:
-            by_ticker.setdefault(t, []).append(row)
+    nuevo: Dict[str, List[Dict[str, Any]]] = {}
+    parcial: Dict[str, List[Dict[str, Any]]] = {}
+    errores: Dict[str, str] = {}
+    for clave, path in _ENDPOINTS:
+        filas, err = _traer(path)
+        if err is None:
+            nuevo[clave] = filas
+        else:
+            errores[clave] = err
+            parcial[clave] = filas           # las páginas que sí llegaron (o nada)
+    ahora = time.time()
     with _lock:
-        _snap["rentafija"], _snap["cauciones"], _snap["repo"] = rf, ca, rp
-        _snap["by_ticker"] = by_ticker
-        _snap["ts"] = time.time()
-    logger.info("[mae] snapshot: %d rentafija, %d cauciones, %d repo", len(rf), len(ca), len(rp))
-    return True
+        cambio = False
+        for clave, _ in _ENDPOINTS:
+            if clave in nuevo:
+                _snap[clave] = nuevo[clave]
+                _ok_ts[clave] = ahora
+                cambio = True
+            elif (ahora - _ok_ts.get(clave, 0.0)) >= _GRACIA_S and _snap[clave] != parcial[clave]:
+                # Pasó la gracia: el lote viejo no se muestra como vivo. Queda lo
+                # que haya llegado en este intento (las primeras páginas, o nada).
+                _snap[clave] = parcial[clave]
+                cambio = True
+        if cambio:
+            # Índice por ticker para el match cross-venue (renta fija).
+            by_ticker: Dict[str, List[Dict[str, Any]]] = {}
+            for row in _snap["rentafija"]:
+                t = str(row.get("ticker") or "").strip().upper()
+                if t:
+                    by_ticker.setdefault(t, []).append(row)
+            _snap["by_ticker"] = by_ticker
+            _snap["ts"] = ahora              # versión de los caches que usan el match
+        if not errores:
+            _ok_total = ahora
+        n = tuple(len(_snap[c]) for c, _ in _ENDPOINTS)
+    resumen = "%d rentafija, %d cauciones, %d repo" % n
+    if errores:
+        _fuente.fallo(_motivo_conjunto(errores), ahora)
+    elif not _fuente.ok(resumen, ahora):
+        logger.debug("[mae] snapshot: %s", resumen)    # la rutina de cada 20 s no va a la consola
+    return bool(nuevo)
 
 
 # ── Lectura (path de request: sólo cache en memoria) ────────────────────────
@@ -136,11 +201,21 @@ def snapshot_ts() -> float:
 
 
 def status() -> Dict[str, Any]:
+    est = _fuente.estado()
     with _lock:
         rf = list(_snap["rentafija"])
+        # Sano = sin error ahora y con el último refresh completo reciente. Un
+        # snapshot puesto a mano (tests, sin pasar por refresh) cuenta por su `ts`.
+        ref = 0.0 if est["error"] else (_ok_total or _snap["ts"])
         base = {"enabled": enabled(), "ts": _snap["ts"],
                 "n_rentafija": len(rf), "n_cauciones": len(_snap["cauciones"]),
-                "n_repo": len(_snap["repo"]), "fresh": (time.time() - _snap["ts"]) < _TTL}
+                "n_repo": len(_snap["repo"]), "fresh": bool(ref) and (time.time() - ref) < _FRESCO_S}
+    # Por qué no hay datos, si no los hay (lo leen /salud y /admin · Salud).
+    base["error"] = est["error"]
+    base["sin_responder"] = lapso(est["caida_s"]) if est["error"] else None
+    base["sin_responder_s"] = round(est["caida_s"]) if est["error"] else 0
+    base["fallos"] = est["fallos"]
+    base["ultimo_ok"] = _ok_total
     # Qué segmentos manda la API (diagnóstico: si acá no aparece 'CI', el T+0
     # no viene del feed — no es un problema de la app).
     base["plazos_rf"] = sorted({_plazo_norm(r.get("plazo")) for r in rf} - {""})
@@ -350,14 +425,19 @@ class _Poller:
         self._stop = asyncio.Event()
 
     async def _loop(self) -> None:
+        espera = self.interval
         while not self._stop.is_set():
-            latido.marcar("mae", self.interval)
+            latido.marcar("mae", espera)
+            respondio = True
             try:
-                await asyncio.to_thread(refresh)
+                respondio = await asyncio.to_thread(refresh)
             except Exception:  # noqa: BLE001
                 logger.exception("[mae] poller error")
+            # MAE sin responder NADA: el sondeo se espacia (20 → 40 → 60 s) en
+            # vez de pegarle tres pedidos cada 20 s; apenas contesta, vuelve.
+            espera = proxima_espera(espera, self.interval, bool(respondio), _ESPERA_MAX_S)
             try:
-                await asyncio.wait_for(self._stop.wait(), timeout=self.interval)
+                await asyncio.wait_for(self._stop.wait(), timeout=espera)
             except asyncio.TimeoutError:
                 pass
 

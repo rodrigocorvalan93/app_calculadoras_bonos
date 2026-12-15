@@ -38,6 +38,7 @@ _TZ_BA = ZoneInfo("America/Argentina/Buenos_Aires")
 
 from backend.cache import LockedTTLCache
 from backend.services import fx as fx_svc, historico, latido, marketdata_store, symbols as syms
+from backend.services.fuente_externa import Fuente, motivo_de, proxima_espera
 
 logger = logging.getLogger("backend.dolares")
 
@@ -233,28 +234,67 @@ def _extract_ust(rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return best
 
 
+# Estado del sondeo SIOPEL: una línea cuando deja de responder y una cuando
+# vuelve (15/12: eran un warning cada 20 s, ver `fuente_externa`).
+_siopel = Fuente(logger, "dolares", "SIOPEL (dólar mayorista de MAE)",
+                 reintento="se reintenta solo, a lo sumo cada minuto")
+_forex_err: Dict[str, Optional[str]] = {"motivo": None}
+_ESPERA_MAX_S = 60.0
+
+
+class _CapturaForex(logging.Filter):
+    """`indices.fetch_mae_forex_snapshot` (legacy, no se toca) loguea un
+    warning por CADA pedido fallido y devuelve None. Acá se le saca el motivo
+    a ese renglón y se lo calla: lo cuenta `_siopel`, una vez."""
+
+    def filter(self, record: logging.LogRecord) -> bool:  # noqa: D102
+        try:
+            msg = record.getMessage()
+        except Exception:  # noqa: BLE001
+            return True
+        if not msg.startswith("[MAE forex]"):
+            return True
+        _forex_err["motivo"] = msg.split("excepción:", 1)[-1].strip() or None
+        return False
+
+
+logging.getLogger("indices_fx").addFilter(_CapturaForex())
+
+
+def siopel_estado() -> Dict[str, Any]:
+    """Estado del sondeo SIOPEL para /salud: {'enabled', 'ok', 'error',
+    'caida_s', 'fallos', 'ultimo_ok'}."""
+    return {"enabled": _mae_enabled(), **_siopel.estado()}
+
+
 def refresh_mae() -> bool:
     """Relee el snapshot MAE forex (sync, blocking) → cache. Sólo el poller
     o un refresh explícito lo llaman; nunca el path de request."""
     if not _mae_enabled():
         return False
+    _forex_err["motivo"] = None
     try:
         import indices  # legacy, correcto: trae el snapshot SIOPEL (requests)
         df = indices.fetch_mae_forex_snapshot()
     except Exception as exc:  # noqa: BLE001
-        logger.warning("[dolares] MAE snapshot falló: %s", exc)
+        _siopel.fallo(motivo_de(exc))
         return False
     if df is None or getattr(df, "empty", True):
+        crudo = _forex_err["motivo"]
+        _siopel.fallo(motivo_de(RuntimeError(crudo)) if crudo
+                      else "MAE no devolvió cotizaciones (respuesta vacía o con error HTTP)")
         return False
     try:
         rows = df.to_dict("records")  # type: ignore[union-attr]
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _siopel.fallo(motivo_de(exc))
         return False
     ust = _extract_ust(rows)
     with _mae_lock:
         _mae_snap["rows"] = rows
         _mae_snap["ts"] = time.time()
         _mae_snap["ust"] = ust
+    _siopel.ok(f"{len(rows)} cotizaciones")
     return True
 
 
@@ -474,14 +514,19 @@ class _MaePoller:
         self._stop = asyncio.Event()
 
     async def _loop(self) -> None:
+        espera = self.interval
         while not self._stop.is_set():
-            latido.marcar("siopel", self.interval)
+            latido.marcar("siopel", espera)
+            respondio = True
             try:
-                await asyncio.to_thread(refresh_mae)
+                respondio = await asyncio.to_thread(refresh_mae)
             except Exception:  # noqa: BLE001
                 logger.exception("[dolares] poller MAE error")
+            # Sin respuesta: el sondeo se espacia (20 → 40 → 60 s) y vuelve a
+            # su ritmo apenas MAE contesta.
+            espera = proxima_espera(espera, self.interval, bool(respondio), _ESPERA_MAX_S)
             try:
-                await asyncio.wait_for(self._stop.wait(), timeout=self.interval)
+                await asyncio.wait_for(self._stop.wait(), timeout=espera)
             except asyncio.TimeoutError:
                 pass
 

@@ -519,6 +519,28 @@ def test_datos_fija_solo_lo_que_la_app_lee_y_baja_lo_esencial(tmp_path, monkeypa
     assert "Delta Bases:" in out and "DELTA_CAFCI_DIR:" in out
 
 
+def test_datos_dice_bien_cuando_no_hay_o_hay_un_solo_esencial(tmp_path, monkeypatch, capsys) -> None:
+    """Log del desk (15/12): "bajando ahora los 0 que la app necesita al
+    arrancar…" y "los 1 que…", y el tamaño de "los otros" incluía lo que se
+    acababa de bajar. Sin esenciales pendientes se dice que ninguno hace falta
+    (y son "esos", no "los otros"); con uno, "el único"; y lo que queda en la
+    nube pesa el total menos lo bajado."""
+    bases, cart, cafci = _arbol_datos(tmp_path, monkeypatch)
+    leidos, _ = _modo_datos(monkeypatch, {"2024-07-04.parquet", "20250901.xlsx"})
+    assert onedrive.main(["--datos"]) == 0
+    out = capsys.readouterr().out
+    assert not leidos and "los 0 que" not in out and "bajando ahora" not in out
+    assert out.count("ninguno hace falta para arrancar") == 2 and "esos 1" in out and "los otros" not in out
+    # un esencial (el vector CAFCI más nuevo) y uno que no lo es (el más viejo)
+    leidos, _ = _modo_datos(monkeypatch, {"20250904.xlsx", "20250901.xlsx"})
+    assert onedrive.main(["--datos"]) == 0
+    out = capsys.readouterr().out
+    assert leidos == ["20250904.xlsx"] and "los 1 que" not in out
+    assert "bajando ahora el único que la app necesita al arrancar" in out
+    cola = next(ln for ln in out.splitlines() if "los otros 1" in ln)
+    assert onedrive._tam(20) in cola and onedrive._tam(40) not in cola        # 40 B en total, 20 ya bajados
+
+
 def test_datos_pin_datos_0_no_fija_nada_y_destraba_el_pin_viejo(tmp_path, monkeypatch, capsys) -> None:
     """`ONEDRIVE_PIN_DATOS=0` en secrets.txt: ningún pin (se baja lo esencial
     y el resto a petición); una raíz fijada por el pre-flight viejo se

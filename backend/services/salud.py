@@ -219,19 +219,40 @@ def _macro() -> Dict[str, Any]:
 
 
 def _mae() -> Dict[str, Any]:
-    from backend.services import mae
+    from backend.services import dolares, mae
     s = mae.status()
     t = "MAE (OTC)"
     if not s.get("enabled"):
         return _item("mae", t, "off", "Sin token MAE",
                      "Las tasas y cauciones MAE no se consultan en esta instancia (MAE_API_KEY en secrets.txt).")
+    try:
+        sio = dolares.siopel_estado()
+    except Exception:  # noqa: BLE001 — el ítem se arma igual sin el dato de SIOPEL
+        sio = {}
+    txt = f"{s.get('n_rentafija', 0)} renta fija · {s.get('n_cauciones', 0)} cauciones"
+    err = s.get("error")
+    if err:
+        # MAE no contesta (15/12: antes este ítem decía "ok · snapshot fresco"
+        # con cero filas, porque el sello se pisaba también al fallar).
+        hace = s.get("sin_responder") or "un momento"
+        desde = "desde que arrancó la app" if not float(s.get("ultimo_ok") or 0.0) else f"hace {hace}"
+        falta = "cauciones, repo y renta fija de MAE"
+        if sio.get("error"):
+            falta += ", y el dólar mayorista intradía (los dólar linked valúan con el DLR spot o el último A3500)"
+        return _item("mae", t, "warn", f"MAE no responde {desde}",
+                     f"Motivo: {err}. Mientras tanto faltan {falta}; el resto de la app no depende de MAE. "
+                     "Se reintenta solo cada minuto y avisa en el log cuando vuelve. Si dura, es del lado de "
+                     "MAE o de la red de esta PC (probar otra red o avisar a MAE).")
     ts = float(s.get("ts") or 0.0)
     if not ts:
         return _item("mae", t, "warn", "Sin datos todavía", "El poller MAE no trajo nada desde el arranque.")
-    edad = int((time.time() - ts) // 60)
-    txt = f"{s.get('n_rentafija', 0)} renta fija · {s.get('n_cauciones', 0)} cauciones"
+    if sio.get("error"):
+        return _item("mae", t, "warn", "Sin dólar mayorista (SIOPEL)",
+                     f"{txt}, pero la cotización del mayorista no llega: {sio['error']}. Los dólar linked "
+                     "valúan con el DLR spot o el último A3500. Se reintenta solo.")
     if s.get("fresh"):
         return _item("mae", t, "ok", txt, "Snapshot fresco.")
+    edad = int((time.time() - (float(s.get("ultimo_ok") or 0.0) or ts)) // 60)
     return _item("mae", t, "warn", f"Último dato hace {edad} min", txt + ". MAE no responde o no publica.")
 
 

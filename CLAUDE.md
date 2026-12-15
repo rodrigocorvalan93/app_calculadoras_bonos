@@ -2674,7 +2674,8 @@ gzip` + tope `_MAX_BYTES`; fuentes AR (Ámbito, Cronista, Infobae, Bloomberg
 Línea, La Nación, Clarín, iProfesional, Perfil, Página/12), **Google News**
 (una búsqueda del mercado local, `when:1d`, UN pedido que agrega Reuters /
 Bloomberg / etc.; la fuente real sale de `<source>` y el título pierde el
-" - Fuente") y Yahoo Finance / CNBC / MarketWatch al final. La lista se arma
+" - Fuente") y CNBC / MarketWatch al final (Yahoo Finance salió el 15/12: sus
+RSS generales dan 404 desde octubre). La lista se arma
 por **round-robin** entre fuentes (variedad en la marquesina) con dedup por
 título; `items()` da 30. `status()` = por fuente: status / URL / ítems /
 bytes / fallos (tarjeta "Noticias (RSS)" en /admin · Salud) y el log deja
@@ -3194,6 +3195,80 @@ fondo murió en silencio. `backend/services/latido.py` (stdlib, sin locks):
   Anotado sin arreglar: el primer pedido después de arrancar traba el loop
   entre 120 y 350 ms.
 - Regresión: `tests/test_latido.py`.
+
+## Fuentes externas que no responden — MAE (15/12)
+
+Log de arranque del desk: `api.mae.com.ar` rechazaba la conexión con `[SSL:
+TLSV1_UNRECOGNIZED_NAME]` (alerta que manda EL SERVIDOR: no atiende el nombre
+que se le pide). La app seguía andando, pero:
+
+- cada pedido fallido dejaba un warning: 4 cada 20 s, 720 por hora. La
+  terminal quedaba ilegible y el ring de /admin (120 entradas) se llenaba en 10
+  minutos con el mismo renglón;
+- `/salud` decía «MAE ok · 0 renta fija · snapshot fresco»: `refresh()` pisaba
+  `ts` también cuando MAE no contestaba (y, sano, `fresh` parpadeaba porque
+  comparaba contra el mismo plazo del sondeo);
+- un pedido fallido vaciaba al instante cauciones / renta fija MAE, y un HTTP
+  que no era 2xx (clave vencida) cortaba en silencio.
+
+Qué quedó:
+
+- **`services/fuente_externa.py`** (stdlib): `Fuente(logger, tag, nombre)` con
+  `ok(detalle)` / `fallo(motivo)` / `estado()`. UNA línea al caer (con el
+  motivo en palabras), otra si el motivo cambia (a lo sumo cada `REPETIR_S` =
+  5 min) y UNA al volver, con cuánto estuvo caída; el resto a DEBUG.
+  `motivo_de(exc)` / `motivo_http(status)` traducen el error de `requests`
+  («el servidor rechaza la conexión segura: no reconoce el nombre del sitio»,
+  «no contestó a tiempo», «HTTP 401: el servidor rechazó la clave»…).
+  `proxima_espera(actual, base, respondio, tope)` = 20 → 40 → 60 s mientras
+  no responde NADA; apenas contesta, vuelve a su ritmo. **Un poller nuevo que
+  sondee algo externo cada pocos segundos usa `Fuente`: nunca un warning por
+  pedido fallido.**
+- **`mae.py`**: `_traer(path)` → `(filas, error)` (`_get_all` sigue devolviendo
+  sólo filas). `refresh()` por endpoint: el que responde se actualiza; el que
+  falla conserva su último lote `_GRACIA_S` (90 s) y después se vacía (queda
+  lo que haya llegado en ese intento). `_snap["ts"]` (la versión que usan los
+  memos del match) sube sólo cuando el contenido cambia. `status()` suma
+  `error` / `sin_responder` / `fallos` / `ultimo_ok` y `fresh` = sin error y
+  con el último refresh completo hace menos de `_FRESCO_S` (75 s). El renglón
+  `snapshot: N rentafija…` de cada 20 s pasó a DEBUG.
+- **SIOPEL** (`dolares.refresh_mae`): el warning sale de
+  `indices.fetch_mae_forex_snapshot` (legacy, no se toca). Un `logging.Filter`
+  en el logger `indices_fx` (`_CapturaForex`) le saca el motivo a ese renglón
+  y lo calla; lo cuenta `dolares._siopel`. `dolares.siopel_estado()`.
+- **`/salud` · MAE (OTC)**: «MAE no responde desde que arrancó la app / hace
+  N min» con el motivo, qué falta (cauciones, repo, renta fija MAE y, si
+  SIOPEL también cayó, el dólar mayorista intradía de los dólar linked) y que
+  se reintenta solo; «Sin dólar mayorista (SIOPEL)» si sólo falla eso.
+- **`python -m backend.tools.probar_tls [host[:puerto]]`** (stdlib, sólo
+  lectura; default `api.mae.com.ar`): versión de OpenSSL, a qué IP resuelve y
+  el saludo TLS de cuatro maneras (como la app · sólo TLS 1.2 · saludo corto
+  con una curva clásica · sin mandar el nombre) con la lectura en palabras:
+  compatibilidad de este Python, host dado de baja del otro lado, o red.
+- **Recuadro de arranque** (`consola.url_app` / `aviso_host`): manda el
+  `--host` / `--port` REAL de uvicorn (`sys.argv`), no `APP_HOST`. El .bat de
+  Windows abre SIEMPRE en 127.0.0.1 (no lee `APP_HOST`; el de Mac sí) y con
+  `APP_HOST=0.0.0.0` en secrets.txt el recuadro decía «también en la red».
+  Ahora dice la verdad y deja una línea avisando la diferencia. Que el .bat
+  respete `APP_HOST` es una decisión del desk (abre la app a la red de la
+  oficina): no se cambió.
+- **Pre-flight de OneDrive** (`tools/onedrive.py`): «bajando ahora los 0 que…»
+  → «ninguno hace falta para arrancar»; con uno, «el único»; el tamaño de lo
+  que queda en la nube ya no incluye lo recién bajado. `esenciales()` elige
+  los `CAFCI_ULTIMOS` vectores más nuevos entre TODOS los de la carpeta (un
+  `listdir`), no entre los pendientes: con los tres últimos en el disco y la
+  historia en la nube, cada arranque bajaba tres vectores viejos más.
+- El .bat ya no imprime `"run_backend ^(CORRER APP^).bat" dev` (adentro de
+  comillas cmd no consume el `^`).
+- **Noticias**: Cronista y Página/12 daban 404 (rutas viejas). Se sumaron como
+  primeras alternativas las que usa código público de terceros
+  (`files/rss/finanzas-mercados.xml` y `files/rss/news.xml`; Página/12 pasó a
+  `arc/outboundfeeds/rss/secciones/economia/notas/`). SIN verificar desde el
+  sandbox: si en la PC del desk siguen caídas, se ve en /admin · Salud.
+- Medido con el test sobre 60 ciclos de MAE caído: warnings 240 → 2.
+- Regresión: `tests/test_fuente_externa.py` (incluye un servidor TLS local que
+  contesta la alerta `unrecognized_name` de verdad) y
+  `test_onedrive.test_datos_dice_bien_cuando_no_hay_o_hay_un_solo_esencial`.
 
 ## Versiones fijas de las dependencias (10/12)
 
