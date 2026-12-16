@@ -555,8 +555,10 @@ async def test_formulario_de_celdas_en_node(tmp_path) -> None:
     js.write_text(m.group(1), encoding="utf-8")
     pj = tmp_path / "payloads.json"
     pj.write_text(json.dumps(payloads), encoding="utf-8")
+    # encoding explícito: en Windows `text=True` decodifica con cp1252 y rompe
+    # los acentos del JSON que imprime Node (utf-8).
     res = subprocess.run([node, str(ROOT / "tests" / "yas_celdas_harness.cjs"), str(js), str(pj)],
-                         capture_output=True, text=True, timeout=60)
+                         capture_output=True, encoding="utf-8", timeout=60)
     assert res.returncode == 0, res.stderr
     o = json.loads(res.stdout)
     ok = payloads["ok_dirty"]
