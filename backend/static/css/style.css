@@ -1354,6 +1354,72 @@ html, body, .topbar, .card, .fx-rail, .tape, .news-marquee, .footer {
 .field-value .field-hint.is-invalid { color: var(--red); }
 .field-value:has(.field-hint.is-invalid) input { border-color: var(--red); box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.18); background: var(--panel-2); }
 .field-value:has(.field-hint.is-empty) input { border-color: var(--border); background: var(--panel-2); box-shadow: none; font-weight: 500; }
+/* ── YAS · calculadora de celdas (16/12): valuación · operación · simulación.
+   Tres bloques de tamaño fijo dentro del form (nada salta al cambiar de bono:
+   la celda que no aplica queda apagada, no se va). La celda que MANDA —la
+   última que tocó el usuario— va en celeste, como lo «ingresado» de siempre. */
+.calc {
+  display: grid; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-soft);
+  grid-template-columns: minmax(200px, 0.8fr) minmax(430px, 2.3fr) minmax(250px, 1.05fr);
+}
+@media (max-width: 1150px) { .calc { grid-template-columns: 1fr 1fr; } .calc-op { grid-column: 1 / -1; order: -1; } }
+@media (max-width: 700px)  { .calc { grid-template-columns: 1fr; } }
+.calc-b {
+  background: var(--panel-2); border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
+  padding: 8px 10px 9px; min-width: 0; display: flex; flex-direction: column; gap: 7px;
+}
+.calc-t {
+  display: flex; align-items: baseline; gap: 8px; min-height: 18px;
+  font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted);
+}
+.calc-moneda { color: var(--cyan); font-weight: 600; letter-spacing: 0; }
+.calc-g { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; }
+@media (max-width: 560px) { .calc-g { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.yc { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.yc-l {
+  display: flex; align-items: center; gap: 5px; min-height: 16px; white-space: nowrap; overflow: hidden;
+  font-size: var(--fs-sm); font-weight: 500; color: var(--text-muted);
+}
+.yc-l > span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.yc-l .conv { color: var(--cyan); font-weight: 500; }
+.yc-l .tag { margin-left: auto; flex: none; font-size: 8.5px; padding: 0 5px; letter-spacing: 0.03em; }
+.yc-i { position: relative; display: block; }
+.yc-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
+.yc-row .yc-l { flex: 0 1 auto; }
+.yc-row .yc-i { flex: 0 0 66%; min-width: 0; }
+.yc-row .yc-i input { font-size: 13px; padding: 5px 8px; }
+.yc-i input {
+  width: 100%; height: 32px; padding: 5px 9px; text-align: right;
+  font: inherit; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.yc-i.con-u input { padding-right: 24px; }
+.yc-i i { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: var(--fs-sm); color: var(--text-muted); pointer-events: none; }
+.yc-i input::placeholder { color: var(--text-muted); opacity: 0.7; font-weight: 500; }
+.yc-i input:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
+.yc.is-drv .yc-i input { border-color: var(--cyan); color: var(--cyan); background: var(--cyan-soft); }
+.yc.is-drv .yc-i input:focus { border-color: var(--cyan); box-shadow: 0 0 0 1px var(--cyan-soft); }
+.yc.is-bad .yc-i input { border-color: var(--red); color: var(--red); box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.18); }
+.yc.is-off { opacity: 0.5; }
+.yc.is-off .yc-i input { cursor: not-allowed; }
+.yc-out { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-right: 10px; font-size: var(--fs-md); color: var(--text-muted); }
+.yc-out b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+.yc-sub, .calc .field-hint {
+  display: block; min-height: 14px; line-height: 14px; font-size: var(--fs-xs); color: var(--text-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* La nota del valor de valuación y la de la simulación pueden ocupar dos
+   renglones (el bloque tiene el alto de «Datos de operación»: no empuja nada). */
+.calc-val .yc-sub, .calc-sim .yc-sub { white-space: normal; overflow: visible; }
+.calc .field-hint.is-invalid { color: var(--red); }
+.yc-link {
+  margin-left: auto; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--cyan);
+}
+.yc-sub .yc-link { margin-left: 0; }
+.yc-link:hover { text-decoration: underline; }
 .tag {
   display: inline-block; font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
   padding: 1px 6px; border-radius: 999px; line-height: 14px; vertical-align: middle;

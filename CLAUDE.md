@@ -140,7 +140,8 @@ wins:
 `freq_override` + `base_override` always win over auto-detection (label
 shows `… custom`).
 
-**TAMAR / BADLAR aplicable a mano** (YAS "TAMAR/BADLAR custom", 25/09):
+**TAMAR / BADLAR aplicable a mano** (25/09; desde el 16/12 se escribe en la
+celda de «Valores para la valuación» de YAS, ya no hay tilde):
 `compute_metrics(bench_override=<TNA %>)` / `tr_puntual(bench_override=…)`.
 Sobre la COPIA per-request, `rentafija.Bono.aplica_nivel_variable(nivel)`
 reemplaza la serie proyectada (plana en el promedio 5 ruedas desde la última
@@ -1275,6 +1276,14 @@ consolidado, y diciendo qué parte del fondo cubre y qué calcs faltan.
 - Queda afuera, y la pantalla lo dice: flujos de plazos fijos / cauciones /
   cheques, dividendos, y la proyección de TAMAR. Es experimental: el desk lo
   contrasta contra su planilla antes de usar los números.
+- **Average life del flujo vs la de rentafija** (16/12): el flujo del fondo
+  pondera la PLATA que amortiza (con el ajuste) y rentafija la amortización de
+  la ficha (sin ajuste). Coinciden mientras todos los pagos pendientes llevan
+  el mismo ajuste; en las ~10 ruedas antes de un pago de un CER / UVA / dólar
+  linked ese cupón ya tiene su índice publicado y difieren (DICP a dos semanas
+  del pago del 31/12: 3,5389 contra 3,5414). El test compara 1e-6 con ajuste
+  parejo y, si no, contra la cuenta en plata (dejó de pasar el 16/12, cuando
+  DICP entró a la muestra: era del test, no del cálculo).
 - Regresión: `tests/test_cashflow_fondo.py` (fórmulas contra scipy, un bono
   solo contra rentafija, la regla del proyectado contra una cuenta con pandas,
   el final de la proyección, por moneda y consolidado contra una cuenta
@@ -2830,6 +2839,11 @@ controles son load-bearing. Tests en `tests/test_seguridad.py` +
 
 ## YAS — layout y estados (rediseño 30/10)
 
+**El formulario cambió el 16/12** (sin selector de modo: celdas editables; ver
+la sección siguiente). De acá siguen valiendo el orden de la pantalla, la
+ficha, los estados y el énfasis de las tarjetas; `value_raw` y los 4 decimales
+aplican a la celda de precio.
+
 Pedido del desk (capturas del 30/10): pantalla compacta tipo "Instrumentos"
 del broker, ficha visible sin precio, resaltar el RESULTADO, precio de call.
 Mockup aprobado antes de tocar código. Todo reutiliza lo que ya había: el
@@ -2895,6 +2909,113 @@ p95 9,7 ms; vacío 2,5; `/yas/ficha` 2,0; `/yas/market` 1,9; `/yas` 5,0.
   requests ni cálculo nuevos. Regresión: `tests/test_locate.py` +
   `tests/locate_harness.cjs` (uPlot falso: etiquetas y tooltip).
 - Regresión: `tests/test_yas_layout.py`.
+
+## YAS — calculadora de celdas editables (16/12)
+
+Pedido del desk con la calculadora de 1816 de referencia: sacar el selector
+de modo y poder escribir en cualquier celda (precio o tasa) con las demás
+recalculándose; cambiar el CER / UVA / dólar con que se valúa; que el ticket
+o el monto a gastar den al centavo; y la paridad como dato de entrada.
+
+- **Pantalla** (`yas.html`, bloque `.calc` adentro del form, tres recuadros de
+  alto fijo): **Valores para la valuación** (UNA celda `data-val`: CER / UVA
+  de la liquidación, dólar A3500 o TAMAR / BADLAR según la ficha; apagada si
+  el bono no ajusta), **Datos de operación** (seis celdas `data-cell`:
+  `dirty` · `clean` · `paridad` · `tir` · `tna` · `margen`; `ryas.CELDAS`) y
+  **Simulación de operación** (nominales ↔ importe, principal e interés
+  corrido). La ÚLTIMA celda que tocó el usuario manda (`drv`, tag
+  «ingresado»): viaja como `mode` + `value` (+ `value_raw`, el crudo del
+  autofill, sólo en celdas de precio). Ya no hay tildes «TC custom» /
+  «TAMAR/BADLAR custom»: escribir encima del valor de valuación ES el
+  override (`ov(param)` llena `fx_override` / `idx_override` /
+  `bench_override` sólo si el usuario lo tocó; «↺ volver al de la app»).
+- **Pedido**: el form se dispara con el evento propio `yas-calc`
+  (`hx-trigger="yas-calc, load"`), que manda Alpine con `calc(ms)` después
+  del `$nextTick` (los campos ocultos ya tienen el estado nuevo): 90 ms al
+  tipear en una celda, 150 en simulación / valuación, 0 con Enter, selects y
+  tildes. htmx encola el último (un pedido a la vez). El panel de mercado y
+  el Total return siguen a `yas-calc` con respiro (400 / 600 ms).
+- **Respuesta**: `yas_result.html` trae `<script type="application/json"
+  id="yas-cells">` (`routes/yas._cells`): `c` (texto es-AR de cada celda, 4
+  decimales), `val` (bloque de valuación: `kind` / `param` / `titulo` / `txt`
+  / `sub` / `custom` / `editable`), `sim` (nominales, importe, principal,
+  interés, nota), `eco`, `tna_label`, `has_margen`, `index`, `quote`,
+  `moneda`, `estado`. `aplicar(j)` NUNCA pisa lo que el usuario escribe: la
+  celda que manda, el lado de la simulación que manda y el valor de valuación
+  a mano quedan como los tipeó. **Eco** (`_eco` / `_canon` → `prolijar()`): lo
+  tipeado vuelve con separador de miles y todos sus decimales (82500 →
+  82.500; vuelve a parsear al mismo número) y la celda se reescribe sólo si
+  sigue diciendo lo que el server recibió y NO tiene el foco. Una tasa fuera
+  de escala (más de ±1.000.000 %: un precio por 1 VN en una ficha por 100)
+  deja la celda vacía (`_pct_txt`).
+- **Contrato**: con `u=pct` las tasas y la paridad viajan en % (43,45) y se
+  dividen por 100 en `Decimal` (`_entrada`: 0,4345 exacto); sin `u` el
+  contrato de siempre no cambió (modos `precio` / `tir` / `tna` / `margen`,
+  tasas en decimal: Nueva especie, que conserva su selector, y cualquier
+  pedido viejo). `/yas/tr` igual (con `u=pct` la tasa de salida va en %).
+  `/market/snapshot/{code}` suma `quote` (CLEAN / DIRTY) y el autofill pone
+  el último en la celda de la convención de la ficha.
+- **Motor** (`pricing.compute_metrics`): modos nuevos `dirty` (precio sucio
+  por 100 VN original, cotice como cotice la ficha), `clean` (% del residual,
+  sin corridos) y `paridad` (fracción; precio = paridad × valor técnico). El
+  `precio` de siempre es la cotización de la ficha. Intereses corridos,
+  residual y valor técnico salen de los flujos ya generados (memo): cuestan lo
+  mismo que el modo precio. Ida y vuelta contra la TIR en los 528 bonos que
+  valúan: peor diferencia relativa de precio 9,9e-15.
+- **Valores de valuación** (`pricing._aplicar_overrides`, ÚNICO punto: lo
+  usan `compute_metrics`, `tr_puntual` y `contexto_valuacion`): dólar
+  (`fx_override` → `_a3500_override`), TAMAR / BADLAR (`bench_override`) y,
+  nuevo, **CER / UVA de la liquidación** (`idx_override` → `_indice_override`
+  sobre la copia; `rentafija.generate_cashflows` lo lee: en CER reemplaza el
+  índice de los cupones cuya fecha todavía no está publicada, en UVA el de la
+  liquidación; sin el atributo, idéntico a siempre). +1 % de índice = +1 % de
+  precio y de valor técnico a la misma TIR. Sólo fichas CER / UVA a secas: las
+  PROYECTADO (patas `j`) no son editables acá (se cambian en Proyecciones) y
+  el A3500 sólo en fichas `A3500`. Con cualquier override no hay memo de
+  flujos (la copia queda mutada). `index_applied` suma `editable` / `param` /
+  `custom` / `auto` (lo que usaría la app) / `auto_estimado`.
+  `contexto_valuacion(code, settle, …)` = lo que la ficha sabe SIN precio
+  (índice, corridos, valor técnico, convención): pinta el bloque en el estado
+  vacío (~60 µs con memo).
+- **CER sin dato para la liquidación** (la serie del BCRA quedó atrás):
+  rentafija tira `KeyError: datetime.date(…)`. La pantalla lo dice en palabras
+  (`_error_legible`: «Falta el CER del DD/MM/AAAA…») y deja el bloque de
+  valuación editable aunque la ficha no valúe (`_val_de_meta`): con el CER a
+  mano el bono valúa igual. La referencia que muestra es el proyectado.
+- **Ticket al centavo** (`pricing.ticket_rows(metrics, nominales,
+  importe=None)`): cuentas en `Decimal` sobre `repr(round(x, 12))`, redondeo
+  comercial (medio centavo para arriba: 50 VN a 70,63 son 35,32, el float
+  daba 35,31). Monto = VN × precio sucio por 1 VN; interés = VN × corridos;
+  **principal = monto − interés**, así las tres líneas suman exacto. Con
+  `importe` (form `sim=importe`): VN = el mayor ENTERO de nominales que entra,
+  más `importe_objetivo` y `resto`. El add-in de Excel usa la misma función:
+  sus montos también quedan al centavo.
+- **Contra 1816** (captura del desk: SNEAO, liq. 17/12/2026, A3 spot 1.622,
+  precio 82.500): importe 825.000.000,00 · principal 777.859.791,78 · interés
+  corrido 47.140.208,22 · clean 91.512,92 · paridad 57,86 % · duración 1,84,
+  todo igual. La TEA da 43,43 % contra 43,45 % (TNA 37,74 / 37,76) por la
+  FICHA: 1816 devenga los dos últimos cupones hasta el día hábil de pago
+  (15/01/2029 y 16/07/2029) y `especies.py` los tiene en la fecha nominal
+  (14/01 y 14/07); con los flujos de 1816 nuestra TIR da 43,446 %. Avisado al
+  desk, sin tocar la ficha. La «Duración mod.» de 1816 (1,54) es D / (1 +
+  TNA/2); la nuestra es D / (1 + TIREA), por la decisión del 04/12.
+- Queda afuera: operar un hard-dollar en pesos desde la simulación (el
+  «Moneda» / «Tipo de cambio implícito» de 1816: convertir por CCL / MEP) y
+  exponer los modos nuevos en el add-in.
+- Medido (uvicorn con ticks, 100 llamadas, ms avg · p50 · p95 · p99):
+  `/yas/recompute` SNEAO precio dirty con valor nuevo 4,6 · 4,5 · 5,6 · 7,9;
+  TIREA 3,4 · 3,3 · 4,1 · 4,7; paridad 5,0 · 4,8 · 7,3 · 8,7; clean 6,1 · 5,8
+  · 9,9 · 11,9; con dólar a mano (sin memo) 8,6 · 8,6 · 10,9 · 13,8; importe
+  a gastar 6,6 · 6,3 · 9,3 · 10,0; vacío 2,7 · 2,9 · 4,2 · 4,4; el contrato
+  viejo en el mismo server 5,7 · 5,8 · 7,9 · 8,5. GD46C dirty 7,9 · 6,5 · 10,4
+  · 12,9 (contrato viejo 6,9 · 6,6 · 8,4 · 13,2). `/yas` 2,0 · 2,0 · 2,2 ·
+  2,5; `/yas/tr` 6,8 · 6,6 · 8,1 · 8,8.
+- Regresión: `tests/test_yas_celdas.py` (modos, índice a mano, ticket al
+  centavo, el caso de 1816 con la serie del A3500 cortada al día de la
+  captura, contrato HTTP) + `tests/yas_celdas_harness.cjs` (la lógica del
+  formulario en Node con las respuestas reales del server). Un test que
+  reemplace una serie de `rentafija.inputs` vacía `pricing._index_val_cache` y
+  `pricing._flujos_cache` (si no, el cálculo siguiente sale del memo).
 
 ## YAS — índice aplicado e índice inicial (CER / UVA, 19/11)
 
@@ -3251,8 +3372,8 @@ Qué quedó:
   Windows abre SIEMPRE en 127.0.0.1 (no lee `APP_HOST`; el de Mac sí) y con
   `APP_HOST=0.0.0.0` en secrets.txt el recuadro decía «también en la red».
   Ahora dice la verdad y deja una línea avisando la diferencia. Que el .bat
-  respete `APP_HOST` es una decisión del desk (abre la app a la red de la
-  oficina): no se cambió.
+  respete `APP_HOST` abriría la app a la red de la oficina: el desk decidió
+  (15/12) mantenerla sólo local. No cambiarlo sin pedido.
 - **Pre-flight de OneDrive** (`tools/onedrive.py`): «bajando ahora los 0 que…»
   → «ninguno hace falta para arrancar»; con uno, «el único»; el tamaño de lo
   que queda en la nube ya no incluye lo recién bajado. `esenciales()` elige

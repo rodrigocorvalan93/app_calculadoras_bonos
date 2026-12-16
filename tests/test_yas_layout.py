@@ -138,7 +138,9 @@ async def test_pagina_market_card_y_snapshot_native() -> None:
         assert pg.status_code == 200
         assert 'id="yas-ficha"' in pg.text and "Ficha del instrumento" in pg.text   # inline al cargar
         assert 'name="value_raw"' in pg.text and "yas-header-strip" not in pg.text
-        assert 'value: "96,1235"' in pg.text and 'valueRaw: "96.123456"' in pg.text  # 4 decimales + crudo
+        # 4 decimales en la celda + el crudo aparte (desde el 16/12 el valor va en
+        # el campo oculto `value` y en la celda que manda: ver test_yas_celdas)
+        assert 'name="value" value="96,1235"' in pg.text and 'valueRaw: "96.123456"' in pg.text
         snap = (await ac.get(f"/market/snapshot/{code}")).json()
         assert snap["last_native"] == pytest.approx(96.123456)
         # «en uso» sólo cuando la ficha valúa al last (modo precio y mismo valor)

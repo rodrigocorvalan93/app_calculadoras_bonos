@@ -566,9 +566,15 @@ class Bono:
             ajuste_base = inputs['CER'].loc[fecha_cer_base, 'CER']
             self.ajuste_base = ajuste_base
             fecha_ajuste_si_no_hay_dato = n_dias_laborales(settlement_date, self.dias_lag_ajuste)
+            # What-if del índice (YAS "CER a mano"): override POR-OBJETO sobre la
+            # copia per-request, mismo patrón que `_a3500_override`. Reemplaza el
+            # CER de la liquidación (el que ajusta los cupones cuya fecha todavía
+            # no está publicada); los ya publicados no cambian. Sin override
+            # seteado el comportamiento es idéntico al de siempre.
+            _indice_ov = getattr(self, '_indice_override', None)
             for i in range(self.cupones):
                 fecha_ajuste_actual = n_dias_laborales(self.fechas_cupon[i],self.dias_lag_ajuste)
-                ajuste_actual = inputs['CER'].loc[fecha_ajuste_actual, 'CER'] if fecha_ajuste_actual in inputs['CER'].index else inputs['CER'].loc[fecha_ajuste_si_no_hay_dato]['CER']
+                ajuste_actual = inputs['CER'].loc[fecha_ajuste_actual, 'CER'] if fecha_ajuste_actual in inputs['CER'].index else (_indice_ov if _indice_ov is not None else inputs['CER'].loc[fecha_ajuste_si_no_hay_dato]['CER'])
                 ratio_aplicable = ajuste_actual / ajuste_base
                 ajuste_aplicable.append(ratio_aplicable)
 
@@ -627,7 +633,14 @@ class Bono:
             # liquidación 24 hs esa fecha todavía no está (antes, KeyError).
             # Ahí va el último UVA publicado llevado con el CER (ver
             # `uva_sin_publicar`); con la fecha publicada, el de siempre.
-            if fecha_ajuste_si_no_hay_dato in inputs['UVA'].index:
+            # What-if del índice (YAS "UVA a mano"): override POR-OBJETO sobre la
+            # copia per-request (`_indice_override`, como `_a3500_override`):
+            # reemplaza el UVA de la liquidación; los cupones con UVA ya
+            # publicado no cambian. Sin override, lo de siempre.
+            _indice_ov = getattr(self, '_indice_override', None)
+            if _indice_ov is not None:
+                uva_liquidacion = _indice_ov
+            elif fecha_ajuste_si_no_hay_dato in inputs['UVA'].index:
                 uva_liquidacion = inputs['UVA'].loc[fecha_ajuste_si_no_hay_dato]['UVA']
             else:
                 uva_liquidacion = uva_sin_publicar(fecha_ajuste_si_no_hay_dato)
