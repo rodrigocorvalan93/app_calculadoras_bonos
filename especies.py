@@ -391,115 +391,6 @@ S30A6 = {
     "Fecha Call": None,
     "Precio Call": None  # Precio Call
 }
-S16O6 = {
-    "Nombre Security": "Letra del Tesoro Nacional en Pesos Capitalizable Vto 16 10 2026",
-    "Código": "S16O6",
-    "ISIN": "AR0183520128", # CRYL / Aviso de Resultados 29/07/2026
-    "Calificación": "CCC-",
-    "País": "Argentina",
-    "Clasificación": "Soberano",
-    "Industria": "Soberano Letras Zero Cupón (Ledes y Letes)",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "31/07/2026",
-    "Vencimiento": "16/10/2026",
-    "Fecha Primer Cupón": None,
-    "Cupón / Spread": 0, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 0., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": (1+0.0200)**((76/360)*12), # TEM 2,00% PROVISORIA (indicación del usuario) — ajustar con el corte de la licitación del 29/07/2026 (DIAS360 emisión→vto = 76)
-    "Días lag Ajuste base": 0, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": 0,
-    "Fechas de cupón": ['16/10/2026'], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None,  # Precio Call
-    "Aviso Resultados": """https://www.argentina.gob.ar/noticias/llamado-licitacion-de-instrumentos-del-tesoro-nacional-denominados-en-pesos-y-en-dolares-8"""
-}
-S30O6 = {
-    "Nombre Security": "Letra del Tesoro Nacional en Pesos Capitalizable Vto 30 10 2026",
-    "Código": "S30O6",
-    "ISIN": "AR0475783251",
-    "Calificación": "CCC-",
-    "País": "Argentina",
-    "Clasificación": "Soberano",
-    "Industria": "Soberano Letras Zero Cupón (Ledes y Letes)",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "31/10/2025",
-    "Vencimiento": "30/10/2026",
-    "Fecha Primer Cupón": None,
-    "Cupón / Spread": 0, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 0., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": (1+0.0255)**((360/360)*12), # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": 0, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": 0,
-    "Fechas de cupón": ['30/10/2026'], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None  # Precio Call
-}
-S30N6 = {
-    "Nombre Security": "Letra del Tesoro Nacional en Pesos Capitalizable Vto 30 11 2026",
-    "Código": "S30N6",
-    "ISIN": "AR0451031345",
-    "Calificación": "CCC-",
-    "País": "Argentina",
-    "Clasificación": "Soberano",
-    "Industria": "Soberano Letras Zero Cupón (Ledes y Letes)",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "15/12/2025",
-    "Vencimiento": "30/11/2026",
-    "Fecha Primer Cupón": None,
-    "Cupón / Spread": 0, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 0., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": (1+0.023)**((345/360)*12), # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": 0, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": 0,
-    "Fechas de cupón": ['30/11/2026'], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None  # Precio Call
-}
 S29E7 = {
     "Nombre Security": "Letra del Tesoro Nacional en Pesos Capitalizable Vto 29 01 2027",
     "Código": "S29E7",
@@ -536,6 +427,42 @@ S29E7 = {
     "Fecha Call": None,
     "Precio Call": None  # Precio Call
 }
+S16F7 = {
+    "Nombre Security": "Letra del Tesoro Nacional en Pesos Capitalizable Vto 16 02 2027",
+    "Código": "S16F7",
+    "ISIN": "S16F7",
+    "Calificación": "CCC-",
+    "País": "Argentina",
+    "Clasificación": "Soberano",
+    "Industria": "Soberano Letras Zero Cupón (Ledes y Letes)",
+    "Moneda": "ARS",
+    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
+    "Emisión": "30/11/2026",
+    "Vencimiento": "16/02/2027",
+    "Fecha Primer Cupón": None,
+    "Cupón / Spread": 0, # es un nro flotante
+    "Step-up": False, # Es binario True or False
+    "Frecuencia de pago de cupón anual": 0., # entero ej semianual = 2, trimestral = 4
+    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
+    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
+    "Convención Base": 360., # 365 o 360
+    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
+    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
+    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
+    "Días Lag índice desde inc": 0, # enteros negativos
+    "Días Lag índice hasta inc": 0, # enteros negativos
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
+    "Factor Capitalización": (1+0.022)**((76/360)*12), # Factor de ajuste, por defecto 1
+    "Días lag Ajuste base": 0, # Usualmente es -10 con CER o -5 con UVA
+    "Días lag Ajuste": 0,
+    "Fechas de cupón": ['16/02/2027'], # Lista de fechas como ejemplo
+    "Amortización": None,
+    "Callable": False , # Es binario True or False
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None  # Precio Call
+}
 S26F7 = {
     "Nombre Security": "Letra del Tesoro Nacional en Pesos Capitalizable Vto 26 02 2027",
     "Código": "S26F7",
@@ -566,6 +493,114 @@ S26F7 = {
     "Días lag Ajuste base": 0, # Usualmente es -10 con CER o -5 con UVA
     "Días lag Ajuste": 0,
     "Fechas de cupón": ['26/02/2027'], # Lista de fechas como ejemplo
+    "Amortización": None,
+    "Callable": False , # Es binario True or False
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None  # Precio Call
+}
+S16A7 = {
+    "Nombre Security": "Letra del Tesoro Nacional en Pesos Capitalizable Vto 16 07 2027",
+    "Código": "S16A7",
+    "ISIN": "AR0092031878",
+    "Calificación": "CCC-",
+    "País": "Argentina",
+    "Clasificación": "Soberano",
+    "Industria": "Soberano Letras Zero Cupón (Ledes y Letes)",
+    "Moneda": "ARS",
+    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
+    "Emisión": "15/12/2026",
+    "Vencimiento": "16/04/2027",
+    "Fecha Primer Cupón": None,
+    "Cupón / Spread": 0, # es un nro flotante
+    "Step-up": False, # Es binario True or False
+    "Frecuencia de pago de cupón anual": 0., # entero ej semianual = 2, trimestral = 4
+    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
+    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
+    "Convención Base": 360., # 365 o 360
+    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
+    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
+    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
+    "Días Lag índice desde inc": 0, # enteros negativos
+    "Días Lag índice hasta inc": 0, # enteros negativos
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
+    "Factor Capitalización": (1+0.0236)**((121/360)*12), # Factor de ajuste, por defecto 1
+    "Días lag Ajuste base": 0, # Usualmente es -10 con CER o -5 con UVA
+    "Días lag Ajuste": 0,
+    "Fechas de cupón": ['16/04/2027'], # Lista de fechas como ejemplo
+    "Amortización": None,
+    "Callable": False , # Es binario True or False
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None  # Precio Call
+}
+S16L7 = {
+    "Nombre Security": "Letra del Tesoro Nacional en Pesos Capitalizable Vto 16 07 2027",
+    "Código": "S16L7",
+    "ISIN": "AR0609339228",
+    "Calificación": "CCC-",
+    "País": "Argentina",
+    "Clasificación": "Soberano",
+    "Industria": "Soberano Letras Zero Cupón (Ledes y Letes)",
+    "Moneda": "ARS",
+    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
+    "Emisión": "30/11/2026",
+    "Vencimiento": "16/07/2027",
+    "Fecha Primer Cupón": None,
+    "Cupón / Spread": 0, # es un nro flotante
+    "Step-up": False, # Es binario True or False
+    "Frecuencia de pago de cupón anual": 0., # entero ej semianual = 2, trimestral = 4
+    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
+    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
+    "Convención Base": 360., # 365 o 360
+    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
+    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
+    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
+    "Días Lag índice desde inc": 0, # enteros negativos
+    "Días Lag índice hasta inc": 0, # enteros negativos
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
+    "Factor Capitalización": (1+0.025)**((226/360)*12), # Factor de ajuste, por defecto 1
+    "Días lag Ajuste base": 0, # Usualmente es -10 con CER o -5 con UVA
+    "Días lag Ajuste": 0,
+    "Fechas de cupón": ['16/07/2027'], # Lista de fechas como ejemplo
+    "Amortización": None,
+    "Callable": False , # Es binario True or False
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None  # Precio Call
+}
+S31G7 = {
+    "Nombre Security": "Letra del Tesoro Nacional en Pesos Capitalizable Vto 16 07 2027",
+    "Código": "S31G7",
+    "ISIN": "AR0064001008",
+    "Calificación": "CCC-",
+    "País": "Argentina",
+    "Clasificación": "Soberano",
+    "Industria": "Soberano Letras Zero Cupón (Ledes y Letes)",
+    "Moneda": "ARS",
+    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
+    "Emisión": "15/12/2026",
+    "Vencimiento": "31/08/2027",
+    "Fecha Primer Cupón": None,
+    "Cupón / Spread": 0, # es un nro flotante
+    "Step-up": False, # Es binario True or False
+    "Frecuencia de pago de cupón anual": 0., # entero ej semianual = 2, trimestral = 4
+    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
+    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
+    "Convención Base": 360., # 365 o 360
+    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
+    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
+    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
+    "Días Lag índice desde inc": 0, # enteros negativos
+    "Días Lag índice hasta inc": 0, # enteros negativos
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
+    "Factor Capitalización": (1+0.026)**((256/360)*12), # Factor de ajuste, por defecto 1
+    "Días lag Ajuste base": 0, # Usualmente es -10 con CER o -5 con UVA
+    "Días lag Ajuste": 0,
+    "Fechas de cupón": ['31/08/2027'], # Lista de fechas como ejemplo
     "Amortización": None,
     "Callable": False , # Es binario True or False
     "Tipo de Call": None,
@@ -711,61 +746,6 @@ T30J7 = {
     "Días lag Ajuste": 0,
     "Fechas de cupón": ['30/06/2027'], # Lista de fechas como ejemplo
     "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None  # Precio Call
-}
-TO26 = {
-    "Nombre Security": "Bono del Tesoro Nacional en Pesos a tasa fija 2026 Vto 17 10 2026",
-    "Código": "TO26",
-    "ISIN": "ARARGE4502K0",
-    "Calificación": "CCC-",
-    "País": "Argentina",
-    "Clasificación": "Soberano",
-    "Industria": "Soberano ARS Tasa Fija",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "17/10/2016",
-    "Vencimiento": "17/10/2026",
-    "Fecha Primer Cupón": None,
-    "Cupón / Spread": 15.5, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1, # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": 0, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": 0,
-    "Fechas de cupón": [
-    "17/04/2017",
-    "17/10/2017",
-    "17/04/2018",
-    "17/10/2018",
-    "17/04/2019",
-    "17/10/2019",
-    "17/04/2020",
-    "17/10/2020",
-    "17/04/2021",
-    "17/10/2021",
-    "17/04/2022",
-    "17/10/2022",
-    "17/04/2023",
-    "17/10/2023",
-    "17/04/2024",
-    "17/10/2024",
-    "17/04/2025",
-    "17/10/2025",
-    "17/04/2026",
-    "17/10/2026"], # Lista de fechas como ejemplo
     "Callable": False , # Es binario True or False
     "Tipo de Call": None,
     "Fecha Call": None,
@@ -1010,82 +990,10 @@ D30A6 = {
     "Fecha Call": None,
     "Precio Call": None  # Precio Call
 }
-D30O6 = {
-    "Nombre Security": "Bono del Tesoro Vinculado al Dólar Vto 30 10 2026",
-    "Código": "D30O6",
-    "ISIN": "D30O6",
-    "Calificación": "CCC-",
-    "País": "Argentina",
-    "Clasificación": "Soberano",
-    "Industria": "Soberanos Dolar Linked",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "14/08/2026",
-    "Vencimiento": "30/10/2026",
-    "Fecha Primer Cupón": "30/10/2026",
-    "Cupón / Spread": 0., # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "A3500", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -1, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -3,
-    "Fechas de cupón": ["30/10/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None  # Precio Call
-}
-D30N6 = {
-    "Nombre Security": "Bono del Tesoro Vinculado al Dólar Vto 30 11 2026",
-    "Código": "D30N6",
-    "ISIN": "AR0747244991",
-    "Calificación": "CCC-",
-    "País": "Argentina",
-    "Clasificación": "Soberano",
-    "Industria": "Soberanos Dolar Linked",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "15/09/2026",
-    "Vencimiento": "30/11/2026",
-    "Fecha Primer Cupón": "30/11/2026",
-    "Cupón / Spread": 0., # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "A3500", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -1, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -3,
-    "Fechas de cupón": ["30/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None  # Precio Call
-}
 D15E7 = {
     "Nombre Security": "Letra del Tesoro Vinculada al Dólar Cero Cupón Vto 15 01 2027",
     "Código": "D15E7",
-    "ISIN": "PENDIENTE", # CRYL / Aviso de Resultados 29/07/2026
+    "ISIN": "AR0420048891", # CRYL / Aviso de Resultados 29/07/2026
     "Calificación": "CCC-",
     "País": "Argentina",
     "Clasificación": "Soberano",
@@ -1112,6 +1020,43 @@ D15E7 = {
     "Días lag Ajuste base": -3, # → A3500 del 28/07/2026 (T-1 de la licitación) desde emisión 31/07
     "Días lag Ajuste": -3, # pago al A3500 del 3er día hábil previo (textual del llamado)
     "Fechas de cupón": ["15/01/2027"], # Lista de fechas como ejemplo
+    "Amortización": None,
+    "Callable": False , # Es binario True or False
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None,  # Precio Call
+    "Aviso Resultados": """https://www.argentina.gob.ar/noticias/llamado-licitacion-de-instrumentos-del-tesoro-nacional-denominados-en-pesos-y-en-dolares-8"""
+}
+D29E7 = {
+    "Nombre Security": "Letra del Tesoro Vinculada al Dólar Cero Cupón Vto 15 01 2027",
+    "Código": "D29E7",
+    "ISIN": "AR0958559285", # CRYL / Aviso de Resultados 29/07/2026
+    "Calificación": "CCC-",
+    "País": "Argentina",
+    "Clasificación": "Soberano",
+    "Industria": "Soberanos Dolar Linked",
+    "Moneda": "ARS",
+    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
+    "Emisión": "20/11/2026",
+    "Vencimiento": "29/01/2027",
+    "Fecha Primer Cupón": "29/01/2027",
+    "Cupón / Spread": 0., # es un nro flotante
+    "Step-up": False, # Es binario True or False
+    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
+    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
+    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
+    "Convención Base": 360., # 365 o 360
+    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
+    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
+    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
+    "Días Lag índice desde inc": 0, # enteros negativos
+    "Días Lag índice hasta inc": 0, # enteros negativos
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": "A3500", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
+    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
+    "Días lag Ajuste base": -3, # → A3500 del 28/07/2026 (T-1 de la licitación) desde emisión 31/07
+    "Días lag Ajuste": -3, # pago al A3500 del 3er día hábil previo (textual del llamado)
+    "Fechas de cupón": ["29/01/2027"], # Lista de fechas como ejemplo
     "Amortización": None,
     "Callable": False , # Es binario True or False
     "Tipo de Call": None,
@@ -1156,6 +1101,42 @@ TMVE8 = {
     "Precio Call": None,  # Precio Call
     "Aviso Resultados": """https://www.argentina.gob.ar/noticias/llamado-licitacion-de-instrumentos-del-tesoro-nacional-denominados-en-pesos-y-en-dolares-8"""
 }
+D12M7 = {
+    "Nombre Security": "Bono del Tesoro Vinculado al Dólar Vto 12 03 2027",
+    "Código": "D12M7",
+    "ISIN": "D12M7",
+    "Calificación": "CCC-",
+    "País": "Argentina",
+    "Clasificación": "Soberano",
+    "Industria": "Soberanos Dolar Linked",
+    "Moneda": "ARS",
+    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
+    "Emisión": "30/11/2026",
+    "Vencimiento": "12/03/2027",
+    "Fecha Primer Cupón": "12/03/2027",
+    "Cupón / Spread": 0., # es un nro flotante
+    "Step-up": False, # Es binario True or False
+    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
+    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
+    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
+    "Convención Base": 360., # 365 o 360
+    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
+    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
+    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
+    "Días Lag índice desde inc": 0, # enteros negativos
+    "Días Lag índice hasta inc": 0, # enteros negativos
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": "A3500", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
+    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
+    "Días lag Ajuste base": -1, # Usualmente es -10 con CER o -5 con UVA
+    "Días lag Ajuste": -3,
+    "Fechas de cupón": ["12/03/2027"], # Lista de fechas como ejemplo
+    "Amortización": None,
+    "Callable": False , # Es binario True or False
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None  # Precio Call
+}
 D31M7 = {
     "Nombre Security": "Bono del Tesoro Vinculado al Dólar Vto 31 03 2027",
     "Código": "D31M7",
@@ -1186,6 +1167,42 @@ D31M7 = {
     "Días lag Ajuste base": -1, # Usualmente es -10 con CER o -5 con UVA
     "Días lag Ajuste": -3,
     "Fechas de cupón": ["31/03/2027"], # Lista de fechas como ejemplo
+    "Amortización": None,
+    "Callable": False , # Es binario True or False
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None  # Precio Call
+}
+D10Y7 = {
+    "Nombre Security": "Bono del Tesoro Vinculado al Dólar Vto 10 05 2027",
+    "Código": "D10Y7",
+    "ISIN": "D10Y7",
+    "Calificación": "CCC-",
+    "País": "Argentina",
+    "Clasificación": "Soberano",
+    "Industria": "Soberanos Dolar Linked",
+    "Moneda": "ARS",
+    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
+    "Emisión": "30/11/2026",
+    "Vencimiento": "10/05/2027",
+    "Fecha Primer Cupón": "10/05/2027",
+    "Cupón / Spread": 0., # es un nro flotante
+    "Step-up": False, # Es binario True or False
+    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
+    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
+    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
+    "Convención Base": 360., # 365 o 360
+    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
+    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
+    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
+    "Días Lag índice desde inc": 0, # enteros negativos
+    "Días Lag índice hasta inc": 0, # enteros negativos
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": "A3500", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
+    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
+    "Días lag Ajuste base": -1, # Usualmente es -10 con CER o -5 con UVA
+    "Días lag Ajuste": -3,
+    "Fechas de cupón": ["10/05/2027"], # Lista de fechas como ejemplo
     "Amortización": None,
     "Callable": False , # Es binario True or False
     "Tipo de Call": None,
@@ -1300,78 +1317,6 @@ TZVD8 = {
     "Fecha Call": None,
     "Precio Call": None  # Precio Call
 }
-X30N6 = {
-    "Nombre Security": "Letra del Tesoro Nacional en Pesos Ajustada por CER a dto Vto 30 11 2026",
-    "Código": "X30N6",
-    "ISIN": "AR0933792183",
-    "Calificación": "CCC-",
-    "País": "Argentina",
-    "Clasificación": "Soberano",
-    "Industria": "Soberano Inflación",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "15/12/2025",
-    "Vencimiento": "30/11/2026",
-    "Fecha Primer Cupón": "30/11/2026",
-    "Cupón / Spread": 0, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 0., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "CER", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -10, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -10,
-    "Fechas de cupón": ["30/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None  # Precio Call
-}
-X30N6j = {
-    "Nombre Security": "Letra del Tesoro Nacional en Pesos Ajustada por CER a dto Vto 30 11 2026",
-    "Código": "X30N6",
-    "ISIN": "AR0933792183",
-    "Calificación": "CCC-",
-    "País": "Argentina",
-    "Clasificación": "Soberano",
-    "Industria": "Soberano Inflación Proyectado",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "15/12/2025",
-    "Vencimiento": "30/11/2026",
-    "Fecha Primer Cupón": "30/11/2026",
-    "Cupón / Spread": 0, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 0., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "CER PROYECTADO", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -10, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -10,
-    "Fechas de cupón": ["30/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None  # Precio Call
-}
 X29E7 = {
     "Nombre Security": "Letra del Tesoro Nacional en Pesos Ajustada por CER a dto Vto 29 01 2027",
     "Código": "X29E7",
@@ -1438,78 +1383,6 @@ X29E7j = {
     "Días lag Ajuste base": -10, # Usualmente es -10 con CER o -5 con UVA
     "Días lag Ajuste": -10,
     "Fechas de cupón": ["29/01/2027"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None  # Precio Call
-}
-TZXO6 = {
-    "Nombre Security": "Bonos del Tesoro Nacional en Pesos 0 cupon con Ajuste CER Vto 31 10 2026",
-    "Código": "TZXO6",
-    "ISIN": "AR0881212424",
-    "Calificación": "CCC-",
-    "País": "Argentina",
-    "Clasificación": "Soberano",
-    "Industria": "Soberano ARS Tasa Fija",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "31/10/2024",
-    "Vencimiento": "31/10/2026",
-    "Fecha Primer Cupón": "31/10/2026",
-    "Cupón / Spread": 0, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "CER", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -10, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -10,
-    "Fechas de cupón": ["31/10/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None  # Precio Call
-}
-TZXO6j = {
-    "Nombre Security": "Bonos del Tesoro Nacional en Pesos 0 cupon con Ajuste CER Vto 31 10 2026",
-    "Código": "TZXO6",
-    "ISIN": "AR0881212424",
-    "Calificación": "CCC-",
-    "País": "Argentina",
-    "Clasificación": "Soberano",
-    "Industria": "Soberano Inflación Proyectado",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "31/10/2024",
-    "Vencimiento": "31/10/2026",
-    "Fecha Primer Cupón": "31/10/2026",
-    "Cupón / Spread": 0, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "CER PROYECTADO", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -10, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -10,
-    "Fechas de cupón": ["31/10/2026"], # Lista de fechas como ejemplo
     "Amortización": None,
     "Callable": False , # Es binario True or False
     "Tipo de Call": None,
@@ -1870,78 +1743,6 @@ TZXM9j = {
     "Días lag Ajuste base": -10, # Usualmente es -10 con CER o -5 con UVA
     "Días lag Ajuste": -10,
     "Fechas de cupón": ["31/03/2029"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None  # Precio Call
-}
-TZXD6 = {
-    "Nombre Security": "Bonos del Tesoro en Pesos Ajustado por CER Cero Cupon Vto. 15 12 2026",
-    "Código": "TZXD6",
-    "ISIN": "AR0465304779",
-    "Calificación": "CCC-",
-    "País": "Argentina",
-    "Clasificación": "Soberano",
-    "Industria": "Soberano Inflación",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "15/03/2024",
-    "Vencimiento": "15/12/2026",
-    "Fecha Primer Cupón": "15/12/2026",
-    "Cupón / Spread": 0, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "CER", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -10, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -10,
-    "Fechas de cupón": ["15/12/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None  # Precio Call
-}
-TZXD6j = {
-    "Nombre Security": "Bonos del Tesoro en Pesos Ajustado por CER Cero Cupon Vto. 15 12 2026",
-    "Código": "TZXD6",
-    "ISIN": "AR0465304779",
-    "Calificación": "CCC-",
-    "País": "Argentina",
-    "Clasificación": "Soberano",
-    "Industria": "Soberano Inflación Proyectado",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "15/03/2024",
-    "Vencimiento": "15/12/2026",
-    "Fecha Primer Cupón": "15/12/2026",
-    "Cupón / Spread": 0, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "CER PROYECTADO", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -10, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -10,
-    "Fechas de cupón": ["15/12/2026"], # Lista de fechas como ejemplo
     "Amortización": None,
     "Callable": False , # Es binario True or False
     "Tipo de Call": None,
@@ -5840,6 +5641,45 @@ BYY3C = {
     "Comentarios": "Hard Dollar pagadera en USD en el exterior (CCL/cable). Tasa fija 3,00% n.a. simple (NO capitaliza); intereses y capital en un único pago al vencimiento (05/12/2027). Solo Rescate por Razones Impositivas (a la par). Sin call operativo.",
     "Aviso Resultados": "https://www.cnv.gov.ar/SitioWeb/Empresas/Empresa/30500001735",
     "Suplemento Prospecto": "https://www.cnv.gov.ar/SitioWeb/Empresas/Empresa/30500001735"
+}
+BF48C = {
+    "Nombre Security": "ON BBVA Clase 48 Vto 24 01 2028",
+    "Código": "BF48C",
+    "ISIN": "AR0751637247",
+    "Calificación": "AAA(arg)",
+    "País": "Argentina",
+    "Clasificación": "Corporativo Hard Dolar",
+    "Industria": "Financials",
+    "Moneda": "USD",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "24/07/2026",
+    "Vencimiento": "24/01/2028",
+    "Fecha Primer Cupón": "24/01/2027",
+    "Cupón / Spread": 3.75,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 2.,
+    "Convención fechas de pago": "Regular",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "FIJA",
+    "Index": None,
+    "Días Lag índice desde inc": 0,
+    "Días Lag índice hasta inc": 0,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": ["24/01/2027", "24/07/2027", "24/01/2028"],
+    "Amortización": None,
+    "Callable": False,
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None,
+    "Comentarios": "ON Clase 48 BBVA. Tasa fija 3,75% n.a., Actual/365, plazo 18 meses. UNICA de la tanda que paga EN EL EXTERIOR: el Suplemento dice que todos los pagos se realizan en USD en el exterior, mediante transferencia a una cuenta en dolares abierta en el Estado de Nueva York a nombre de Caja de Valores como depositaria del certificado global. De ahi la clasificacion cable (Hard Dolar, Moneda USD, sufijo C) y no MEP. VN emitido US$42.074.070; 38 ofertas por US$42.080.004. Precio de emision 100%. Bullet. Duration informada 1,48 anos. Calificacion AAA(arg) de FIX SCR (escala de largo plazo, por el plazo de 18 meses). Colocada en conjunto con las Clases 49 y 50 bajo un tope conjunto de US$20MM ampliable a US$200MM. Sin call del emisor ni put del tenedor; solo rescate total por razones impositivas al 100% mas intereses devengados.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/ddff2a50-6a15-4227-a208-8b9da1e2a677",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/ba52c804-7f77-4ac7-8a4d-0b2552e2d791"
 }
 PLC5C = {
     "Nombre Security": "ON Pluspetrol S.A. Clase V Vto 18 05 2031 C",
@@ -10921,6 +10761,45 @@ VSCYC = {
     "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/59cc5f5f-80ee-4226-8b7c-1ac3626d56c2",
     "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/3dba6091-4c91-4fac-b36a-c14191f95724"
 }
+VBC6C = {
+    "Nombre Security": "ON Banco de Valores Clase 6 Vto 04 06 2028",
+    "Código": "VBC6C",
+    "ISIN": "AR0207396398",
+    "Calificación": "AA+(arg)",
+    "País": "Argentina",
+    "Clasificación": "Corporativo Hard Dolar",
+    "Industria": "Financials",
+    "Moneda": "USD",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "04/12/2026",
+    "Vencimiento": "04/06/2028",
+    "Fecha Primer Cupón": "04/06/2027",
+    "Cupón / Spread": 5.5,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 2.,
+    "Convención fechas de pago": "Regular",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "FIJA",
+    "Index": None,
+    "Días Lag índice desde inc": 0,
+    "Días Lag índice hasta inc": 0,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": ["04/06/2027", "04/12/2027", "04/06/2028"],
+    "Amortización": None,
+    "Callable": False,
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None,
+    "Comentarios": "ON Clase 6 Banco de Valores. Tasa fija 5,50% n.a., Actual/365, plazo 18 meses. CABLE: denominadas, integradas y pagaderas en USD EN EL EXTERIOR (el Suplemento lo dice textual, dolar cable), por transferencia a la cuenta en dolares abierta en el Estado de Nueva York de titularidad de Caja de Valores como depositaria del certificado global. De ahi la clasificacion Hard Dolar, Moneda USD y sufijo C, frente a la Clase 5 que es MEP. Tiene su propia definicion de Dia Habil Clase 6, que suma los feriados bancarios de Nueva York. VN emitido US$9.994.328; 40 ofertas por US$10.009.328, 39 adjudicadas. Precio de emision 100%. Bullet. Emision y liquidacion 04/12/2026, un dia despues que la Clase 5, por el aviso rectificatorio del 01/12/2026. Duration informada 17,57 meses, TIR proyectada 5,57%. Calificacion AA+(arg) de FIX SCR del 30/11/2026 (escala de largo plazo, por el plazo de 18 meses). Monto minimo de suscripcion y unidad minima de negociacion V/N US$1.100 y multiplos de US$1. Sin call del emisor ni put del tenedor; solo rescate total por razones impositivas al 100% mas intereses devengados y Montos Adicionales. Programa Global de hasta US$150.000.000, sin calificacion propia.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/7413a44f-c91b-44a7-9cf0-e33939771f84",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/cc04a69d-8629-4fdd-b6af-42b530a14654"
+}
 RAC8C = {
     "Nombre Security": "ON Raghsa S.A. Clase 8 Vto 04 08 2036",
     "Código": "RAC8C",
@@ -12772,47 +12651,6 @@ BPCVO = {
     "Aviso Resultados": """""",
     "Suplemento Prospecto": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9772%2FMP%20A3%2DANU%2D%20ON%20BANCO%20DE%20GALICIA%20CLASE%20XXIX%20%2D%20Suplemento%2008%2D08%2D25%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9772&p=true&ga=1"""
 }
-BYCWD = {
-    "Nombre Security": "ON Banco Galicia Clase XXX Vto 30 11 2026",
-    "Código": "BYCWD",
-    "ISIN": "AR0098652693",
-    "Calificación": "A1+(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo Hard Dolar MEP",
-    "Industria": "Financials",
-    "Moneda": "USB",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "14/11/2025",
-    "Vencimiento": "30/11/2026",
-    "Fecha Primer Cupón": "14/05/2026",
-    "Cupón / Spread": 6., # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -3, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -3,
-    "Fechas de cupón": ["14/05/2026",
-                        "30/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Quote Price Convention": "DIRTY",
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None,  # Precio Call
-    "Comentarios": "",
-    "Aviso Resultados": """https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/ESZGRgHk3gRDj1EHJIAr22EBYwwBZURYkzTMD2cY1PtneA""",
-    "Suplemento Prospecto": """https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/EYK7xUmj5K1HpuLddoV20SkBQZ3XLRvkwsx5OhgN2IQqVw"""
-}
 BYCXD = {
     "Nombre Security": "ON Banco Galicia Clase XXX Vto 30 12 2026",
     "Código": "BYCXD",
@@ -12937,6 +12775,45 @@ XMC1D = {
     "Comentarios": "",
     "Aviso Resultados": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9378%2FMPMAE%2DRES%2DON%20MINERA%20EXAR%20CLASE%201%2DAviso%20de%20Resultados%2007%2D11%2D24%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9378&p=true&ga=1""",
     "Suplemento Prospecto": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9378%2FMPMAE%2DANU%2DON%20MINERA%20EXAR%20CLASE%201%20%2D%20Suplemento%2031%2D10%2D24%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9378&p=true&ga=1"""
+}
+XMC3D = {
+    "Nombre Security": "ON Minera Exar Clase III Vto 10 12 2029",
+    "Código": "XMC3D",
+    "ISIN": "AR0119374020",
+    "Calificación": "AA+(arg)",
+    "País": "Argentina",
+    "Clasificación": "Corporativo Hard Dolar MEP",
+    "Industria": "Materials",
+    "Moneda": "USB",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "10/12/2026",
+    "Vencimiento": "10/12/2029",
+    "Fecha Primer Cupón": "10/06/2027",
+    "Cupón / Spread": 8.,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 2.,
+    "Convención fechas de pago": "Regular",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "FIJA",
+    "Index": None,
+    "Días Lag índice desde inc": 0,
+    "Días Lag índice hasta inc": 0,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": ["10/06/2027", "10/12/2027", "10/06/2028", "10/12/2028", "10/06/2029", "10/12/2029"],
+    "Amortización": None,
+    "Callable": True,
+    "Tipo de Call": "Call total o parcial a opción de la emisora durante los ultimos 90 dias corridos previos al vencimiento, a la par",
+    "Fecha Call": "11/09/2029",
+    "Precio Call": 1.,
+    "Comentarios": "ON Clase III Minera Exar S.A. (CUIT 30-70966758-7, litio, Jujuy). Tasa fija 8,00% n.a., Actual/365, plazo 36 meses. Hard dollar MEP: el Suplemento dice textual que los pagos se hacen en Dolares Estadounidenses en la Republica Argentina (dolar mep) y que la integracion debe ser en USD en Argentina, no admitiendose pesos ni dolares en cuentas del exterior. VN emitido US$50.075.864 sobre un tramo base de US$30MM ampliable a US$75MM; 5.286 ofertas por US$50.212.154, factor de prorrateo N/A. Precio de emision 100%, TIR 8% TNA. Bullet. Duration informada 2,60 anos. CALL: texto literal del Suplemento: 'La Emisora tendra derecho a rescatar anticipadamente, a su sola opcion, la totalidad o una parte de las Obligaciones Negociables que se encuentren en circulacion en cualquier momento, durante los ultimos noventa (90) dias corridos anteriores a la Fecha de Vencimiento, a un precio de rescate de capital igual al 100% del valor nominal (mas los intereses devengados y no pagados...)'. Notificacion previa de entre 10 y 30 Dias Habiles; rescate parcial a prorrata. Primera fecha ejercible 11/09/2029 (10/12/2029 menos 90 dias corridos), que NO coincide con ninguna fecha de cupon. Sin put. Ademas rescate total por razones impositivas al valor nominal mas devengados, solo en una Fecha de Pago de Intereses, con aviso de 30 a 60 dias. Calificaciones de la clase, ambas del 02/12/2026 e informadas por aviso complementario (no estan en el Suplemento): AA+(arg) perspectiva estable de FIX SCR y AA.ar perspectiva estable de Moody's Local AR; se cargo la de FIX por consistencia con el resto de la base. Denominacion minima y unidad minima de negociacion US$1; monto minimo de suscripcion US$100. Tramo no competitivo hasta US$50.000. Destino de fondos: 100% a capital de trabajo en Argentina. La Emisora requirio y obtuvo autorizacion de la NDRC de China para emitir (control accionario chino), y el Suplemento marca como factor de riesgo que esa autorizacion podria no mantenerse vigente. Hermana en circulacion: ON Clase I (XMC1D, ISIN AR0778941762), tasa fija 8,00% n.a. emitida el 11/11/2024 por VN US$50.000.000, vto 11/11/2027, amortizacion en dos cuotas del 50% (11/05/2027 y 11/11/2027); en noviembre 2026 Exar recompro US$3,1MM de esa clase (6,2% del residual) y los mantiene en cartera propia.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/2cd6df86-b39c-4cc5-8edb-ea6f125c705a",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/1ed2c7d4-3420-48e6-bf8f-a072f5153d38"
 }
 GOC4D = {
     "Nombre Security": "ON Generacion del Litoral S.A. Clase IV Vto 28 04 2029",
@@ -14450,6 +14327,162 @@ BF45D = {
     "Aviso Resultados": "https://lt.mydplr.com/465db1018e7a987bef2ac063414a1d90-fd388f880eeed95f651bb714f572f2c5",
     "Suplemento Prospecto": "https://lt.mydplr.com/681daf448e360f7d64c95871238e7708-fd388f880eeed95f651bb714f572f2c5"
 }
+BF51D = {
+    "Nombre Security": "ON BBVA Clase 51 Vto 26 02 2028",
+    "Código": "BF51D",
+    "ISIN": "AR0879115209",
+    "Calificación": "raAAA",
+    "País": "Argentina",
+    "Clasificación": "Corporativo Hard Dolar MEP",
+    "Industria": "Financials",
+    "Moneda": "USB",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "26/11/2026",
+    "Vencimiento": "26/02/2028",
+    "Fecha Primer Cupón": "26/05/2027",
+    "Cupón / Spread": 4.75,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 2.,
+    "Convención fechas de pago": "Personalizado",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "FIJA",
+    "Index": None,
+    "Días Lag índice desde inc": 0,
+    "Días Lag índice hasta inc": 0,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": ["26/05/2027", "26/11/2027", "26/02/2028"],
+    "Amortización": None,
+    "Callable": False,
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None,
+    "Comentarios": "ON Clase 51 BBVA. Tasa fija 4,75% n.a., Actual/365. Hard dollar MEP: pagos de capital e intereses en USD en la Republica Argentina, ley argentina. VN emitido US$50.497.286 (sobre un maximo de US$20MM ampliable a US$80MM). Integracion en efectivo en USD en Argentina y/o en especie con ON Clase 39 (BF39D, ISIN AR0914780439, vto 05/12/2026) a relacion de canje US$1,0278 de Clase 51 por cada US$1 de Clase 39. Intereses a los 6, 12 y 15 meses desde la Fecha de Emision y Liquidacion: el ultimo periodo es corto (3 meses), de ahi el cronograma personalizado. Bullet. Sin call del emisor ni put del tenedor; solo rescate total por razones impositivas al 100% de capital mas intereses devengados y Montos Adicionales. Monto minimo de suscripcion y unidad minima de negociacion V/N US$1.200 y multiplos de US$1. Programa Global de hasta US$1.000.000.000 calificado AAA(arg) por FIX; la Clase 51 recibio raAAA de S&P Global Ratings Argentina el 19/11/2026 (maximo grado de su escala nacional), informada por aviso complementario del 20/11/2026 y no en el Suplemento. Ofertas recibidas: 497 por V/N US$50.947.308. Duration informada 1,24 anos.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/c2d885f8-58d3-4162-81a6-d0e3a226b04e",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/be00352c-ef45-42d0-afd8-b2b87283494b"
+}
+BF49D = {
+    "Nombre Security": "ON BBVA Clase 49 Vto 24 07 2027",
+    "Código": "BF49D",
+    "ISIN": "AR0705166111",
+    "Calificación": "A1+(arg)",
+    "País": "Argentina",
+    "Clasificación": "Corporativo Hard Dolar MEP",
+    "Industria": "Financials",
+    "Moneda": "USB",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "24/07/2026",
+    "Vencimiento": "24/07/2027",
+    "Fecha Primer Cupón": "24/01/2027",
+    "Cupón / Spread": 3.25,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 2.,
+    "Convención fechas de pago": "Regular",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "FIJA",
+    "Index": None,
+    "Días Lag índice desde inc": 0,
+    "Días Lag índice hasta inc": 0,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": ["24/01/2027", "24/07/2027"],
+    "Amortización": None,
+    "Callable": False,
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None,
+    "Comentarios": "ON Clase 49 BBVA. Tasa fija 3,25% n.a., Actual/365, plazo 12 meses. Hard dollar MEP: pagos en USD en la Republica Argentina via Caja de Valores local. VN emitido US$34.323.771; 443 ofertas por US$38.011.055. De ese VN, US$33.387.654 se integraron en efectivo y US$936.117 en especie con ON Clase 37 a una relacion de canje de US$1,0265 de Clase 49 por cada US$1 de Clase 37. Precio de emision 100%. Bullet. Duration informada 1,00 ano. Calificacion A1+(arg) de FIX SCR (escala de corto plazo, por el plazo de 12 meses). Colocada en conjunto con las Clases 48 y 50 bajo un tope conjunto de US$20MM ampliable a US$200MM. Sin call del emisor ni put del tenedor; solo rescate total por razones impositivas al 100% mas intereses devengados.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/ddff2a50-6a15-4227-a208-8b9da1e2a677",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/ba52c804-7f77-4ac7-8a4d-0b2552e2d791"
+}
+BF50D = {
+    "Nombre Security": "ON BBVA Clase 50 Vto 24 07 2028",
+    "Código": "BF50D", 
+    "ISIN": "AR0379091751",
+    "Calificación": "AAA(arg)",
+    "País": "Argentina",
+    "Clasificación": "Corporativo Hard Dolar MEP",
+    "Industria": "Financials",
+    "Moneda": "USB",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "24/07/2026",
+    "Vencimiento": "24/07/2028",
+    "Fecha Primer Cupón": "24/01/2027",
+    "Cupón / Spread": 5.,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 2.,
+    "Convención fechas de pago": "Regular",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "FIJA",
+    "Index": None,
+    "Días Lag índice desde inc": 0,
+    "Días Lag índice hasta inc": 0,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": ["24/01/2027", "24/07/2027", "24/01/2028", "24/07/2028"],
+    "Amortización": None,
+    "Callable": False,
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None,
+    "Comentarios": "ON Clase 50 BBVA. Tasa fija 5,00% n.a., Actual/365, plazo 24 meses. Hard dollar MEP: pagos en USD en la Republica Argentina via Caja de Valores local. VN emitido US$58.729.484; 675 ofertas por US$60.151.937. De ese VN, US$56.701.099 se integraron en efectivo y US$2.028.385 en especie con ON Clase 37 a una relacion de canje de US$1,0265 de Clase 50 por cada US$1 de Clase 37. Precio de emision 100%. Bullet. Duration informada 1,93 anos. Calificacion AAA(arg) de FIX SCR. Colocada en conjunto con las Clases 48 y 49 bajo un tope conjunto de US$20MM ampliable a US$200MM. El 03/11/2026 BBVA publico un hecho relevante de modificacion del plan de afectacion de fondos de esta clase (no altera los terminos del titulo). Sin call del emisor ni put del tenedor; solo rescate total por razones impositivas al 100% mas intereses devengados.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/ddff2a50-6a15-4227-a208-8b9da1e2a677",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/ba52c804-7f77-4ac7-8a4d-0b2552e2d791"
+}
+BF51D = {
+    "Nombre Security": "ON BBVA Clase 51 Vto 26 02 2028",
+    "Código": "BF51D",
+    "ISIN": "AR0879115209",
+    "Calificación": None,
+    "País": "Argentina",
+    "Clasificación": "Corporativo Hard Dolar MEP",
+    "Industria": "Financials",
+    "Moneda": "USB",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "26/11/2026",
+    "Vencimiento": "26/02/2028",
+    "Fecha Primer Cupón": "26/05/2027",
+    "Cupón / Spread": 4.75,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 2.,
+    "Convención fechas de pago": "Personalizado",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "FIJA",
+    "Index": None,
+    "Días Lag índice desde inc": 0,
+    "Días Lag índice hasta inc": 0,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": ["26/05/2027", "26/11/2027", "26/02/2028"],
+    "Amortización": None,
+    "Callable": False,
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None,
+    "Comentarios": "ON Clase 51 BBVA. Tasa fija 4,75% n.a., Actual/365. Hard dollar MEP: pagos de capital e intereses en USD en la Republica Argentina, ley argentina. VN emitido US$50.497.286 (sobre un maximo de US$20MM ampliable a US$80MM). Integracion en efectivo en USD en Argentina y/o en especie con ON Clase 39 (BF39D, ISIN AR0914780439, vto 05/12/2026) a relacion de canje US$1,0278 de Clase 51 por cada US$1 de Clase 39. Intereses a los 6, 12 y 15 meses desde la Fecha de Emision y Liquidacion: el ultimo periodo es corto (3 meses), de ahi el cronograma personalizado. Bullet. Sin call del emisor ni put del tenedor; solo rescate total por razones impositivas al 100% de capital mas intereses devengados y Montos Adicionales. Monto minimo de suscripcion y unidad minima de negociacion V/N US$1.200 y multiplos de US$1. Programa Global de hasta US$1.000.000.000 calificado AAA(arg) por FIX; la calificacion de la Clase 51 la otorga S&P Global Ratings Argentina y no figura en el Suplemento.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/c2d885f8-58d3-4162-81a6-d0e3a226b04e",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/be00352c-ef45-42d0-afd8-b2b87283494b"
+}
 CICBD = {
     "Nombre Security": "ON CNH Industrial Capital Arg SA Clase 11 Vto. 09 02 2029",
     "Código": "CICBD",
@@ -14718,61 +14751,6 @@ Negociables, en cualquier momento a partir del sexto mes anterior a la Fecha de 
 101%/ sobre el valor nominal, en caso de corresponder, deberá adicionarse los intereses devengados y no pagados calculados hasta la fecha de rescate. """,
     "Aviso Resultados": "https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9420%2FMPMAE%2DRES%2DON%20PLAZA%20LOGISTICA%20CLASE%2015%20Aviso%20de%20resultado%2003%2D12%2D2024%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9420&p=true&ga=1",
     "Suplemento de Prospecto": "https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9420%2FMPMAE%2DANU%2DON%20PLAZA%20LOGISTICA%20CLASE%2015%20Suplmento%20de%20Precio%2027%2D11%2D2024%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9420&p=true&ga=1"
-}
-DNC3D = {
-    "Nombre Security": "ON EDENOR S.A. Clase 2 Vto. 22 11 2026",
-    "Código": "DNC3D",
-    "ISIN": "AR0140482933",
-    "Calificación": "A(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo Hard Dolar MEP",
-    "Industria": "Energy",
-    "Moneda": "USB",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "07/03/2024",
-    "Vencimiento": "22/11/2026",
-    "Fecha Primer Cupón": "22/05/2024",
-    "Cupón / Spread": 9.75, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": -7, # enteros negativos
-    "Días Lag índice hasta inc": -7, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": None, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": None,
-    "Fechas de cupón": ["22/05/2024",
-                        "22/11/2024",
-                        "22/05/2025",
-                        "22/11/2025",
-                        "22/05/2026",
-                        "22/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Quote Price Convention": "DIRTY",
-    "Callable": True , # Es binario True or False
-    "Tipo de Call": "Call total o parcial a opción de la sociedad a partir de la emisión",
-    "Fecha Call": "07/03/2024",
-    "Precio Call": {"m1 hasta 31/12/2024": 1.012188, "01/01/2025 en adelante": 1.00},
-    "Comentarios": """En cualquier momento, con un preaviso no inferior a 10 días hábiles ni superior a
-20 días hábiles a los tenedores de Obligaciones Negociables Clase 3, Edenor podrá
-rescatar, en todo o en parte, de las clases de las Obligaciones Negociables Clase
-3. Estos rescates se realizarán: a) un precio equivalente al 101,2188%/ del capital
-pendiente de pago en caso de que la Emisora decida realizar el rescate entre la
-Fecha de Emisión y Liquidación hasta 31 de diciembre de 2024; y b) al 100%/ del
-capital pendiente de pago, en caso de que la Emisora decida realizar el recate luego
-del plazo antes indicado y hasta la Fecha de Vencimiento de la respectiva clase de
-las Obligaciones Negociables; en todos los casos juntos con los intereses
-devengados y no pagados y los Montos Adicionales, si los hubiera, hasta la fecha
-de rescate exclusive. """,
-    "Aviso Resultados": "https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/EfqTQuCQAAVGjP_nnyNAwtkBoFtjOA7wXY1AJT9AioKcHA",
-    "Suplemento de Prospecto": "https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8988%2FMPMAE%2DANU%2DON%20EDENOR%20CLASE%203%20%2D4%20%20Suplemento%2022%2D02%2D2024%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8988&p=true&ga=1"
 }
 DNC5D = {
     "Nombre Security": "ON EDENOR S.A. Clase 5 Vto. 05 08 2028",
@@ -15797,56 +15775,6 @@ HJCHD = {
     "Aviso Resultados": "https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9494%2FMPMAE%2DRES%2DON%20JOHN%20DEERE%20CREDIT%20CF%20CLASE%2016%2DAviso%20de%20Resultados%2015%2D01%2D25%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9494&p=true&ga=1",
     "Suplemento de Prospecto": "https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9494%2FMPMAE%2DANU%2DON%20JOHN%20DEERE%20CREDIT%20CF%20CLASE%2016%2DSuplemento%20de%20Prospecto%2008%2D01%2D25%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9494&p=true&ga=1"
 }
-HBCDD = {
-    "Nombre Security": "ON Banco Hipotecario Clase XII Vto 20 11 2026",
-    "Código": "HBCDD",
-    "ISIN": "AR0151686091",
-    "Calificación": "AA-(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo Hard Dolar MEP",
-    "Industria": "Financials",
-    "Moneda": "USB",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "20/11/2025",
-    "Vencimiento": "20/11/2026",
-    "Fecha Primer Cupón": "20/05/2026",
-    "Cupón / Spread": 6., # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": -7, # enteros negativos
-    "Días Lag índice hasta inc": -7, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": None, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": None,
-    "Fechas de cupón": ["20/05/2026",
-                        "20/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Quote Price Convention": "DIRTY",
-    "Callable": True,  # Es binario True or False
-    "Tipo de Call": "Call total a opción de la sociedad a partir del mes 9 desde la emisión",
-    "Fecha Call": "22/08/2026",
-    "Precio Call": {"m9 en adelante": 1.00},
-    "Comentarios": """Con sujeción al cumplimiento de todas las leyes y regulaciones pertinentes, mediante notificación
-irrevocable efectuada a los Tenedores de Obligaciones Negociables a través de la publicación de un aviso
-en la AIF y por el plazo de tres (3) Días Hábiles en un diario de amplia circulación en la Argentina, y en el
-Boletín Diario de la BCBA, o en el medio electrónico de los mercados de valores en donde negocien las
-Obligaciones Negociables que lo reemplace, con una antelación no menor a treinta (30) Días Hábiles ni
-mayor a sesenta (60) Días Hábiles anteriores a la fecha de dicho rescate, la Compañía podrá rescatar las
-Obligaciones Negociables en forma total y no parcial, dentro de los noventa (90) días anteriores a la Fecha
-de Vencimiento. Las Obligaciones Negociables se rescatarán por un importe equivalente al 100% del valor
-nominal residual de las Obligaciones Negociables rescatadas, más los intereses devengados sobre los
-mismos a la fecha del rescate. No se aplicará penalidad o comisión por rescate anticipado.""",
-    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/6591ae9b-792d-4cd3-9b06-0c994f36bec9#",
-    "Suplemento de Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/63ee8d6a-7ce5-449c-be15-78f9173b24d9#"
-}
 HBCFO = {
     "Nombre Security": "ON Banco Hipotecario Clase XIV Vto 23 02 2027",
     "Código": "HBCFO",
@@ -16179,6 +16107,45 @@ SBC4D = {
     "Aviso Resultados": "",
     "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/9abafbb3-f907-4f89-8cbd-009ee88caa50"
 }
+ETC1D = {
+    "Nombre Security": "ON Transener Clase 1 Vto 09 12 2029",
+    "Código": "ETC1D",
+    "ISIN": "AR0224080538",
+    "Calificación": "AA+(arg)",
+    "País": "Argentina",
+    "Clasificación": "Corporativo Hard Dolar MEP",
+    "Industria": "Utilities",
+    "Moneda": "USB",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "09/12/2026",
+    "Vencimiento": "09/12/2029",
+    "Fecha Primer Cupón": "09/06/2027",
+    "Cupón / Spread": 7.25,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 2.,
+    "Convención fechas de pago": "Regular",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "FIJA",
+    "Index": None,
+    "Días Lag índice desde inc": 0,
+    "Días Lag índice hasta inc": 0,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": ["09/06/2027", "09/12/2027", "09/06/2028", "09/12/2028", "09/06/2029", "09/12/2029"],
+    "Amortización": None,
+    "Callable": True,
+    "Tipo de Call": "Call total o parcial a opción de la sociedad desde los 6 meses previos al vencimiento, a la par",
+    "Fecha Call": "09/06/2029",
+    "Precio Call": 1.,
+    "Comentarios": "ON Clase 1 Transener (Compania de Transporte de Energia Electrica en Alta Tension TRANSENER S.A., CUIT 30-66314877-6). PRIMERA emision de ON del emisor: a la fecha del Suplemento la Sociedad no registraba obligaciones negociables en circulacion, solo e-cheqs y facturas de credito electronicas. Tasa fija 7,25% n.a., Actual/365, plazo 36 meses. Hard dollar MEP: denominadas, integradas y pagaderas en Dolares EN ARGENTINA via Caja de Valores, ley argentina. VN emitido US$74.126.103 sobre un tramo base de US$30MM ampliable a US$150MM; 3.177 ofertas por US$77.225.557, 3.098 adjudicadas, factor de prorrateo 100%. Precio de emision 100%. Bullet. Duration informada 2,75 anos. Calificacion AA+(arg) con perspectiva estable de FIX SCR del 30/11/2026; el Programa (hasta US$300.000.000) no tiene calificacion propia. CALL: texto literal del Suplemento: 'la Emisora podra rescatar a su sola opcion, de forma total o parcial, las Obligaciones Negociables, en o desde la fecha en que se cumplan seis (6) meses previos a la Fecha de Vencimiento, previa notificacion con al menos 10 Dias Habiles... al valor nominal con mas los intereses devengados y cualquier monto adeudado e impago'. En caso de rescate parcial la seleccion es a prorrata entre tenedores. Primera fecha ejercible 09/06/2029, que coincide con la quinta Fecha de Pago de Intereses. Sin put: las ON no son rescatables a opcion de los tenedores. Ademas hay rescate total por razones impositivas al 100% mas devengados, solo ejercible en una Fecha de Pago de Intereses y con aviso de 15 dias, condicionado a que los Montos Adicionales afecten al menos el 20% de las ON. Denominacion minima US$1; unidad minima de negociacion y monto minimo de suscripcion US$100 y multiplos de US$1. Si la Sociedad no tuviera acceso a Dolares por restriccion legal, a su sola opcion paga entregando titulos publicos en Dolares cuyo precio de venta equivalga al monto adeudado, o por cualquier otra forma licita. Los Avisos Complementarios N1 (01/12/2026) y N2 (02/12/2026) solo incorporan colocadores (Banco Provincia de Buenos Aires y Latin Securities): no modifican terminos del titulo.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/475497c1-f5da-47a3-afc2-d0a081116244",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/f8ff9d07-7c43-4328-8fd2-fc684286c61c"
+}
 PECGD = {
     "Nombre Security": "ON Petrolera Aconcagua Energía S.A. Clase XV Vto 28 10 2028",
     "Código": "PECGD",
@@ -16221,47 +16188,6 @@ PECGD = {
     "Comentarios": "",
     "Aviso Resultados": "https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9364%2FMPMAE%2DRES%2DON%20PETROLERA%20ACONCAGUA%20ENERGIA%20CLASE%2015%20y%2016%2DAviso%20de%20Resultado%2024%2D10%2D24%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9364&p=true&ga=1",
     "Suplemento de Prospecto": "https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9364%2FMPMAE%2DANU%2DON%20PETROLERA%20ACONCAGUA%20ENERGIA%20CLASE%2015%20y%2016%2DSuplemento%2017%2D10%2D24%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9364&p=true&ga=1"
-}
-YFCKD = {
-    "Nombre Security": "ON YPF LUZ Clase XIX Vto. 22 11 2026",
-    "Código": "YFCKD",
-    "ISIN": "AR0015491712",
-    "Calificación": "AAA(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo Hard Dolar MEP",
-    "Industria": "Energy",
-    "Moneda": "USB",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "22/11/2024",
-    "Vencimiento": "22/11/2026",
-    "Fecha Primer Cupón": "22/08/2025",
-    "Cupón / Spread": 5.25, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 4., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
-    "Convención Base": 360., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -3, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -3,
-    "Fechas de cupón": ["22/08/2025", "22/11/2025", "22/02/2026",
-    "22/05/2026", "22/08/2026", "22/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Quote Price Convention": "DIRTY",
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None,  # Precio Call
-    "Comentarios": "",
-    "Aviso Resultados": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9396%2FMPMAE%2DRES%2DON%20EF%20YPF%20ENERGIA%20ELECTRICA%20Clase%20XIX%20y%20XX%2DAviso%20de%20Resultado%2020%2D11%2D24%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9396&p=true&ga=1""",
-    "Suplemento Prospecto": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9396%2FMPMAE%2DANU%2DON%20EF%20YPF%20ENERGIA%20ELECTRICA%20Clase%20XIX%20y%20XX%20Suplemento%2012%2D11%2D2024%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F9396&p=true&ga=1"""
 }
 YM35D = {
     "Nombre Security": "ON YPF S.A. Clase XXXV Vto 27 02 2027",
@@ -17324,46 +17250,6 @@ AFCTD = {
     "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/bb69ec78-57bc-4936-a32c-90d05a52a8db",
     "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/7aa37056-2741-49e4-a02a-030294bfc086"
 }
-PVC3D = {
-    "Nombre Security": "ON Banco de la Provincia de Buenos Aires Clase III Vto. 25 11 2026",
-    "Código": "PVC3D",
-    "ISIN": "AR0853280342",
-    "Calificación": "A1+(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo Hard Dolar MEP",
-    "Industria": "Financials",
-    "Moneda": "USB",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "25/11/2025",
-    "Vencimiento": "25/11/2026",
-    "Fecha Primer Cupón": "25/05/2026",
-    "Cupón / Spread": 6.50, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 2., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -3, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -3,
-    "Fechas de cupón": ["25/05/2026", "25/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Quote Price Convention": "DIRTY",
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None,  # Precio Call
-    "Comentarios": "",
-    "Aviso Resultados": "https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/ETf9kshXTWVMjtGnvRfj7FwBWYkyDbs5TkKc1yUAYNMOuw",
-    "Suplemento de Prospecto": "https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/EY3zU0TZgrJKu9xXI7XUqnQBD1qjtk0VbTmxDZg1vfrXxw"
-}
 HJCLD = {
     "Nombre Security": "ON John Deere Credit Compañía Financiera S.A. Clase XX Vto 08 12 2028",
     "Código": "HJCLD",
@@ -17895,6 +17781,54 @@ Obligaciones Negociables Clase XII. """,
     "Aviso Resultados": """https://aif2.cnv.gov.ar/presentations/publicview/fc6a0649-5ddd-41b9-8ebc-7ad627b4f7aa""",
     "Suplemento Prospecto": """https://aif2.cnv.gov.ar/presentations/publicview/12da65c4-809d-4ab6-a4b8-627f4a41c8be""",
 }
+CACED = {
+    "Nombre Security": "ON Capex S.A. Clase XIII Vto 18 11 2030",
+    "Código": "CACED",
+    "ISIN": "AR0388712082",
+    "Calificación": None,
+    "País": "Argentina",
+    "Clasificación": "Corporativo Hard Dolar MEP",
+    "Industria": "Energy",
+    "Moneda": "USB",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "18/11/2026",
+    "Vencimiento": "18/11/2030",
+    "Fecha Primer Cupón": "18/05/2027",
+    "Cupón / Spread": 8.,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 2.,
+    "Convención fechas de pago": "Regular",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "FIJA",
+    "Index": None,
+    "Días Lag índice desde inc": 0,
+    "Días Lag índice hasta inc": 0,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": [
+        "18/05/2027",
+        "18/11/2027",
+        "18/05/2028",
+        "18/11/2028",
+        "18/05/2029",
+        "18/11/2029",
+        "18/05/2030",
+        "18/11/2030",
+    ],
+    "Amortización": None,
+    "Callable": True,
+    "Tipo de Call": "Call TOTAL a opción de la emisora desde el mes 12 con prima decreciente: 102% desde 19/11/2027, 101% desde 19/05/2028, 100% desde 19/11/2029; el rescate PARCIAL recién se habilita desde el mes 36, al 100%",
+    "Fecha Call": "19/11/2027",
+    "Precio Call": {"19/11/2027": 1.02, "19/05/2028": 1.01, "19/11/2029": 1.},
+    "Comentarios": "Emitida en el marco del Programa Global de hasta US$1.000.000.000 autorizado por Resolución CNV RESFC-2022-21941-APN-DIR#CNV del 07/09/2022; prospecto del Programa del 04/08/2026. CLASE XIII = CLASE 13: el MAE la lista como CACEO ('ON. CAPEX S.A. CLASE XIII'), de ahí el ticker CACED por la letra D de MEP; la letra intermedia del código no es derivable (Clase X=A, XI=B, XII=D, XIII=E, saltea la C). Obligaciones simples, no subordinadas, con GARANTÍA COMÚN y sin garantía de terceros. Base Actual/365 textual del suplemento, citada dos veces ('los intereses se computarán en base a los días corridos sobre un año de 365 días'). RESCATE A OPCIÓN DE LA EMISORA, con dos regímenes distintos según sea total o parcial: (a) TOTAL, en cualquier momento a partir de cumplidos los 12 meses, al 102% del capital pendiente si se ejerce entre el 19/11/2027 y el 18/05/2028 inclusive, al 101% entre el 19/05/2028 y el 18/11/2029 inclusive, y al 100% desde el 19/11/2029 hasta el día anterior al vencimiento, en todos los casos más intereses devengados e impagos y cualquier monto adeudado, con notificación de no menos de 10 Días Hábiles; (b) PARCIAL, recién a partir del mes 36 (inclusive), siempre al 100% del capital, a prorrata entre los tenedores. Se cargan los tramos del call total en Precio Call, que es el régimen económicamente relevante; la restricción de que el parcial sólo corre desde el mes 36 queda documentada acá. Los tenedores NO tienen opción de rescate: el suplemento dice que las ON no serán rescatables a opción de sus tenedores ni podrán solicitar su adquisición antes del vencimiento. Rescate por Razones Impositivas: total y no parcial, sólo en una fecha de pago de intereses; no se carga. CALIFICACIÓN PENDIENTE: el suplemento dice que el Programa no tiene calificación y que las ON Clase XIII contarán con una calificación de FIX SCR a ser informada mediante aviso complementario; ni el suplemento ni el Aviso de Resultados la informan. VN emitido US$105.950.798 sobre US$106.253.809 ofertados en 4.178 ofertas (4.141 adjudicadas); factor de prorrateo 100%; se usó el tramo ampliable (ofrecido US$50 M, ampliable a US$677.107.026). Tasa Aplicable 8,00% n.a. con TIR informada de 8,16% n.a. (es la equivalente efectiva anual de 8% nominal semestral a precio 100%, no un descuento sobre la par). Duration informada 3,5 años. Denominadas, suscriptas, integradas y pagaderas en Dólares en Argentina (MEP); ley argentina. El Aviso de Resultados es complementario del Suplemento del 12/11/2026, su Adenda del 13/11/2026 y los Avisos Complementarios N°1 (12/11) y N°2 (13/11).",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/4fda64ee-2a93-4e81-98ee-b7b93caf5f84",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/849cb048-388d-47cb-b152-26c6784f6a5c"
+}
 OT42D = {
     "Nombre Security": "ON Oiltanking Ebytem Clase 1 S2 Vto. 17 01 2030",
     "Código": "OT42D",
@@ -18035,6 +17969,45 @@ TTCED = {
     "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/3395dbc5-f52e-459a-a60a-e8cfa4a0a837",
     "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/74d79ae5-33d0-45b3-9990-9654ef86dbd5"
 }
+VBC5D = {
+    "Nombre Security": "ON Banco de Valores Clase 5 Vto 03 12 2027",
+    "Código": "VBC5D",
+    "ISIN": "AR0216636826",
+    "Calificación": "A1+(arg)",
+    "País": "Argentina",
+    "Clasificación": "Corporativo Hard Dolar MEP",
+    "Industria": "Financials",
+    "Moneda": "USB",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "03/12/2026",
+    "Vencimiento": "03/12/2027",
+    "Fecha Primer Cupón": "03/06/2027",
+    "Cupón / Spread": 4.49,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 2.,
+    "Convención fechas de pago": "Regular",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "FIJA",
+    "Index": None,
+    "Días Lag índice desde inc": 0,
+    "Días Lag índice hasta inc": 0,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": ["03/06/2027", "03/12/2027"],
+    "Amortización": None,
+    "Callable": False,
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None,
+    "Comentarios": "ON Clase 5 Banco de Valores. Tasa fija 4,49% n.a., Actual/365, plazo 12 meses. Hard dollar MEP: denominadas, integradas y pagaderas en USD EN EL PAIS (el Suplemento lo dice textual, dolar mep), pagos via Caja de Valores local. VN emitido US$19.969.323 sobre un tramo base conjunto con la Clase 6 de US$20MM ampliable a US$30MM; 183 ofertas por US$34.599.348, 87 adjudicadas. Precio de emision 100%. Bullet. Duration informada 11,87 meses, TIR proyectada 4,54%. Calificacion A1+(arg) de FIX SCR del 30/11/2026 (escala de corto plazo, por el plazo de 12 meses). Monto minimo de suscripcion y unidad minima de negociacion V/N US$1.100 y multiplos de US$1 (la unidad minima se fijo en US$1.100 por el aviso rectificatorio del 01/12/2026). Sin call del emisor ni put del tenedor: el Suplemento dice expresamente que no podran ser rescatadas a opcion de la Emisora con anterioridad al vencimiento; solo rescate total por razones impositivas al 100% mas intereses devengados y Montos Adicionales. Programa Global de hasta US$150.000.000, sin calificacion propia.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/7413a44f-c91b-44a7-9cf0-e33939771f84",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/cc04a69d-8629-4fdd-b6af-42b530a14654"
+}
 TLCVD = {
     "Nombre Security": "ON Telecom Argentina S.A. Clase 29 Vto 29 05 2027",
     "Código": "TLCVD",
@@ -18168,6 +18141,52 @@ RC5CD = {
     "Comentarios": "Rescate opcional (pto 18 supl.): desde la fecha en que se cumplan 3 meses previos al vencimiento, total o parcial (pro rata), previa notif. >=10 dias habiles, al valor nominal mas intereses devengados e impagos. Tax call estandar NO cargado.",
     "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/f11913f7-9a50-4fd5-bf0f-06e3e38110ec",
     "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/9f73d020-5fc9-4300-84d7-b4dc75b9fe69",
+}
+RC7CD = {
+    "Nombre Security": "ON Arcor S.A.I.C. Clase 7 Vto 05 10 2029",
+    "Código": "RC7CD",
+    "ISIN": "AR0939227226",
+    "Calificación": "AAA.ar",
+    "País": "Argentina",
+    "Clasificación": "Corporativo Hard Dolar MEP",
+    "Industria": "Consumer Staples",
+    "Moneda": "USB",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "05/10/2026",
+    "Vencimiento": "05/10/2029",
+    "Fecha Primer Cupón": "05/04/2027",
+    "Cupón / Spread": 5.69,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 2.,
+    "Convención fechas de pago": "Regular",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "FIJA",
+    "Index": None,
+    "Días Lag índice desde inc": 0,
+    "Días Lag índice hasta inc": 0,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": [
+        "05/04/2027",
+        "05/10/2027",
+        "05/04/2028",
+        "05/10/2028",
+        "05/04/2029",
+        "05/10/2029",
+    ],
+    "Amortización": None,
+    "Callable": True,
+    "Tipo de Call": "Call total o parcial a opción de la emisora desde los 3 meses previos al vencimiento, al valor nominal",
+    "Fecha Call": "05/07/2029",
+    "Precio Call": 1.,
+    "Comentarios": "Emisión bajo el Régimen de Emisor Frecuente (Sección VI, Cap. V, Tít. II Normas CNV); Registro de Emisor Frecuente N° 19. Integrable en efectivo (Dólar MEP, en la Argentina) y/o en especie mediante la entrega de Obligaciones Negociables Elegibles a la Relación de Canje: las ON Clase 2 (CVSA 58915, ticker A3/BCBA RC2CD, ISIN AR0004792187). Base Actual/365 textual del suplemento (punto 15). Rescate opcional: total o parcial a sola opción de la Emisora, en o desde la fecha en que se cumplan TRES MESES previos al vencimiento (05/07/2029), al valor nominal más intereses devengados y cualquier monto impago, con notificación de 10 a 20 Días Hábiles; rescate parcial a prorrata. Es un clean-up call sin prima. Rescate por razones impositivas (común a ambas clases): no se carga. Calificación AAA.ar de Moody's Argentina, perspectiva Estable (escala nacional de Moody's, NO la escala (arg) de FIX). VN emitido US$ 43.370.436 sobre US$ 85.298.390 ofertados en 1.992 órdenes (sobresuscripción >1,9x), sin prorrateo; máximo conjunto con la Clase 8 de US$ 40 M ampliable a US$ 80 M. Valor nominal unitario y unidad mínima de negociación US$ 1. Duration informada 2,80 años. Ley argentina. El Aviso de Resultados es un PDF escaneado: los datos se extrajeron por OCR.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/af65799c-b2bc-4046-98cf-7b52150609d4",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/73abc343-c077-4741-a009-04c13f32ca52"
 }
 RC2CD = {
     "Nombre Security": "ON ARCOR S.A.I.C Clase 2 Vto 06 10 2026",
@@ -19132,6 +19151,50 @@ VMC1D = {
     "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/0031074c-6496-4d2a-9fa5-aaee02a3cb5b",
     "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/06a84ea4-55d4-40e7-9a7a-294f8b497d0b"
 }
+STCID = {
+    "Nombre Security": "ON Grupo ST S.A. Clase 17 Vto 03 11 2027",
+    "Código": "STCID",
+    "ISIN": "AR0724241150",
+    "Calificación": "A1(arg)",
+    "País": "Argentina",
+    "Clasificación": "Corporativo Hard Dolar MEP",
+    "Industria": "Financials",
+    "Moneda": "USB",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "30/10/2026",
+    "Vencimiento": "03/11/2027",
+    "Fecha Primer Cupón": "30/01/2027",
+    "Cupón / Spread": 6.5,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 4.,
+    "Convención fechas de pago": "Personalizado",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "FIJA",
+    "Index": None,
+    "Días Lag índice desde inc": 0,
+    "Días Lag índice hasta inc": 0,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": [
+        "30/01/2027",
+        "30/04/2027",
+        "30/07/2027",
+        "03/11/2027",
+    ],
+    "Amortización": None,
+    "Callable": False,
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None,
+    "Comentarios": "PLAZO DE 369 DÍAS, NO 12 MESES: el último período de devengamiento es IRREGULAR. La emisión es el 30/10/2026 y los tres primeros cupones caen el 30 de cada trimestre (92, 90 y 91 días), pero el vencimiento es el 03/11/2027 y el último período dura 96 días. Con 'Regular' el motor back-generaría desde el 03/11/2027 (03/08, 03/05, 03/02) y erraría las cuatro fechas: de ahí 'Personalizado'. Base Actual/365 textual del suplemento (dos veces). RESCATE: el único previsto es el Rescate por cuestiones impositivas, total y no parcial; los términos y condiciones NO contemplan rescate a opción de la Emisora ni de los tenedores (el factor de riesgo 'La Sociedad podría rescatar las Nuevas Obligaciones Negociables en forma total' se refiere a ese tax call). No se carga. Integrable (i) en efectivo en Dólares en Argentina y/o (ii) en especie mediante la entrega de las ON Clase 14 a relación de canje 1:1 (Clase 14: VN US$11.783.694, emitidas 18/02/2026, tasa fija 8,25%, vto 18/02/2027, código A3 STCFO, CVSA 59186, ISIN AR0633927196). Intereses devengados y no pagados de la Clase 14 reconocidos a los que integraron en especie: US$0,0165 por cada US$1 de VN. Contraprestación en Pesos: $8,8893 por cada US$1 de VN adjudicado e integrado en especie, calculada al A3500 del 28/10/2026 de $1.538,4739. CALIFICACIÓN DOBLE: FIX SCR (afiliada a Fitch) asignó A1(arg) por informe del 26/10/2026 — es la que se carga, por estar en la escala (arg) de la casa — y Moody's Local Argentina asignó ML A-1.ar en moneda extranjera por informe del 23/10/2026. Ambas son de CORTO plazo. VN emitido US$6.108.085 (US$5.035.485 en efectivo y US$1.072.600 en especie) sobre US$6.108.085 ofertados en 132 órdenes adjudicadas (120 en efectivo, 12 en especie); factor de prorrateo N/A, se adjudicó la totalidad. Monto máximo conjunto con la Clase 18: US$5.000.000 ampliable al máximo disponible del Programa (US$250 M), de modo que se usó el tramo ampliable. Duration informada 11,84 meses. ON simples, no subordinadas, con GARANTÍA COMÚN y sin garantía de terceros. Denominada y pagadera en Dólares Estadounidenses en Argentina (MEP); ley argentina, con jurisdicción del Tribunal de Arbitraje General de la BCBA (el inversor puede optar por los tribunales judiciales). Agente de Cálculo: la propia Emisora. ATENCIÓN FISCAL: el suplemento advierte que la Clase 17 NO cumple los requisitos del Decreto 621/2021 (por no estar denominada en moneda nacional), a diferencia de la Clase 18 que sí los cumple.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/a87bc92e-8944-4925-a79e-d36a22a85ee1",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/e0aec152-bef9-4e3e-82c4-146c2c3557ab"
+}
 VSCRD = {
     "Nombre Security": "ON Vista Oil & Gas Argentina S.A.U. Clase XXVI Vto 10 10 2031",
     "Código": "VSCRD",
@@ -19530,6 +19593,42 @@ M30A7 = {
     "Fecha Call": None,
     "Precio Call": None  # Precio Call
 }
+M10Y7 = {
+    "Nombre Security": "Bono del Tesoro Nacional en Pesos TAMAR Vto 10 05 2027",
+    "Código": "M10Y7",
+    "ISIN": "M10Y7",
+    "Calificación": "CCC-",
+    "País": "Argentina",
+    "Clasificación": "Soberano",
+    "Industria": "Soberano ARS TAMAR",
+    "Moneda": "ARS",
+    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
+    "Emisión": "30/11/2026",
+    "Vencimiento": "10/05/2027",
+    "Fecha Primer Cupón": None,
+    "Cupón / Spread": 4., # es un nro flotante
+    "Step-up": False, # Es binario True or False
+    "Frecuencia de pago de cupón anual": 0., # entero ej semianual = 2, trimestral = 4
+    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
+    "Convención de devengamiento": "ISMA-30", # Actual, ISMA-30, NASD-30
+    "Convención Base": 360., # 365 o 360
+    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
+    "Tipo Tasa Interés": "VARIABLE_CAP", # FIJA o VARIABLE o VARIABLE_CAP(para tamar)
+    "Index": "TAMAR", # Badlar o el que sea hasta ahora solo se implementó badlar
+    "Días Lag índice desde inc": -10, # enteros negativos
+    "Días Lag índice hasta inc": -10, # enteros negativos
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
+    "Factor Capitalización": 1, # Factor de ajuste, por defecto 1
+    "Días lag Ajuste base": 0, # Usualmente es -10 con CER o -5 con UVA
+    "Días lag Ajuste": 0,
+    "Fechas de cupón": ['10/05/2027'], # Lista de fechas como ejemplo
+    "Amortización": None,
+    "Callable": False , # Es binario True or False
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None  # Precio Call
+}
 TML27 = {
     "Nombre Security": "Bono del Tesoro Nacional en Pesos TAMAR Vto 30 07 2027",
     "Código": "TML27",
@@ -19760,6 +19859,52 @@ RC6CO = {
     "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/f11913f7-9a50-4fd5-bf0f-06e3e38110ec",
     "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/9f73d020-5fc9-4300-84d7-b4dc75b9fe69",
 }
+RC8CO = {
+    "Nombre Security": "ON Arcor S.A.I.C. Clase 8 Vto 05 04 2028",
+    "Código": "RC8CO",
+    "ISIN": "AR0965588467",
+    "Calificación": "AAA.ar",
+    "País": "Argentina",
+    "Clasificación": "Corporativo TAMAR",
+    "Industria": "Consumer Staples",
+    "Moneda": "ARS",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "05/10/2026",
+    "Vencimiento": "05/04/2028",
+    "Fecha Primer Cupón": "05/01/2027",
+    "Cupón / Spread": 4.95,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 4.,
+    "Convención fechas de pago": "Regular",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "VARIABLE",
+    "Index": "TAMAR",
+    "Días Lag índice desde inc": -8,
+    "Días Lag índice hasta inc": -8,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": [
+        "05/01/2027",
+        "05/04/2027",
+        "05/07/2027",
+        "05/10/2027",
+        "05/01/2028",
+        "05/04/2028",
+    ],
+    "Amortización": None,
+    "Callable": False,
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None,
+    "Comentarios": "Emisión bajo el Régimen de Emisor Frecuente (Sección VI, Cap. V, Tít. II Normas CNV); Registro de Emisor Frecuente N° 19. LAG -8, NO -7: la Tasa de Referencia es el promedio aritmético simple de la Tasa TAMAR Privada (plazo fijo en Pesos > $1.000 M, bancos privados, 30-35 días, boletín estadístico BCRA) durante el período que se inicia el OCTAVO Día Hábil anterior al inicio de cada Período de Devengamiento y finaliza el OCTAVO Día Hábil anterior a su finalización. Es un desvío del default -7 de la casa, textual del suplemento (punto 11). Tasa sustituta prevista si el BCRA suspende la publicación. Margen Aplicable 4,95%, no podía ser inferior a 0,00%. Base Actual/365 textual del suplemento (punto 13). Rescate: la Clase 8 NO tiene rescate opcional a opción de la emisora (los términos particulares 1 a 16 no lo incluyen; sólo aplica el rescate por razones impositivas común); no se carga. Calificación AAA.ar de Moody's Argentina, perspectiva Estable (escala nacional de Moody's, NO la escala (arg) de FIX). VN emitido $55.408.498.875 sobre $168.475.000.974 ofertados en 331 órdenes (sobresuscripción >3x), sin prorrateo. Duration informada 1,27 años. Ley argentina. El Aviso de Resultados es un PDF escaneado: los datos se extrajeron por OCR.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/af65799c-b2bc-4046-98cf-7b52150609d4",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/73abc343-c077-4741-a009-04c13f32ca52"
+}
 NZC1O = {
     "Nombre Security": "Título de Deuda Banco de la Nación Argentina Clase 1 Vto 11 05 2027",
     "Código": "NZC1O",
@@ -19847,48 +19992,6 @@ NZC4O = {
     "Comentarios": "No podrán ser rescatados total o parcialmente a opción de la Emisora con anterioridad a su vencimiento.",
     "Aviso Resultados": "https://macrosecurities.cmail19.com/t/j-l-ydujhdid-hykjnkity-r/",
     "Suplemento Prospecto": "https://bna.com.ar/Downloads/Home_TitulosDeDeuda_Suplemento%20de%20prospecto%20firmado.pdf"
-}
-SXC5O = {
-    "Nombre Security": "ON Mercado Pago Servicios de Procesamiento S.R.L. Clase 5 Vto 18 11 2026",
-    "Código": "SXC5O",
-    "ISIN": "AR0029606974",
-    "Calificación": "A1+(arg)",                 # corto plazo (6 meses)
-    "País": "Argentina",
-    "Clasificación": "Corporativo TAMAR",
-    "Industria": "Financials / Fintech",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1.,
-    "Emisión": "18/05/2026",
-    "Vencimiento": "18/11/2026",
-    "Fecha Primer Cupón": "18/08/2026",
-    "Cupón / Spread": 2.50,                      # margen de corte sobre TAMAR (Aviso)
-    "Step-up": False,
-    "Frecuencia de pago de cupón anual": 4.,     # trimestral
-    "Convención fechas de pago": "Regular",
-    "Convención de devengamiento": "Actual",
-    "Convención Base": 365.,
-    "Tipo de Amortización": "BULLET",
-    "Tipo Tasa Interés": "VARIABLE",
-    "Index": "TAMAR",
-    "Días Lag índice desde inc": -7,
-    "Días Lag índice hasta inc": -7,
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None,
-    "Factor Capitalización": 1.,
-    "Días lag Ajuste base": None,
-    "Días lag Ajuste": None,
-    "Fechas de cupón": [
-        "18/08/2026",
-        "18/11/2026",
-    ],
-    "Amortización": None,
-    "Callable": False,
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None,
-    "Comentarios": "Tasa variable = promedio Tasa TAMAR Privada + Margen Aplicable (2,50% n.a.), lag -7. Suplemento: 'las ON no podrán ser rescatadas total o parcialmente a opción de la Emisora con anterioridad a su vencimiento'. Solo tax call.",
-    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/bf59ced6-514c-451e-94c5-2f6cd516cd69",
-    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/c1243eda-e7ae-43ac-b5eb-fd953ae233b6"
 }
 SXC6O = {
     "Nombre Security": "ON Mercado Pago Servicios de Procesamiento S.R.L. Clase 6 Vto 18 05 2027",
@@ -19978,6 +20081,45 @@ SXC8O = {
     "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/bcfedf2b-ab15-4097-9643-00b338cf1c83",
     "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/1f99a4df-9a5f-46c1-b7e1-e1f15c546431"
 }
+SXC9O = {
+    "Nombre Security": "ON Mercado Pago Serv Proc Clase 9 Vto 03 12 2027",
+    "Código": "SXC9O",
+    "ISIN": "AR0808709130",
+    "Calificación": "A1+(arg)",
+    "País": "Argentina",
+    "Clasificación": "Corporativo TAMAR",
+    "Industria": "Financials",
+    "Moneda": "ARS",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "03/12/2026",
+    "Vencimiento": "03/12/2027",
+    "Fecha Primer Cupón": "03/03/2027",
+    "Cupón / Spread": 4.,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 4.,
+    "Convención fechas de pago": "Regular",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "VARIABLE",
+    "Index": "TAMAR",
+    "Días Lag índice desde inc": -7,
+    "Días Lag índice hasta inc": -7,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": ["03/03/2027", "03/06/2027", "03/09/2027", "03/12/2027"],
+    "Amortización": None,
+    "Callable": False,
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None,
+    "Comentarios": "ON Clase 9 Mercado Pago Servicios de Procesamiento S.R.L. (CUIT 30-71699949-8). Pesos, tasa variable = TAMAR Privada + Margen Aplicable 4,00% n.a., Actual/365, cupon trimestral. Tasa de Referencia: promedio aritmetico simple de la tasa mayorista para plazos fijos de mas de $1.300.000.000 a 30-35 dias de bancos privados publicada por el BCRA, tomada desde el septimo Dia Habil anterior a cada Periodo de Devengamiento hasta el septimo Dia Habil anterior a cada Fecha de Pago de Intereses, incluyendo el primer dia y excluyendo el ultimo. Umbral $1.300MM, no $1.000MM como en los suplementos de mediados de 2026. El Margen Aplicable podia ser negativo y la Tasa de Interes tiene piso en 0,00%. VN emitido $111.507.695.758 sobre un tramo base de $60.000MM ampliable al Monto Maximo Disponible del Programa; 111 ofertas por $121.813.295.758, 95 adjudicadas. Precio de emision 100%. Bullet. TIR informada 30,24%, duration 10,90 meses. Calificaciones: A1+(arg) de FIX SCR y ML A-1.ar de Moody's Local AR, ambas del 27/11/2026; se cargo la de FIX por consistencia con el resto de la base. Monto minimo de suscripcion V/N $100.000; valor nominal unitario $1. Sin call del emisor ni put del tenedor: el Suplemento dice expresamente que no podran ser rescatadas total o parcialmente a opcion de la Emisora con anterioridad a su vencimiento; solo rescate total por razones impositivas. Programa de hasta US$500.000.000 en circulacion, sin calificacion propia. Emisora SRL: obligaciones negociables no convertibles en cuotas sociales.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/2283b070-a042-417c-9791-7656e014c413",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/04f7f66a-00cf-4f02-b9cb-9e9d0c7b4c50"
+}
 BYY1O = {
     "Nombre Security": "ON Banco de Galicia y Buenos Aires S.A. Clase XXXII Serie I Vto 05 06 2027",
     "Código": "BYY1O",
@@ -20021,100 +20163,6 @@ BYY1O = {
     "Comentarios": "Tasa variable = Tasa TAMAR Privada + Margen de Corte (3,25% n.a.). Tasa de Referencia: 7° Día Hábil anterior al inicio del período hasta 7° Día Hábil anterior a la Fecha de Pago (lag -7). Solo Rescate por Razones Impositivas (a la par). Sin call operativo.",
     "Aviso Resultados": "https://www.cnv.gov.ar/SitioWeb/Empresas/Empresa/30500001735",
     "Suplemento Prospecto": "https://www.cnv.gov.ar/SitioWeb/Empresas/Empresa/30500001735"
-}
-T661O = {
-    "Nombre Security": "ON Tarjeta Naranja S.A.U. Clase 66 Serie I Vto. 30 11 2026",
-    "Código": "T661O",
-    "ISIN": "AR0771688576",
-    "Calificación": "A1+(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo TAMAR",
-    "Industria": "Financials",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "26/11/2025",
-    "Vencimiento": "30/11/2026",
-    "Fecha Primer Cupón": "26/02/2026",
-    "Cupón / Spread": 4.50, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 4., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "VARIABLE", # FIJA o VARIABLE
-    "Index": "TAMAR", # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": -7, # enteros negativos
-    "Días Lag índice hasta inc": -7, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": None, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": None,
-    "Fechas de cupón": ["26/02/2026",
-                        "26/05/2026",
-                        "26/08/2026",
-                        "30/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": 1,  # Precio Call
-    "Comentarios": "",
-    "Aviso Resultados": """https://macrosecurities.cmail19.com/t/j-l-ydfjjty-hykjnkity-r/""",
-    "Suplemento Prospecto": """https://aif2.cnv.gov.ar/presentations/publicview/b0ee1fe3-897f-40d9-8581-87aa218fbc77"""
-}
-HBCBO = {
-    "Nombre Security": "ON Banco Hipotecario Clase XI Vto 20 11 2026",
-    "Código": "HBCBO",
-    "ISIN": "AR0299083334",
-    "Calificación": "AA-(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo TAMAR",
-    "Industria": "Financials",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "20/11/2025",
-    "Vencimiento": "20/11/2026",
-    "Fecha Primer Cupón": "20/02/2026",
-    "Cupón / Spread": 3.50, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 4., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "VARIABLE", # FIJA o VARIABLE
-    "Index": "TAMAR", # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": -7, # enteros negativos
-    "Días Lag índice hasta inc": -7, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": None, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": None,
-    "Fechas de cupón": [
-    "20/02/2026",
-    "20/05/2026",
-    "20/08/2026",
-    "20/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": True , # Es binario True or False
-    "Tipo de Call": "Call total a opción de la sociedad a partir del mes 9 desde la emisión",
-    "Fecha Call": "22/08/2026",
-    "Precio Call": {"m9 en adelante": 1.00},
-    "Comentarios": """Con sujeción al cumplimiento de todas las leyes y regulaciones pertinentes, mediante notificación
-irrevocable efectuada a los Tenedores de Obligaciones Negociables a través de la publicación de un aviso
-en la AIF y por el plazo de tres (3) Días Hábiles en un diario de amplia circulación en la Argentina, y en el
-Boletín Diario de la BCBA, o en el medio electrónico de los mercados de valores en donde negocien las
-Obligaciones Negociables que lo reemplace, con una antelación no menor a treinta (30) Días Hábiles ni
-mayor a sesenta (60) Días Hábiles anteriores a la fecha de dicho rescate, la Compañía podrá rescatar las
-Obligaciones Negociables en forma total y no parcial, dentro de los noventa (90) días anteriores a la Fecha
-de Vencimiento. Las Obligaciones Negociables se rescatarán por un importe equivalente al 100% del valor
-nominal residual de las Obligaciones Negociables rescatadas, más los intereses devengados sobre los
-mismos a la fecha del rescate. No se aplicará penalidad o comisión por rescate anticipado.""",
-    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/6591ae9b-792d-4cd3-9b06-0c994f36bec9#",
-    "Suplemento de Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/63ee8d6a-7ce5-449c-be15-78f9173b24d9#"
 }
 HBCEO = {
     "Nombre Security": "ON Banco Hipotecario Clase XIII Vto 23 02 2027",
@@ -20162,91 +20210,6 @@ HBCEO = {
     - **Sin penalidad**: No se aplicará ninguna penalidad, prima o comisión por el rescate anticipado.""",
     "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/660136ad-bfd1-45a9-952f-8712389a3b4b",
     "Suplemento de Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/e556fa00-eec0-4461-b938-76a1c7523f94"
-}
-BDCKO = {
-    "Nombre Security": "ON BACS Clase XIX Vto 16 11 2026",
-    "Código": "BDCKO",
-    "ISIN": "AR0493622127",
-    "Calificación": "A1+(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo TAMAR",
-    "Industria": "Financials",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "14/11/2025",
-    "Vencimiento": "14/11/2026",
-    "Fecha Primer Cupón": "14/02/2026",
-    "Cupón / Spread": 4.50, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 4., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "VARIABLE", # FIJA o VARIABLE
-    "Index": "TAMAR", # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": -7, # enteros negativos
-    "Días Lag índice hasta inc": -7, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": None, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": None,
-    "Fechas de cupón": [
-    "14/02/2026",
-    "14/05/2026",
-    "14/08/2026",
-    "14/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": "",  # Precio Call
-    "Comentarios": "",
-    "Aviso Resultados": "https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/EQcRNaIDL5VFjpSEQ_-VJwUBv1bYe8o4z6LA-VBZPjdA3w",
-    "Suplemento Prospecto": "https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/EU41M1nSlzBEtMqvabJ9W2YB1iiY8MEoM1OPaiN4r8j-Wg",
-}
-PVC4O = {
-    "Nombre Security": "ON Banco de la Provincia de Buenos Aires Clase IV Vto. 25 11 2026",
-    "Código": "PVC4O",
-    "ISIN": "AR0576371758",
-    "Calificación": "A1+(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo TAMAR",
-    "Industria": "Financials",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "25/11/2025",
-    "Vencimiento": "25/11/2026",
-    "Fecha Primer Cupón": "25/02/2026",
-    "Cupón / Spread": 4., # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 4., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "VARIABLE", # FIJA o VARIABLE
-    "Index": "TAMAR", # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": -7, # enteros negativos
-    "Días Lag índice hasta inc": -7, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": None, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": None,
-    "Fechas de cupón": ["25/02/2026",
-                        "25/05/2026",
-                        "25/08/2026",
-                        "25/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": "",  # Precio Call
-    "Comentarios": "",
-    "Aviso Resultados": "https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/ETf9kshXTWVMjtGnvRfj7FwBWYkyDbs5TkKc1yUAYNMOuw",
-    "Suplemento de Prospecto": "https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/EY3zU0TZgrJKu9xXI7XUqnQBD1qjtk0VbTmxDZg1vfrXxw"
 }
 PVC6O = {
     "Nombre Security": "ON Banco Provincia de Buenos Aires Clase VI Vto 08 06 2027",
@@ -20810,49 +20773,6 @@ calculados hasta la fecha de rescate""",
     "Aviso Resultados": """https://aif2.cnv.gov.ar/presentations/publicview/effdca91-75b3-4b27-a989-af6bf4734572""",
     "Suplemento Prospecto": """https://aif2.cnv.gov.ar/presentations/publicview/d4fbf152-a39c-415c-a10c-2f962362b44c""",
 }
-BF38O = {
-    "Nombre Security": "ON Banco BBVA Argentina S.A. Clase 38 Vto. 20 11 2026",
-    "Código": "BF38O",
-    "ISIN": "AR0821226211",
-    "Calificación": "A1+(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo TAMAR",
-    "Industria": "Financials",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "20/11/2025",
-    "Vencimiento": "20/11/2026",
-    "Fecha Primer Cupón": "20/02/2026",
-    "Cupón / Spread": 3.50, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 4., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "VARIABLE", # FIJA o VARIABLE
-    "Index": "TAMAR", # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": -7, # enteros negativos
-    "Días Lag índice hasta inc": -7, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": None, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": None,
-    "Fechas de cupón": [
-    "20/02/2026",
-    "20/05/2026",
-    "20/08/2026",
-    "20/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": "",  # Precio Call
-    "Comentarios": "",
-    "Aviso Resultados": """https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/EbyB612ESYZHtHJIeFxOj4MBmeRXxZ4_VcNoTCF1dMtz7A""",
-    "Suplemento Prospecto": """https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/EUGIjm3H_mVEi0Z9YPuKATABgMx_h0xqPyvmYICHc3ZUVg""",
-}
 BF41O = {
     "Nombre Security": "ON Banco BBVA Argentina S.A. Clase 41 Vto. 04 03 2027",
     "Código": "BF41O",
@@ -21106,6 +21026,50 @@ COC3O = {
     "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/fa981152-e458-421f-bef3-fc34687510e2",
     "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/70eab55a-8d5f-4c78-95b3-1f9a91fb9408"
 }
+STCJO = {
+    "Nombre Security": "ON Grupo ST S.A. Clase 18 Vto 30 10 2027",
+    "Código": "STCJO",
+    "ISIN": "AR0411494187",
+    "Calificación": "A1(arg)",
+    "País": "Argentina",
+    "Clasificación": "Corporativo TAMAR",
+    "Industria": "Financials",
+    "Moneda": "ARS",
+    "Plazo habitual de liquidación: t +": 1.,
+    "Emisión": "30/10/2026",
+    "Vencimiento": "30/10/2027",
+    "Fecha Primer Cupón": "30/01/2027",
+    "Cupón / Spread": 6.,
+    "Step-up": False,
+    "Frecuencia de pago de cupón anual": 4.,
+    "Convención fechas de pago": "Regular",
+    "Convención de devengamiento": "Actual",
+    "Convención Base": 365.,
+    "Tipo de Amortización": "BULLET",
+    "Tipo Tasa Interés": "VARIABLE",
+    "Index": "TAMAR",
+    "Días Lag índice desde inc": -7,
+    "Días Lag índice hasta inc": -7,
+    "Valor Nominal": 100.,
+    "Ajuste sobre Capital": None,
+    "Factor Capitalización": 1.,
+    "Días lag Ajuste base": None,
+    "Días lag Ajuste": None,
+    "Fechas de cupón": [
+        "30/01/2027",
+        "30/04/2027",
+        "30/07/2027",
+        "30/10/2027",
+    ],
+    "Amortización": None,
+    "Callable": False,
+    "Tipo de Call": None,
+    "Fecha Call": None,
+    "Precio Call": None,
+    "Comentarios": "Tasa de Referencia: promedio aritmético simple de la Tasa TAMAR Privada (plazo fijo en Pesos de más de $1.300 millones para bancos privados, 30-35 días, boletín estadístico BCRA) durante el período que se inicia el SÉPTIMO Día Hábil anterior al inicio de cada Período de Devengamiento y finaliza el SÉPTIMO Día Hábil anterior a la Fecha de Pago de Intereses, incluyendo el primer Día Hábil pero excluyendo el último. OJO: el umbral de la TAMAR Privada citado en este suplemento es > $1.300.000.000, distinto del > $1.000.000.000 que citan otros suplementos de la serie (Rowing, Rombo, Taraborelli, Tarjeta Naranja); es la metodología BCRA vigente a la fecha del documento. Tasa sustituta prevista si el BCRA suspende la publicación. Margen de Corte 6,00%; el margen podía ser positivo, cero o NEGATIVO, y si la Tasa de Interés diera negativa se considera 0,00%. Base Actual/365 textual del suplemento. Cronograma regular: emisión 30/10/2026 y cupones trimestrales el 30, con vencimiento a los 12 meses exactos. RESCATE: el único previsto es el Rescate por cuestiones impositivas, total y no parcial; los términos y condiciones NO contemplan rescate a opción de la Emisora ni de los tenedores. No se carga. Integrable (i) en efectivo en Pesos en Argentina y/o (ii) en especie mediante la entrega de las ON Clase 15 y/u ON Clase 16 a relación de canje 1:1 (Clase 15: VN $9.408.800.000, emitidas 18/02/2026, TAMAR + 6,00%, vto 18/02/2027, código A3 STCGO, CVSA 59187, ISIN AR0851033560; Clase 16: VN $9.433.842.000, emitidas 21/04/2026, TAMAR + 4,00%, vto 21/01/2027, código A3 STCHO, CVSA 59357, ISIN AR0209488755). Intereses devengados y no pagados reconocidos a los que integraron en especie: $0,06029 por cada $1 de VN de la Clase 15 y $0,00697 por cada $1 de VN de la Clase 16. CALIFICACIÓN DOBLE: FIX SCR asignó A1(arg) por informe del 26/10/2026 — es la que se carga — y Moody's Local Argentina asignó ML A-1.ar en moneda local de corto plazo por informe del 23/10/2026. VN emitido $17.583.000.000 ($12.218.000.000 en efectivo y $5.365.000.000 en especie, 31% del total) sobre $17.583.000.000 ofertados en 44 órdenes adjudicadas (26 en efectivo, 18 en especie); factor de prorrateo N/A, se adjudicó la totalidad. Monto máximo conjunto con la Clase 17. Duration informada 10,86 meses. ON simples, no subordinadas, con GARANTÍA COMÚN y sin garantía de terceros. Ley argentina, con jurisdicción del Tribunal de Arbitraje General de la BCBA. Agente de Cálculo: la propia Emisora. La Clase 18 SÍ cumple los requisitos del art. 36 de la Ley de ON y del Decreto 621/2021, a diferencia de la Clase 17.",
+    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/a87bc92e-8944-4925-a79e-d36a22a85ee1",
+    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/e0aec152-bef9-4e3e-82c4-146c2c3557ab"
+}
 MIC7O = {
     "Nombre Security": "ON Mirgor S.A.C.I.F.I.A. Clase VII Vto 11 09 2027",
     "Código": "MIC7O",
@@ -21185,49 +21149,6 @@ T671O = {
     "Comentarios": "",
     "Aviso Resultados": "",
     "Suplemento Prospecto": ""
-}
-ICC4O = {
-    "Nombre Security": "ON ICBC (Argentina) S.A.U Clase IV Vto 27 11 2026",
-    "Código": "ICC4O",
-    "ISIN": "AR0245082422",
-    "Calificación": "A1+(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo TAMAR",
-    "Industria": "Financials",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "28/11/2025",
-    "Vencimiento": "27/11/2026",
-    "Fecha Primer Cupón": "28/02/2026",
-    "Cupón / Spread": 3.50, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 4., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "VARIABLE", # FIJA o VARIABLE
-    "Index": "TAMAR", # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": -7, # enteros negativos
-    "Días Lag índice hasta inc": -7, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None, # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": None, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": None,
-    "Fechas de cupón": [
-    "28/02/2026",
-    "28/05/2026",
-    "28/08/2026",
-    "27/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": "",  # Precio Call
-    "Comentarios": "",
-    "Aviso Resultados": """https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/IQAWfVpzS2v0S6740TSa5c_nAdLrr5M5C7bWSm9Y78tpxuo""",
-    "Suplemento Prospecto": """https://mercadoabierto.sharepoint.com/:b:/s/mae-archivos-publicos/IQBHuqzMQar1RK9OZICKD6ugAV5YRR99m8P7OrSKSYCMw5E""",
 }
 ICC5O = {
     "Nombre Security": "ON ICBC (Argentina) S.A.U Clase V Vto 11 03 2027",
@@ -21923,54 +21844,6 @@ RZ9AO = {
     "Aviso Resultados": """https://aif2.cnv.gov.ar/presentations/publicview/7f94443a-8692-4fb1-86c0-1acba6797343#""",
     "Suplemento Prospecto": """https://aif2.cnv.gov.ar/presentations/publicview/0fc478d0-77ac-4419-bbb8-ea8f2fb4f138#"""
 }
-RZAAO = {
-    "Nombre Security": "ON Rizobacter Argentina SA Serie X Clase A 28 11 2026",
-    "Código": "RZAAO",
-    "ISIN": "AR0340557484",
-    "Calificación": "A-(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo Dolar Linked",
-    "Industria": "Agriculture",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "28/11/2024",
-    "Vencimiento": "28/11/2026",
-    "Fecha Primer Cupón": "28/02/2025",
-    "Cupón / Spread": 7.00, # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 4., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "A3500", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -3, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -3,
-    "Fechas de cupón": [
-    "28/02/2025",
-    "28/05/2025",
-    "28/08/2025",
-    "28/11/2025",
-    "28/02/2026",
-    "28/05/2026",
-    "28/08/2026",
-    "28/11/2026"
-], # Lista de fechas como ejemplo
-    "Amortización": False,
-    "Callable": False, # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None,  # Precio Call
-    "Comentarios": "Base promedio A3500 ultimos 3 días habilies y lo mismo de pago",
-    "Aviso Resultados": """https://aif2.cnv.gov.ar/presentations/publicview/e85c04e4-99ca-4b60-b036-cd2e605cfc51#""",
-    "Suplemento Prospecto": """https://aif2.cnv.gov.ar/presentations/publicview/ade3c8f9-719c-4dfc-a487-0cc1fe911096#"""
-}
 TLCFO = {
     "Nombre Security": "ON Telecom Argentina S.A. Clase 14 Vto. 10 02 2028",
     "Código": "TLCFO",
@@ -22326,70 +22199,6 @@ RMS3Preestructurado = {
     "Aviso Resultados": """https://aif2.cnv.gov.ar/presentations/publicview/c10de4b8-a8df-4382-8a4e-1deb4e817e28#""",
     "Suplemento Prospecto": """https://aif2.cnv.gov.ar/presentations/publicview/b1625cc1-918e-4a4c-a5e0-857a3182a064#"""
 }
-GN37O = {
-    "Nombre Security": "ON Genneia S.A. Clase XXXVII Vto 11 11 2026",
-    "Código": "GN37O",
-    "ISIN": "AREMGA5600P1",
-    "Calificación": "AA-(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo Dolar Linked",
-    "Industria": "Energy",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "11/11/2022",
-    "Vencimiento": "11/11/2026",
-    "Fecha Primer Cupón": "11/02/2023",
-    "Cupón / Spread": 0., # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 4., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "AMORTIZABLE", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "A3500", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -3, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -3,
-    "Fechas de cupón": [
-    "11/2/2023",
-    "11/5/2023",
-    "11/8/2023",
-    "11/11/2023",
-    "11/2/2024",
-    "11/5/2024",
-    "11/8/2024",
-    "11/11/2024",
-    "11/2/2025",
-    "11/5/2025",
-    "11/8/2025",
-    "11/11/2025",
-    "11/2/2026",
-    "11/5/2026",
-    "11/8/2026",
-    "11/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": ([0] * 13 + [33.33] * 2 + [33.34]),
-    "Callable": True , # Es binario True or False
-    "Tipo de Call": "Call total a opción de la sociedad a partir del m12 de la emisión",
-    "Fecha Call": "11/11/2023",
-    "Precio Call": {"m12 a m36: 1.02, m37 en adelante: 1.01"},  # Precio Call
-    "Comentarios": """En cualquier momento, la Compañía tendrá el derecho, a su sola opción, de
-                    rescatar las Obligaciones Negociables Clase XXXVII en su totalidad (pero no
-                    en parte), al precio de rescate de capital (más los intereses devengados y
-                    no pagados calculados hasta la fecha de rescate, los Montos Adicionales y
-                    cualquier otra suma adeudada bajo las Obligaciones Negociables Clase
-                    XXXVII) que surge del siguiente detalle:
-                    Desde el mes 12 inclusive contado desde la Fecha de  Emisión y Liquidación
-                    hasta el mes 36 exclusive contado desde la Fecha de Emisión y Liquidación: 102%
-                    Luego del mes 36 inclusive contado desde la Fecha de Emisión y Liquidación y hasta el
-                    día anterior a la Fecha de 101%""",
-    "Aviso Resultados": """https://www.mae.com.ar/descarga/docs/M/GN37O/Y/MPMAE-RES-ON%20GENNEIA%20CLASE%2035%20Adicional%20y%20Clase%2037-%20Aviso%20de%20Resultados%2009-11-22.pdf""",
-    "Suplemento Prospecto": """https://www.mae.com.ar/descarga/docs/M/GN37O/Y/MPMAE-ANU-ON%20EF%20GENNEIA%20reapertura%20CLASE%2035%20y%20Clase%2037%20-%20Suplemento%20de%20Prospecto%2007-11-2022.pdf"""
-}
 CS40O = {
     "Nombre Security": "ON Cresud Serie 26 Clase 40 Vto 21 12 2026",
     "Código": "CS40O",
@@ -22584,71 +22393,6 @@ PNICO = {
                         de Vencimiento: 101%""",
     "Aviso Resultados": """https://www.mae.com.ar/descarga/docs/M/PNICO/Y/MPMAE-RES-ON%20EF%20PAE%20CLASE%2017%20-%20Aviso%20de%20Resultados-03-02-2022.pdf""",
     "Suplemento Prospecto": """https://www.mae.com.ar/descarga/docs/M/PNICO/Y/MPMAE-ANU-ON%20EF%20PAE%20CLASE%2017%20-%20Suplemento%20de%20Precio-01-02-2022.pdf"""
-}
-MSSBO = {
-    "Nombre Security": "ON MSU S.A. Serie XI Vto. 16 11 2026",
-    "Código": "MSSBO",
-    "ISIN": "ARLEDE5600D8",
-    "Calificación": "A+(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo Dolar Linked",
-    "Industria": "Agriculture",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "14/11/2022",
-    "Vencimiento": "14/11/2026",
-    "Fecha Primer Cupón": "14/02/2023",
-    "Cupón / Spread": 0., # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 4., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "AMORTIZABLE", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "A3500", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -3, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -3,
-    "Fechas de cupón": [
-    "14/2/2023",
-    "14/5/2023",
-    "14/8/2023",
-    "14/11/2023",
-    "14/2/2024",
-    "14/5/2024",
-    "14/8/2024",
-    "14/11/2024",
-    "14/2/2025",
-    "14/5/2025",
-    "14/8/2025",
-    "14/11/2025",
-    "14/2/2026",
-    "14/5/2026",
-    "14/8/2026",
-    "14/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": ([0] * 11 + [33.33] + [0] * 3 + [66.67]),
-    "Callable": True , # Es binario True or False
-    "Tipo de Call": "Call total a opción de la sociedad a partir del m19 de la fecha de emisión",
-    "Fecha Call": "14/06/2024",
-    "Precio Call": {"m19 a m30: 1.03, m31 a m40: 1.02, m41 en adelante: 1.01"},  # Precio Call
-    "Comentarios": """la Emisora podrá, a su sola opción, rescatar desde el décimo noveno mes (inclusive) de la Fecha de Emisión y Liquidación las Obligaciones Negociables Serie XI en su
-totalidad, pero no parcialmente, al precio de rescate del capital pendiente de pago que surge del
-siguiente detalle (con más los intereses devengados y no pagados calculados hasta la fecha de
-rescate, los montos adicionales y cualquier otra suma adeudada bajo las Obligaciones Negociables
-Serie XI):
-                Desde el décimo noveno mes (19°) (inclusive) de la Fecha de Emisión y Liquidación hasta el trigésimo (30°)
-                mes (inclusive) desde la Fecha de Emisión y Liquidación: 103%
-                A partir del trigésimo primer (31°) mes (inclusive) desde la Fecha de Emisión y Liquidación hasta el
-                cuadragésimo (40°) mes (inclusive) desde la Fecha de Emisión y Liquidación: 102%
-                Luego del cuadragésimo (40°) mes (exclusive) desde la Fecha de Emisión y Liquidación y hasta el día anterior a la Fecha de Vencimiento de las Obligaciones
-                Negociables Serie XI: 101""",
-    "Aviso Resultados": """https://www.mae.com.ar/descarga/docs/M/MSSBO/Y/MPMAE-RES-ON%20MSU%20%20Serie%20XI%20y%20XII%20-%20Aviso%20de%20resultados%2010-11-2022.pdf""",
-    "Suplemento Prospecto": """https://www.mae.com.ar/descarga/docs/M/MSSBO/Y/MPMAE-ANU-ON%20MSU%20Serie%20XI%20y%20XII%20Suplemento%20de%20Prospecto%204-11-22.pdf"""
 }
 PNJCO = {
     "Nombre Security": "ON Pan American Energy S.L. Clase 18 Vto 07 02 2027",
@@ -23178,45 +22922,6 @@ TLCDO = {
     "Comentarios": "Base promedio A3500 ultimos 3 días habilies y lo mismo de pago",
     "Aviso Resultados": """https://www.mae.com.ar/descarga/docs/M/TLCDO/Y/MPMAE-RES-ON%20TELECOM%20ARGENTINA%20Clases%2012%20y%2013%20%20Aviso%20Resultados%2007-03-22.pdf""",
     "Suplemento Prospecto": """https://www.mae.com.ar/descarga/docs/M/TLCDO/Y/MPMAE-ANU-%20ON%20TELECOM%20Suplemento%20Clases%2012%20y%2013%2003-03-2022.pdf"""
-}
-TLCKO = {
-    "Nombre Security": "ON Telecom Argentina S.A. Clase 19 Vto. 17 11 2026",
-    "Código": "TLCKO",
-    "ISIN": "AR0849737462",
-    "Calificación": "AA+(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo Dolar Linked",
-    "Industria": "Communications",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1., # debe ser un entero
-    "Emisión": "17/11/2023",
-    "Vencimiento": "17/11/2026",
-    "Fecha Primer Cupón": "17/11/2026",
-    "Cupón / Spread": 0., # es un nro flotante
-    "Step-up": False, # Es binario True or False
-    "Frecuencia de pago de cupón anual": 4., # entero ej semianual = 2, trimestral = 4
-    "Convención fechas de pago": "Regular", # "Regular" o "Presonalizado"
-    "Convención de devengamiento": "Actual", # Actual, ISMA-30, NASD-30
-    "Convención Base": 365., # 365 o 360
-    "Tipo de Amortización": "BULLET", # AMORTIZBALE O BULLET
-    "Tipo Tasa Interés": "FIJA", # FIJA o VARIABLE
-    "Index": None, # Badlar o el que sea hasta ahora solo se implementó badlar
-    "Días Lag índice desde inc": 0, # enteros negativos
-    "Días Lag índice hasta inc": 0, # enteros negativos
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "A3500", # None, "CER", "CER PROYECTADO", "A3500, "A3500 PROYECTADO"
-    "Factor Capitalización": 1., # Factor de ajuste, por defecto 1
-    "Días lag Ajuste base": -3, # Usualmente es -10 con CER o -5 con UVA
-    "Días lag Ajuste": -3,
-    "Fechas de cupón": ["17/11/2026"], # Lista de fechas como ejemplo
-    "Amortización": None,
-    "Callable": False , # Es binario True or False
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None,  # Precio Call
-    "Comentarios": "None",
-    "Aviso Resultados": """""",
-    "Suplemento Prospecto": """"""
 }
 YFCAO = {
     "Nombre Security": "ON YPF Energia Electrica S.A. Clase X Vto 03 02 2032",
@@ -26536,47 +26241,6 @@ RB69O = {
     "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/f6853e82-b6ee-4323-af6d-a3acdf39027b",
     "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/3f337fc3-3e89-466e-aff5-6a40f0d292fe"
 }
-SXC7O = {
-    "Nombre Security": "ON Mercado Pago Servicios de Procesamiento S.R.L. Clase 7 Vto 24 11 2026",
-    "Código": "SXC7O",
-    "ISIN": "AR0056720565",
-    "Calificación": "A1+(arg)",
-    "País": "Argentina",
-    "Clasificación": "Corporativo Tasa Fija",
-    "Industria": "Financials",
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1.,
-    "Emisión": "24/08/2026",
-    "Vencimiento": "24/11/2026",
-    "Fecha Primer Cupón": "24/11/2026",
-    "Cupón / Spread": 28.,
-    "Step-up": False,
-    "Frecuencia de pago de cupón anual": 4.,
-    "Convención fechas de pago": "Regular",
-    "Convención de devengamiento": "Actual",
-    "Convención Base": 365.,
-    "Tipo de Amortización": "BULLET",
-    "Tipo Tasa Interés": "FIJA",
-    "Index": None,
-    "Días Lag índice desde inc": 0,
-    "Días Lag índice hasta inc": 0,
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": None,
-    "Factor Capitalización": 1.,
-    "Días lag Ajuste base": None,
-    "Días lag Ajuste": None,
-    "Fechas de cupón": [
-        "24/11/2026",
-    ],
-    "Amortización": None,
-    "Callable": False,
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None,
-    "Comentarios": "Tasa fija nominal anual 28,00% (TNA de corte). Intereses en un único pago en la Fecha de Vencimiento Clase 7. Amortización bullet 100% al vencimiento. 'Las Obligaciones Negociables no podrán ser rescatadas total o parcialmente a opción de la Emisora con anterioridad a su vencimiento.' Sólo rescate por razones impositivas (no se carga).",
-    "Aviso Resultados": "https://aif2.cnv.gov.ar/presentations/publicview/bcfedf2b-ab15-4097-9643-00b338cf1c83",
-    "Suplemento Prospecto": "https://aif2.cnv.gov.ar/presentations/publicview/1f99a4df-9a5f-46c1-b7e1-e1f15c546431"
-}
 VWCHO = {
     "Nombre Security": "ON Volkswagen Financial Services Compañía Financiera S.A. Clase 16 Vto 18 03 2027",
     "Código": "VWCHO",
@@ -26739,53 +26403,6 @@ TLCJO = {
     "Comentarios": "UVA -5",
     "Aviso Resultados": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8873%2FMPMAE%2DADE%2D%20ON%20TELECOM%20ARGENTINA%20CLASE%2018%20%2D%20Aviso%20Rectificatorio%20%20de%20Resultados%2021%2D11%2D23%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8873&p=true&ga=1""",
     "Suplemento Prospecto": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8873%2FMPMAE%2DANU%2DON%20TELECOM%20CLASE%2018%20Suplemento%2014%2D11%2D2023%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8873&p=true&ga=1"""
-}
-SNSDP = {
-    "Nombre Security": "ON Pyme Sion S.A. Serie XII Vto 02 11 2026",
-    "Código": "SNSDP",
-    "ISIN": "AR0869169422",  # completar con ISIN de CVSA/ByMA
-    "Calificación": "A-.ar",
-    "País": "Argentina",
-    "Clasificación": "Corporativo UVA",
-    "Industria": "Communications",  # Sion es alimenticia (yerba mate) — ajustá si usás otra clasificación sectorial
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1.,
-    "Emisión": "02/11/2023",
-    "Vencimiento": "02/11/2026",
-    "Fecha Primer Cupón": None,
-    "Cupón / Spread": 0.,  # Tasa Cupón de corte: 0,00%
-    "Step-up": False,
-    "Frecuencia de pago de cupón anual": 4.,  # trimestral
-    "Convención fechas de pago": "Regular",
-    "Convención de devengamiento": "Actual",
-    "Convención Base": 365.,
-    "Tipo de Amortización": "AMORTIZABLE",
-    "Tipo Tasa Interés": "FIJA",
-    "Index": None,
-    "Días Lag índice desde inc": 0,
-    "Días Lag índice hasta inc": 0,
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "UVA",
-    "Factor Capitalización": 1.,
-    "Días lag Ajuste base": -5,
-    "Días lag Ajuste": -5,
-    "Fechas de cupón": [
-        "02/02/2024", "02/05/2024", "02/08/2024", "02/11/2024",
-        "02/02/2025", "02/05/2025", "02/08/2025", "02/11/2025",
-        "02/02/2026", "02/05/2026", "02/08/2026", "02/11/2026"
-    ],
-    "Amortización": [
-        0, 0, 0, 0,
-        0, 0, 0, 33,
-        0, 33, 0, 34
-    ],
-    "Callable": False,
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None,
-    "Comentarios": "UVA -5. Tasa Cupón 0%. ON PyME CNV. Valor UVA Inicial $373,71",
-    "Aviso Resultados": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864%2FMPMAE%2DRES%2DON%20PYME%20CNV%20SION%20SERIE%2012%2DAviso%20de%20Resultado%2001%2D11%2D23%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864&p=true&ga=1""",
-    "Suplemento Prospecto": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864%2FMPMAE%2DANU%2DON%20PYME%20CNV%20SION%20SERIE%2012%2DAviso%20de%20Suscripcion%2025%2D10%2D23%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864&p=true&ga=1"""
 }
 FTM1O = {
     "Nombre Security": "ON FCA Compañía Financiera S.A. Clase 21 Serie I Vto 30 05 2027",
@@ -27125,8 +26742,8 @@ NZC3O = {
     "Valor Nominal": 100.,
     "Ajuste sobre Capital": "UVA",
     "Factor Capitalización": 1.,
-    "Días lag Ajuste base": -5,
-    "Días lag Ajuste": -5,
+    "Días lag Ajuste base": 0,
+    "Días lag Ajuste": 0,
     "Fechas de cupón": [
         "11/08/2026",
         "11/11/2026",
@@ -27668,53 +27285,7 @@ BCIUP = {
 }
 
 # UVA PROYECTADO
-SNSDPj = {
-    "Nombre Security": "ON Pyme Sion S.A. Serie XII Vto 02 11 2026",
-    "Código": "SNSDP",
-    "ISIN": "AR0869169422",  # completar con ISIN de CVSA/ByMA
-    "Calificación": "A-.ar",
-    "País": "Argentina",
-    "Clasificación": "Corporativo UVA",
-    "Industria": "Communications",  # Sion es alimenticia (yerba mate) — ajustá si usás otra clasificación sectorial
-    "Moneda": "ARS",
-    "Plazo habitual de liquidación: t +": 1.,
-    "Emisión": "02/11/2023",
-    "Vencimiento": "02/11/2026",
-    "Fecha Primer Cupón": None,
-    "Cupón / Spread": 0.,  # Tasa Cupón de corte: 0,00%
-    "Step-up": False,
-    "Frecuencia de pago de cupón anual": 4.,  # trimestral
-    "Convención fechas de pago": "Regular",
-    "Convención de devengamiento": "Actual",
-    "Convención Base": 365.,
-    "Tipo de Amortización": "AMORTIZABLE",
-    "Tipo Tasa Interés": "FIJA",
-    "Index": None,
-    "Días Lag índice desde inc": 0,
-    "Días Lag índice hasta inc": 0,
-    "Valor Nominal": 100.,
-    "Ajuste sobre Capital": "UVA PROYECTADO",
-    "Factor Capitalización": 1.,
-    "Días lag Ajuste base": -5,
-    "Días lag Ajuste": -5,
-    "Fechas de cupón": [
-        "02/02/2024", "02/05/2024", "02/08/2024", "02/11/2024",
-        "02/02/2025", "02/05/2025", "02/08/2025", "02/11/2025",
-        "02/02/2026", "02/05/2026", "02/08/2026", "02/11/2026"
-    ],
-    "Amortización": [
-        0, 0, 0, 0,
-        0, 0, 0, 33,
-        0, 33, 0, 34
-    ],
-    "Callable": False,
-    "Tipo de Call": None,
-    "Fecha Call": None,
-    "Precio Call": None,
-    "Comentarios": "UVA -5. Tasa Cupón 0%. ON PyME CNV. Valor UVA Inicial $373,71",
-    "Aviso Resultados": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864%2FMPMAE%2DRES%2DON%20PYME%20CNV%20SION%20SERIE%2012%2DAviso%20de%20Resultado%2001%2D11%2D23%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864&p=true&ga=1""",
-    "Suplemento Prospecto": """https://mercadoabierto.sharepoint.com/sites/mae-archivos-publicos/Emisiones_ON/Forms/AllItems.aspx?id=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864%2FMPMAE%2DANU%2DON%20PYME%20CNV%20SION%20SERIE%2012%2DAviso%20de%20Suscripcion%2025%2D10%2D23%2Epdf&parent=%2Fsites%2Fmae%2Darchivos%2Dpublicos%2FEmisiones%5FON%2FEmisionesON%2F8864&p=true&ga=1"""
-}
+
 PSSXOj = {
     "Nombre Security": "ON PSA Finance Argentina Cia Financiera Serie 31 Vto  28 02 2027",
     "Código": "PSSXO",
@@ -27955,7 +27526,7 @@ PS34Oj = {
     "19/09/2027",
     "19/12/2027",
     ], # Lista de fechas como ejemplo
-    "Amortización": ([0] * 4 + [25] * 4),
+    "Amortización": ([0] * 4 + [25] * 4),   
     "Callable": False , # Es binario True or False
     "Tipo de Call": None,
     "Fecha Call": None,
@@ -29458,7 +29029,6 @@ RB68O = rentafija.Bono(RB68O)
 VWCHO = rentafija.Bono(VWCHO)
 TY38O = rentafija.Bono(TY38O)
 TY40O = rentafija.Bono(TY40O)
-SXC7O = rentafija.Bono(SXC7O)
 
 # CORPORATIVOS BADLAR
 LCS1P = rentafija.Bono(LCS1P)
@@ -29472,33 +29042,32 @@ TMF28 = rentafija.Bono(TMF28)
 TMG28 = rentafija.Bono(TMG28)
 
 # CORPORATIVOS TAMAR
-T661O = rentafija.Bono(T661O)
 T671O = rentafija.Bono(T671O)
 MIC7O = rentafija.Bono(MIC7O)
 RWS1L = rentafija.Bono(RWS1L)
+STCJO = rentafija.Bono(STCJO)
 COC3O = rentafija.Bono(COC3O)
 NZC1O = rentafija.Bono(NZC1O)
 NZC4O = rentafija.Bono(NZC4O)
 DEC3O = rentafija.Bono(DEC3O)
 RC6CO = rentafija.Bono(RC6CO)
+RC8CO = rentafija.Bono(RC8CO)
 TY34O = rentafija.Bono(TY34O)
-HBCBO = rentafija.Bono(HBCBO)
 HBCEO = rentafija.Bono(HBCEO)
 FTN3O = rentafija.Bono(FTN3O)
 WNCOO = rentafija.Bono(WNCOO)
 BYY1O = rentafija.Bono(BYY1O)
-SXC5O = rentafija.Bono(SXC5O)
 SXC6O = rentafija.Bono(SXC6O)
 SXC8O = rentafija.Bono(SXC8O)
+SXC9O = rentafija.Bono(SXC9O)
 VBC3O = rentafija.Bono(VBC3O)
-ICC4O = rentafija.Bono(ICC4O)
 ICC5O = rentafija.Bono(ICC5O)
 RB59O = rentafija.Bono(RB59O)
 RB61O = rentafija.Bono(RB61O)
 RB64O = rentafija.Bono(RB64O)
 RB67O = rentafija.Bono(RB67O)
+RB69O = rentafija.Bono(RB69O)
 AFCNO = rentafija.Bono(AFCNO)
-BF38O = rentafija.Bono(BF38O)
 BF41O = rentafija.Bono(BF41O)
 BF46O = rentafija.Bono(BF46O)
 BF47O = rentafija.Bono(BF47O)
@@ -29506,9 +29075,7 @@ ICC7O = rentafija.Bono(ICC7O)
 SXC3O = rentafija.Bono(SXC3O)
 BNCXO = rentafija.Bono(BNCXO)
 BNCYO = rentafija.Bono(BNCYO)
-BDCKO = rentafija.Bono(BDCKO)
 MXC4O = rentafija.Bono(MXC4O)
-PVC4O = rentafija.Bono(PVC4O)
 PVC6O = rentafija.Bono(PVC6O)
 PVC7O = rentafija.Bono(PVC7O)
 ZPC1O = rentafija.Bono(ZPC1O)
@@ -29558,18 +29125,14 @@ BCIUO = rentafija.Bono(BCIUO)
 BCIUOj = rentafija.Bono(BCIUOj)
 BCIUP = rentafija.Bono(BCIUP)
 BCIUPj = rentafija.Bono(BCIUPj)
-SNSDP = rentafija.Bono(SNSDP)
-SNSDPj = rentafija.Bono(SNSDPj)
 TY41O = rentafija.Bono(TY41O)
 TY41Oj = rentafija.Bono(TY41Oj)
 
 # CORPORATIVOS DOLAR LINKED
-TLCKO = rentafija.Bono(TLCKO)
 PNRCO = rentafija.Bono(PNRCO)
 TLCDO = rentafija.Bono(TLCDO)
 GN39O = rentafija.Bono(GN39O)
 AER5O = rentafija.Bono(AER5O)
-GN37O = rentafija.Bono(GN37O)
 CS40O = rentafija.Bono(CS40O)
 PZCAO = rentafija.Bono(PZCAO)
 PNJCO = rentafija.Bono(PNJCO)
@@ -29586,7 +29149,6 @@ OLC2O = rentafija.Bono(OLC2O)
 MR36O = rentafija.Bono(MR36O)
 MR40O = rentafija.Bono(MR40O)
 VSCMO = rentafija.Bono(VSCMO)
-MSSBO = rentafija.Bono(MSSBO)
 VSCJO = rentafija.Bono(VSCJO)
 SNEAO = rentafija.Bono(SNEAO)
 VSCIO = rentafija.Bono(VSCIO)
@@ -29612,7 +29174,6 @@ FO4BO = rentafija.Bono(FO4BO)
 CP39O = rentafija.Bono(CP39O)
 PQCOO = rentafija.Bono(PQCOO)
 PECHO = rentafija.Bono(PECHO)
-RZAAO = rentafija.Bono(RZAAO)
 CS46O = rentafija.Bono(CS46O)
 
 # CORPORATIVOS HARD DOLAR
@@ -29664,6 +29225,7 @@ BYCHO = rentafija.Bono(BYCHO)
 BYCHC = rentafija.Bono(BYCHC)
 YM44O = rentafija.Bono(YM44O)
 YM44C = rentafija.Bono(YM44C)
+BF48C = rentafija.Bono(BF48C)
 NPCED = rentafija.Bono(NPCED)
 NPCFD = rentafija.Bono(NPCFD)
 NPCFO = rentafija.Bono(NPCFO)
@@ -29721,6 +29283,7 @@ VSCUO = rentafija.Bono(VSCUO)
 VSCUC = rentafija.Bono(VSCUC)
 VSCYO = rentafija.Bono(VSCYO)
 VSCYC = rentafija.Bono(VSCYC)
+VBC6C = rentafija.Bono(VBC6C)
 VSCVO = rentafija.Bono(VSCVO)
 VSCVC = rentafija.Bono(VSCVC)
 VSCXO = rentafija.Bono(VSCXO)
@@ -29781,7 +29344,6 @@ YFCMD = rentafija.Bono(YFCMD)
 YFCND = rentafija.Bono(YFCND)
 YFCOD = rentafija.Bono(YFCOD)
 LUC5D = rentafija.Bono(LUC5D)
-PVC3D = rentafija.Bono(PVC3D)
 PVC5D = rentafija.Bono(PVC5D)
 PVC8D = rentafija.Bono(PVC8D)
 HJCLD = rentafija.Bono(HJCLD)
@@ -29793,6 +29355,7 @@ TBCAD = rentafija.Bono(TBCAD)
 CWCAD = rentafija.Bono(CWCAD)
 CACBD = rentafija.Bono(CACBD)
 CACDD = rentafija.Bono(CACDD)
+CACED = rentafija.Bono(CACED)
 YM35D = rentafija.Bono(YM35D)
 YM37D = rentafija.Bono(YM37D)
 YM38D = rentafija.Bono(YM38D)
@@ -29804,7 +29367,6 @@ FYC1D = rentafija.Bono(FYC1D)
 YM42D = rentafija.Bono(YM42D)
 YM43D = rentafija.Bono(YM43D)
 BPCVO = rentafija.Bono(BPCVO)
-BYCWD = rentafija.Bono(BYCWD)
 BYCXD = rentafija.Bono(BYCXD)
 FO4AD = rentafija.Bono(FO4AD)
 PUC2D = rentafija.Bono(PUC2D)
@@ -29832,7 +29394,6 @@ PQCRD = rentafija.Bono(PQCRD)
 PQCTD = rentafija.Bono(PQCTD)
 SBC4D = rentafija.Bono(SBC4D)
 HJCGD = rentafija.Bono(HJCGD)
-HBCDD = rentafija.Bono(HBCDD)
 HBCHD = rentafija.Bono(HBCHD)
 HBCID = rentafija.Bono(HBCID)
 HBCFO = rentafija.Bono(HBCFO)
@@ -29850,6 +29411,9 @@ PFC3D = rentafija.Bono(PFC3D)
 PFC4D = rentafija.Bono(PFC4D)
 BF44D = rentafija.Bono(BF44D)
 BF45D = rentafija.Bono(BF45D)
+BF49D = rentafija.Bono(BF49D)
+BF50D = rentafija.Bono(BF50D)
+BF51D = rentafija.Bono(BF51D)
 OLC7D = rentafija.Bono(OLC7D)
 DNC5D = rentafija.Bono(DNC5D)
 DNCBC  = rentafija.Bono(DNCBC)
@@ -29862,16 +29426,21 @@ CRCJD = rentafija.Bono(CRCJD)
 RZABD = rentafija.Bono(RZABD)
 LECED = rentafija.Bono(LECED)
 XMC1D = rentafija.Bono(XMC1D)
+XMC3D = rentafija.Bono(XMC3D)
 MSSFD = rentafija.Bono(MSSFD)
 TLCVD = rentafija.Bono(TLCVD)
 TLCWD = rentafija.Bono(TLCWD)
 RCCRD = rentafija.Bono(RCCRD)
 RC2CD = rentafija.Bono(RC2CD)
 RC5CD = rentafija.Bono(RC5CD)
+RC7CD = rentafija.Bono(RC7CD)
 TTC8D = rentafija.Bono(TTC8D)
 TTCED = rentafija.Bono(TTCED)
+VBC5D = rentafija.Bono(VBC5D)
+ETC1D = rentafija.Bono(ETC1D)
 RUCED = rentafija.Bono(RUCED)
 VMC1D = rentafija.Bono(VMC1D)
+STCID = rentafija.Bono(STCID)
 IRCND = rentafija.Bono(IRCND)
 ZPC2D = rentafija.Bono(ZPC2D)
 ZPC5D = rentafija.Bono(ZPC5D)
@@ -29890,7 +29459,6 @@ HJCFD = rentafija.Bono(HJCFD)
 HJCID = rentafija.Bono(HJCID)
 HJCJD = rentafija.Bono(HJCJD)
 CS44D = rentafija.Bono(CS44D)
-DNC3D = rentafija.Bono(DNC3D)
 SIC1D = rentafija.Bono(SIC1D)
 SIC2D = rentafija.Bono(SIC2D)
 SNSBD = rentafija.Bono(SNSBD)
@@ -29899,15 +29467,14 @@ JNC6D = rentafija.Bono(JNC6D)
 JNC7D = rentafija.Bono(JNC7D)
 AEC3D = rentafija.Bono(AEC3D)
 AERBD = rentafija.Bono(AERBD)
-YFCKD = rentafija.Bono(YFCKD)
 
 # SOBS EN MONEDA LOCAL
-S16O6 = rentafija.Bono(S16O6)
-S30O6 = rentafija.Bono(S30O6)
-S30N6 = rentafija.Bono(S30N6)
 S29E7 = rentafija.Bono(S29E7)
+S16F7 = rentafija.Bono(S16F7)
 S26F7 = rentafija.Bono(S26F7)
-TO26 = rentafija.Bono(TO26)
+S16A7 = rentafija.Bono(S16A7)
+S16L7 = rentafija.Bono(S16L7)
+S31G7 = rentafija.Bono(S31G7)
 TTD26 = rentafija.Bono(TTD26)
 TTD26v = rentafija.Bono(TTD26v)
 TXMJ8v = rentafija.Bono(TXMJ8v)
@@ -29920,10 +29487,7 @@ T30A7 = rentafija.Bono(T30A7)
 T31Y7 = rentafija.Bono(T31Y7)
 T30J7 = rentafija.Bono(T30J7)
 TY30P = rentafija.Bono(TY30P)
-TZXO6 = rentafija.Bono(TZXO6)
-X30N6 = rentafija.Bono(X30N6)
 X29E7 = rentafija.Bono(X29E7)
-TZXD6 = rentafija.Bono(TZXD6)
 TZXM7 = rentafija.Bono(TZXM7)
 TZXM8 = rentafija.Bono(TZXM8)
 TZXM9 = rentafija.Bono(TZXM9)
@@ -29941,7 +29505,6 @@ TZXD7 = rentafija.Bono(TZXD7)
 TZX28 = rentafija.Bono(TZX28)
 TZXS8 = rentafija.Bono(TZXS8)
 TZXD8 = rentafija.Bono(TZXD8)
-X30N6j = rentafija.Bono(X30N6j)
 X29E7j = rentafija.Bono(X29E7j)
 TX26j = rentafija.Bono(TX26j)
 TZX27j = rentafija.Bono(TZX27j)
@@ -29949,8 +29512,6 @@ TZXM7j = rentafija.Bono(TZXM7j)
 TZXM8j = rentafija.Bono(TZXM8j)
 TZXM9j = rentafija.Bono(TZXM9j)
 TZXA7j = rentafija.Bono(TZXA7j)
-TZXD6j = rentafija.Bono(TZXD6j)
-TZXO6j = rentafija.Bono(TZXO6j)
 TZXY7j = rentafija.Bono(TZXY7j)
 TZXD7j = rentafija.Bono(TZXD7j)
 TZXS7j = rentafija.Bono(TZXS7j)
@@ -29969,12 +29530,13 @@ DICP = rentafija.Bono(DICP)
 TX31 = rentafija.Bono(TX31)
 PARP = rentafija.Bono(PARP)
 CUAP = rentafija.Bono(CUAP)
-D30O6 = rentafija.Bono(D30O6)
-D30N6 = rentafija.Bono(D30N6)
 D15E7 = rentafija.Bono(D15E7)
+D29E7 = rentafija.Bono(D29E7)
 TMVE8 = rentafija.Bono(TMVE8)
 TMVE8v = rentafija.Bono(TMVE8v)
+D12M7 = rentafija.Bono(D12M7)
 D31M7 = rentafija.Bono(D31M7)
+D10Y7 = rentafija.Bono(D10Y7)
 TZV27 = rentafija.Bono(TZV27)
 TZV28 = rentafija.Bono(TZV28)
 TZVD8 = rentafija.Bono(TZVD8)
@@ -30091,21 +29653,19 @@ todos_los_bonos = [
 
     # SOBERANOS PESOS (SOBS)
 
-    S29E7, S26F7,
-    S16O6, S30O6, S30N6,
-    TO26, TTD26,
+    S29E7, S16F7, S26F7,
+    S16L7, S16A7, S31G7,
+    TTD26,
     TTD26v,
     T15E7, T30A7, T31Y7, T30J7, TY30P,
-    TZXO6,
-    X30N6, TZXD6, TZXM7, TZXA7, TZXY7, TZX27,
+    TZXM7, TZXA7, TZXY7, TZX27,
     TZXS7, TZXO7, TZXD7, X29E7,
     TZXS8, TZX28, TX26, TX28, TX31, TZXM8, TZXD8, TZXM9,
-    TX26j, TZXD6j,
-    TZX27j, TZXA7j, TZXY7j, TZXS7j, TZXO7j, TZXD7j,
+    TX26j, TZX27j, TZXA7j, TZXY7j, TZXS7j, TZXO7j, TZXD7j,
     TZXS8j, TZX28j, TZXM7j, TZXM8j, TZXD8j, TZXM9j,
-    TZXO6j, X30N6j, X29E7j,
+    X29E7j,
     DICP, PARP, CUAP,
-    D30O6, D30N6, D15E7, TZVD8,
+    D15E7, D29E7, TZVD8, D12M7, D10Y7,
     D31M7, TMVE8, TMVE8v, TZV27, TZV28,
     TXMJ9, TXMJ9v, TXMJ9j,
     TXMJ8, TXMJ8v, TXMJ8j,
@@ -30155,7 +29715,7 @@ todos_los_bonos = [
     # CORPORATIVOS TASA FIJA
 
     PS38O, RB65O, TY38O,
-    VWCHO, TY40O, RB68O, SXC7O,
+    VWCHO, TY40O, RB68O, 
 
     # CORPORATIVOS BADLAR
 
@@ -30163,36 +29723,36 @@ todos_los_bonos = [
 
     # CORPORATIVOS TAMAR
 
-    T661O, TY34O, HBCBO, BYY1O, SXC5O, SXC8O,
+    TY34O, BYY1O, SXC8O, BF47O, BF46O, SXC9O,
     RB59O, RB61O, BNCXO, SXC6O, TY39O, MTC3O,
-    BDCKO, BF46O, NZC4O, DEC3O, COC3O, MIC7O,
-    PVC4O, ZPC1O, PS37O, PVC6O, BNCYO, MXC4O, PVC7O,
-    RC3CO, RVS1O, PS35O, NZC1O, RC6CO, BF47O, ICC7O,
+    NZC4O, DEC3O, COC3O, MIC7O, STCJO, RB69O,
+    ZPC1O, PS37O, PVC6O, BNCYO, MXC4O, PVC7O,
+    RC3CO, RVS1O, PS35O, NZC1O, RC6CO, ICC7O,
     LNS3P, VWCDO, RB64O, TY37O, SXC3O, FTN3O, VWCGO,
-    RC4CO, HBCEO, BF38O, ICC4O, AFCNO, RB67O, PWC1O,
-    ICC5O, BF41O, VBC3O, T671O, WNCOO, RWS1L,
+    RC4CO, HBCEO, AFCNO, RB67O, PWC1O,
+    ICC5O, BF41O, VBC3O, T671O, WNCOO, RWS1L, RC8CO,
 
     # CORPORATIVOS UVA
 
     TLCJO, FTL1O, FTM1O, BVCWO,
     RB60O, PSSXO, PS34O, RB66O,
     VWCFO, ZPC4O, FTN1O, BCIUO, COC5O,
-    BCIUP, SNSDP, TY41O, NZC6O, NZC3O,
+    BCIUP, TY41O, NZC6O, NZC3O,
 
     # CORPORATIVOS DÓLAR LINKED
 
-    TLCKO, PNRCO, TLCDO, GN39O, 
-    AER5O, GN37O, CS40O, PZCAO,
+    PNRCO, TLCDO, GN39O, 
+    AER5O, CS40O, PZCAO,
     PNJCO, PNZCO,
     RMS3Preestructurado, PECMO, PECKO, VSCKO,
     MGCEO, PNICO, CAC4O, CAC7O, OLC2O, 
-    MR36O, MR40O, VSCMO, MSSBO, VSCJO,
+    MR36O, MR40O, VSCMO, VSCJO,
     SNEAO, VSCIO, PQCKO, TLCFO, 
     OLC3O, RZ9AO, VSCQO, LMS6O, YMCTO,
     PEC7O, PEC8O, PNECO, PN40O, 
     YFCFO, YMCRO, GN42O, CACAO, PQCQO, FO4BO,
     YFCAO, PQCOO,
-    PECHO, RZAAO, CS46O, CP39O,
+    PECHO, CS46O, CP39O,
 
     # CORPORATIVOS HARD DÓLAR
 
@@ -30203,25 +29763,25 @@ todos_los_bonos = [
     YMCXO, YMCXC, IRCFO, IRCFC, YMCUO, YMCUC, YMC1O, YMC1C, YM39O, YM39C, MGCOO, MGCOC, MGCRO, MGCRC, RUCDO, RUCDC,
     DNC7O, DNC7C, TLCMO, TLCMC, LMS8D, IRCPO, IRCPC, VSCOD, VSCUO, VSCUC, VSCVO, VSCVC,
     CP38O, CP38C, TLCTO, TLCTC, VSCXO, VSCXC, BACHO, BACHC, TTCAO, TTCAC, DNCAO, DNCAC, T673C,
-    BYY3C, EAC4C, PLC7O, PLC7C, DNCBC, VSCYO, VSCYC, RAC8C, YM44C, YM44O,
-
+    BYY3C, EAC4C, PLC7O, PLC7C, DNCBC, VSCYO, VSCYC, RAC8C, YM44C, YM44O, BF48C, VBC6C,
+ 
     # CORPORATIVOS HARD DÓLAR MEP
 
     PECBD, OZC3D, PECID, PN36D, PN41D, PN42D, VSCRD, VSCWD, DHSKO, FYC1D, AEC3D, CP41D,
-    PLC1D, PLC2D, PLC3D, OT42D, PQCSD, OTS5D, OTS6D, TLCVD, MTC2D, COC4D, SBC4D,
+    PLC1D, PLC2D, PLC3D, OT42D, PQCSD, OTS5D, OTS6D, TLCVD, MTC2D, COC4D, SBC4D, ETC1D,
     LOC5D, LOC6D, TTC9D, TTCBD, IRCOD, PN35D, EMC1D, T672D, SBC3D, HBCGD, PFC4D, PVC8D,
     VSCPD, GOC4D, EAC3D, YFCLD, YFCMD, YFCND, YFCOD, SBC2D, RUCED, IRCQD, BCCLD, VMC1D,
-    PVC3D, TLCOD, TLCQD, CACBD, CACDD, YM35D, YM37D, YM38D, YM40D, BYY2D, AFCRD, OTS7D,
-    YM41D, YM42D, YM43D, BYCWD, PUC2D, T641D, BYCXD, FO4AD, CS52D, AFCTD, BY34D, HJCMD,
+    TLCOD, TLCQD, CACBD, CACDD, YM35D, YM37D, YM38D, YM40D, BYY2D, AFCRD, OTS7D, STCID, 
+    YM41D, YM42D, YM43D, PUC2D, T641D, BYCXD, FO4AD, CS52D, AFCTD, BY34D, HJCMD, BF49D, 
     MCC1D, MCC2D, MSSGD, ZZC1O, GYC5O, CS47D, CS48D, CICBD, BF44D, BF45D, YFCPD, LOC7D,
     CS49D, CS50D, PN37D, CIC8D, CIC9D, CICAD, HJCKD, CP40D, TLCUD, CS53D, BPCWD, HBCHD,
-    PECGD, PQCRD, PQC1C, PQCTD, HJCGD, HBCDD, YMCYD, LUC5D, MIC6D, JNC7D, CWCAD, HBCID,
-    YMCZD, MGCND, MGCQD, OLC5D, OLC6D, DNC5D, PZCGD, HJCHD, MRCUD, MRCYD, BPCXD,
-    CRCJD, RZABD, LECED, XMC1D, MSSFD, RCCRD, AFCMD, PFC3D, TLCWD, NZC5D, BVCVD, 
-    RC2CD, TTC8D, IRCND, ZPC2D, PN34D, LDCGD, CP36D, MIC4D, NPCDD, RC5CD, DEC4D,
-    CP37D, MR35D, YFCID, PECAD, IRCJD, SNSDO, HJCFD, OLC7D, TTCED, SIC2D, VSCZD,
-    HJCID, HJCJD, CS44D, DNC3D, SIC1D, SNSBD, PLC6D, BPCVO, PVC5D, WBS3D, GN50D,
-    JNC5D, JNC6D, AERBD, YFCKD, GN48D, HBCFO, NZC2D, HJCLD, ZPC5D, MGCUD, TBCAD,
+    PECGD, PQCRD, PQC1C, PQCTD, HJCGD, YMCYD, LUC5D, MIC6D, JNC7D, CWCAD, HBCID, BF51D,
+    YMCZD, MGCND, MGCQD, OLC5D, OLC6D, DNC5D, PZCGD, HJCHD, MRCUD, MRCYD, BPCXD, CACED,
+    CRCJD, RZABD, LECED, XMC1D, MSSFD, RCCRD, AFCMD, PFC3D, TLCWD, NZC5D, BVCVD, VBC5D,
+    RC2CD, TTC8D, IRCND, ZPC2D, PN34D, LDCGD, CP36D, MIC4D, NPCDD, RC5CD, DEC4D, RC7CD,
+    CP37D, MR35D, YFCID, PECAD, IRCJD, SNSDO, HJCFD, OLC7D, TTCED, SIC2D, VSCZD, XMC3D,
+    HJCID, HJCJD, CS44D, SIC1D, SNSBD, PLC6D, BPCVO, PVC5D, WBS3D, GN50D, BF50D,
+    JNC5D, JNC6D, AERBD, GN48D, HBCFO, NZC2D, HJCLD, ZPC5D, MGCUD, TBCAD,
 ]
 
 # ------------------------------------------------------------------
