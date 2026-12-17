@@ -38,9 +38,11 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 import threading
 from collections import defaultdict
 from datetime import date, datetime
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -439,11 +441,17 @@ def _indice_de_liquidacion(obj, key_obs: str, key_proy: str, proyectado: bool):
         publicado = obs is not None and f in obs.index
         # UVA sin publicar: el MISMO número que usó generate_cashflows
         # (`rentafija.uva_sin_publicar`, lo deja en la copia).
-        if (col == "UVA" and not proyectado and not publicado
-                and getattr(obj, "fecha_ajuste_liquidacion", None) == f):
-            v = float(getattr(obj, "ajuste_liquidacion", float("nan")))
-            if np.isfinite(v):
-                return f, v, int(lag), True
+        if col == "UVA" and not proyectado and not publicado:
+            if getattr(obj, "_indice_override", None) is not None:
+                # Con UVA a mano la copia guarda el override en
+                # `ajuste_liquidacion`: el valor "de la app" se recalcula.
+                v = float(rentafija.uva_sin_publicar(f))
+                if np.isfinite(v):
+                    return f, v, int(lag), True
+            elif getattr(obj, "fecha_ajuste_liquidacion", None) == f:
+                v = float(getattr(obj, "ajuste_liquidacion", float("nan")))
+                if np.isfinite(v):
+                    return f, v, int(lag), True
         for key in ((key_proy,) if proyectado else (key_obs, key_proy)):
             df = rentafija.inputs.get(key)
             if df is not None and f in df.index:
@@ -489,6 +497,32 @@ def index_applied(obj) -> Dict[str, Any]:
         if apl is not None:
             out.update({"value": apl[1], "fecha": apl[0], "lag": apl[2], "estimado": apl[3],
                         "ultimo": val, "ultimo_fecha": fecha})
+        # Índice a mano (YAS): el card muestra el nivel que REALMENTE ajustó
+        # los flujos (`_indice_override`, sólo fichas no proyectadas) y `auto`
+        # guarda el que habría usado la app. `editable` / `param` le dicen al
+        # editor de YAS qué override manda esta ficha.
+        proyectado = "PROYECTADO" in ajuste
+        out.update({"editable": not proyectado, "param": "idx", "custom": False})
+        ov = getattr(obj, "_indice_override", None)
+        if ov is not None and not proyectado:
+            # `auto_estimado`: el valor "de la app" no está publicado para esa
+            # fecha (en CER rentafija no valúa sin el dato: es la proyección).
+            out.update({"auto": out["value"] if apl is not None else float("nan"),
+                        "auto_estimado": bool(apl[3]) if apl is not None else True,
+                        "value": float(ov), "custom": True,
+                        "estimado": False, "label": f"{kind} aplicable (custom)"})
+            # En las ~10 ruedas antes de un pago, el próximo cupón ya tiene su
+            # índice PUBLICADO: el valor a mano no lo toca, ni a los intereses
+            # corridos ni al valor técnico (rentafija los ajusta con el índice
+            # de ese cupón). El precio se mueve sólo por los flujos de después.
+            try:
+                import rentafija
+                prox, lag_cpn = getattr(obj, "proximo_cupon", None), getattr(obj, "dias_lag_ajuste", None)
+                obs = rentafija.inputs.get(kind)
+                if prox is not None and lag_cpn is not None and obs is not None:
+                    out["prox_publicado"] = bool(rentafija.n_dias_laborales(prox, int(lag_cpn)) in obs.index)
+            except Exception:  # noqa: BLE001 — sólo informa
+                pass
         base = getattr(obj, "ajuste_base", None)
         f_base = getattr(obj, "fecha_cer_base" if kind == "CER" else "fecha_uva_base", None)
         try:
@@ -504,16 +538,23 @@ def index_applied(obj) -> Dict[str, Any]:
         # TC custom del usuario (YAS): el card debe mostrar el FX que REALMENTE
         # priceó los flujos, no el último de la serie — antes las cuentas
         # usaban el override pero el card seguía mostrando el cierre oficial.
+        # El override sólo entra a los flujos de las fichas "A3500" a secas
+        # (rentafija no lo lee en "A3500 PROYECTADO"): ahí no es editable.
+        editable = ajuste == "A3500"
         ov = getattr(obj, "_a3500_override", None)
         if ov is not None and getattr(obj, "_a3500_custom", False):
             out.update({"kind": "FX", "label": "FX A3500 aplicable (TC custom)",
-                        "value": float(ov), "value_fmt_hint": "decimal", "fecha": None})
+                        "value": float(ov), "value_fmt_hint": "decimal", "fecha": None,
+                        "editable": editable, "param": "fx", "custom": True,
+                        "auto": a3500_aplicable().get("value")})
             return out
         a = a3500_aplicable()
         label = ("FX aplicable — mayorista intradía (" + a["fuente"] + ")"
                  if a.get("intradia") else "FX A3500 aplicable (cierre)")
         out.update({"kind": "FX", "label": label, "value": a["value"],
-                    "value_fmt_hint": "decimal", "fecha": a.get("fecha")})
+                    "value_fmt_hint": "decimal", "fecha": a.get("fecha"),
+                    "editable": editable, "param": "fx", "custom": False,
+                    "intradia": bool(a.get("intradia")), "fuente": a.get("fuente")})
         return out
 
     if tipo in ("VARIABLE", "VARIABLE_CAP") and idx in ("TAMAR", "BADLAR"):
@@ -522,10 +563,13 @@ def index_applied(obj) -> Dict[str, Any]:
         ov = getattr(obj, "_bench_override", None)
         if ov is not None:
             out.update({"kind": "BENCH", "label": f"{idx} aplicable (custom)", "value": float(ov),
-                        "value_fmt_hint": "percent_pp", "fecha": None})
+                        "value_fmt_hint": "percent_pp", "fecha": None,
+                        "editable": True, "param": "bench", "custom": True,
+                        "auto": _bench_pct(idx)})
             return out
         bench = _bench_pct(idx)
-        out.update({"kind": "BENCH", "label": f"{idx} aplicable (avg 5d)", "value": bench, "value_fmt_hint": "percent_pp", "fecha": None})
+        out.update({"kind": "BENCH", "label": f"{idx} aplicable (avg 5d)", "value": bench, "value_fmt_hint": "percent_pp", "fecha": None,
+                    "editable": True, "param": "bench", "custom": False})
         return out
 
     return out
@@ -998,6 +1042,117 @@ def cashflow_table(code: str, settle: Optional[str] = None,
 # ── Main entry point ─────────────────────────────────────────────────────
 
 
+def _aplicar_overrides(obj: Any, code: str, fx_override: Optional[float] = None,
+                       bench_override: Optional[float] = None,
+                       idx_override: Optional[float] = None,
+                       auto_fx: bool = True) -> Tuple[bool, bool, bool]:
+    """Pone sobre la COPIA per-request los what-if de la ficha y devuelve
+    (fx_custom, bench_custom, idx_custom). Único punto: `compute_metrics`,
+    `tr_puntual` y `contexto_valuacion` tienen que valuar con LOS MISMOS
+    overrides. Nunca muta `rentafija.inputs` ni el singleton.
+
+    - FX (DLK / A3500): `fx_override` del usuario (`_a3500_custom` hace que el
+      card muestre ESE valor); sin él, el automático del día (`_dlk_fx_auto`:
+      mayorista intradía mientras el A3500 de hoy no está publicado) si
+      `auto_fx`. `rentafija` lee `_a3500_override`.
+    - TAMAR / BADLAR: `bench_override` (TNA %) reemplaza la proyección plana
+      del cupón desde la última observación y es el benchmark del margen. En
+      un bono que no es floater no hace nada.
+    - CER / UVA: `idx_override` reemplaza el índice de la liquidación en las
+      fichas no proyectadas (`_indice_override`); en el resto no hace nada."""
+    fx_custom = bench_custom = idx_custom = False
+    # Un dólar a mano que no es un número positivo no se aplica (antes un 0 o
+    # un negativo entraban y daban precio cero o negativo; el CER / UVA ya los
+    # descartaba): queda el automático, como sin override.
+    try:
+        fx_val = float(fx_override) if fx_override is not None else None
+    except (TypeError, ValueError):
+        fx_val = None
+    if fx_val is not None and not (math.isfinite(fx_val) and fx_val > 0):
+        fx_val = None
+    if fx_val is not None:
+        obj._a3500_override = fx_val
+        # Marca "TC custom del usuario": index_applied muestra ESTE valor
+        # en el card de FX (antes las cuentas usaban el override pero el
+        # card seguía mostrando el cierre de la serie). El auto-override
+        # DLK intradía no la lleva: su card ya muestra el intradía.
+        obj._a3500_custom = True
+        fx_custom = True
+    elif auto_fx and _bond_index_kind(code) == "a3500":
+        # DLK sin TC custom: durante la rueda el mercado valúa contra el
+        # mayorista del día (SIOPEL), no contra el A3500 de ayer. El auto-
+        # override sólo aplica mientras el A3500 de HOY no está publicado;
+        # después manda la serie (cierre). Costo: dict lookup + cache 2 s.
+        auto = _dlk_fx_auto()
+        if auto is not None:
+            obj._a3500_override = auto
+
+    # What-if de TAMAR / BADLAR (YAS): la serie proyectada es plana en el
+    # promedio 5 ruedas desde la última observación (indices.py); acá se
+    # reemplaza por `bench_override` de ahí en adelante SOBRE LA COPIA — los
+    # períodos ya devengados con dato observado no cambian — y el mismo nivel
+    # es el benchmark del margen.
+    if bench_override is not None:
+        try:
+            if obj.aplica_nivel_variable(float(bench_override)):
+                obj._bench_override = float(bench_override)
+                bench_custom = True
+        except Exception as exc:  # noqa: BLE001 — ficha rara: se pricea sin override
+            logger.debug("[pricing] bench_override(%s) no aplicó: %s", code, exc)
+
+    # What-if del CER / UVA de la liquidación (YAS).
+    if idx_override is not None:
+        try:
+            v = float(idx_override)
+            aj = (getattr(obj, "ajuste_sobre_capital", "") or "").upper()
+            if aj in ("CER", "UVA") and math.isfinite(v) and v > 0:
+                obj._indice_override = v
+                idx_custom = True
+        except (TypeError, ValueError):
+            pass
+    return fx_custom, bench_custom, idx_custom
+
+
+def contexto_valuacion(code: str, settle: Optional[str] = None,
+                       fx_override: Optional[float] = None,
+                       bench_override: Optional[float] = None,
+                       idx_override: Optional[float] = None,
+                       freq_override: Optional[int] = None,
+                       base_override: Optional[int] = None) -> Dict[str, Any]:
+    """Lo que la ficha sabe SIN precio a una liquidación: el índice / FX /
+    tasa que la valúa (`index_applied`), intereses corridos, residual, valor
+    técnico y la convención de la TNA. YAS lo usa para pintar «Valores para
+    la valuación» antes de que haya un valor. Los flujos salen del memo de
+    `_flujos_de` (µs en hit). {} si la ficha no existe o no valúa a esa fecha."""
+    obj = _bond_obj_copy(code)
+    if obj is None:
+        return {}
+    cs = _safe_settle(settle)
+    if settle and str(settle).strip() and cs is None:
+        return {}
+    try:
+        fx_c, bench_c, idx_c = _aplicar_overrides(obj, code, fx_override, bench_override, idx_override)
+        if not _flujos_de(obj, code, cs, memo=fx_override is None and not bench_c and not idx_c):
+            obj.generate_cashflows(cs)
+            obj.calcula_intereses_corridos(cs, _flujos_generados=True)
+        label = tna_convention(obj, freq_override, base_override)[0]
+        tipo = getattr(obj, "tipo_tasa_interes", None) or ""
+        return {
+            "index_applied": index_applied(obj),
+            "intereses_corridos": float(obj.intereses_corridos),
+            "valor_residual": float(obj.valor_residual),
+            "valor_tecnico": float(obj.valor_tecnico),
+            "tna_convention_label": label,
+            "tipo_tasa_interes": tipo,
+            "index": getattr(obj, "index", None) or "",
+            "fecha_settlement": getattr(obj, "fecha_settlement", None),
+            "bench_custom": bench_c, "idx_custom": idx_c,
+        }
+    except Exception as exc:  # noqa: BLE001 — vencido / índice faltante: sin contexto
+        logger.debug("[pricing] contexto_valuacion(%s) falló: %s", code, exc)
+        return {}
+
+
 def compute_metrics(
     code: str,
     mode: str,
@@ -1010,6 +1165,7 @@ def compute_metrics(
     obj_override: Optional[Any] = None,
     bench_override: Optional[float] = None,
     sens: bool = False,
+    idx_override: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Run a YAS calc end-to-end and return numerics + ticket + cashflow.
 
@@ -1024,8 +1180,17 @@ def compute_metrics(
     observación Y el benchmark del margen (modo margen, Margen TNA, card),
     sobre la copia per-request. Ignorado en bonos que no son floaters.
 
+    `idx_override`: CER / UVA de la liquidación a mano (YAS). Reemplaza, sobre
+    la copia, el índice que ajusta los flujos cuya fecha todavía no está
+    publicada (`rentafija` lee `_indice_override`); sólo fichas CER / UVA no
+    proyectadas, en el resto no hace nada.
+
     Modes:
-      precio  → value is price as % of par (e.g. 87.30)
+      precio  → value is price as % of par (e.g. 87.30), en la convención de
+                cotización de la ficha (clean o dirty)
+      dirty   → precio DIRTY por 100 VN original, cotice como cotice la ficha
+      clean   → precio CLEAN en % del valor residual, sin intereses corridos
+      paridad → paridad (fracción: 0.5786 = 57,86 %): precio = paridad × valor técnico
       tir     → value is TIREA in decimal (e.g. 0.42)
       tna     → value is TNA in decimal, inverted with `tirea_from_tna`
       margen  → spread over benchmark; TNA target = bench/100 + margen
@@ -1059,43 +1224,13 @@ def compute_metrics(
         return base
     base["fecha_settlement_input"] = canonical_settle
 
-    # What-if de FX (DLK/A3500): override POR-OBJETO sobre la copia per-request, no
-    # mutamos el global `rentafija.inputs` (eso corrompía el A3500 de TODO el proceso).
-    # `rentafija` lee `getattr(self, '_a3500_override', None)`; la copia es thread-safe.
-    if fx_override is not None:
-        try:
-            obj._a3500_override = float(fx_override)
-            # Marca "TC custom del usuario": index_applied muestra ESTE valor
-            # en el card de FX (antes las cuentas usaban el override pero el
-            # card seguía mostrando el cierre de la serie). El auto-override
-            # DLK intradía no la lleva: su card ya muestra el intradía.
-            obj._a3500_custom = True
-        except (TypeError, ValueError):
-            pass
-    elif obj_override is None and _bond_index_kind(code) == "a3500":
-        # DLK sin TC custom: durante la rueda el mercado valúa contra el
-        # mayorista del día (SIOPEL), no contra el A3500 de ayer. El auto-
-        # override sólo aplica mientras el A3500 de HOY no está publicado;
-        # después manda la serie (cierre). Costo: dict lookup + cache 2 s.
-        auto = _dlk_fx_auto()
-        if auto is not None:
-            obj._a3500_override = auto
-
-    # What-if de TAMAR / BADLAR (YAS "TAMAR/BADLAR custom"): la serie proyectada
-    # es plana en el promedio 5 ruedas desde la última observación (indices.py);
-    # acá se reemplaza por `bench_override` de ahí en adelante SOBRE LA COPIA —
-    # los períodos ya devengados con dato observado no cambian — y el mismo
-    # nivel es el benchmark del margen. No muta `inputs` ni el singleton (mismo
-    # patrón que `_a3500_override`). En un bono que no es floater no hace nada.
-    bench_custom = False
-    if bench_override is not None:
-        try:
-            if obj.aplica_nivel_variable(float(bench_override)):
-                obj._bench_override = float(bench_override)
-                bench_custom = True
-        except Exception as exc:  # noqa: BLE001 — ficha rara: se pricea sin override
-            logger.debug("[pricing] bench_override(%s) no aplicó: %s", code, exc)
+    # What-if de FX (DLK/A3500), de TAMAR / BADLAR y del CER / UVA: overrides
+    # POR-OBJETO sobre la copia per-request (ver `_aplicar_overrides`); nunca se
+    # muta el global `rentafija.inputs` ni el singleton.
+    _fx_custom, bench_custom, idx_custom = _aplicar_overrides(
+        obj, code, fx_override, bench_override, idx_override, auto_fx=obj_override is None)
     base["bench_custom"] = bench_custom
+    base["idx_custom"] = idx_custom
 
     # `calcula_tirea` / `calcula_precio` ya corren `generate_cashflows` +
     # `calcula_intereses_corridos` ADENTRO (rentafija), así que acá no se repiten:
@@ -1109,9 +1244,32 @@ def compute_metrics(
         # Flujos memoizados por (código, liquidación, índices, día): no dependen
         # del precio y eran ~60 % de cada valuación (ver _flujos_de).
         flujos = _flujos_de(obj, code, canonical_settle,
-                            memo=obj_override is None and fx_override is None and not bench_custom)
+                            memo=(obj_override is None and fx_override is None
+                                  and not bench_custom and not idx_custom))
         if mode == "precio":
             obj.calcula_tirea(float(value) / 100.0, canonical_settle, _flujos_generados=flujos)
+        elif mode in ("dirty", "clean", "paridad"):
+            # Precio en una convención EXPLÍCITA (celdas de YAS) o paridad. Los
+            # intereses corridos, el residual y el valor técnico no dependen del
+            # precio: salen de los flujos ya generados; de ahí el precio DIRTY
+            # por 1 VN y, si la ficha cotiza CLEAN, su precio de cotización
+            # (lo que `calcula_tirea` espera).
+            if not flujos:
+                obj.generate_cashflows(canonical_settle)
+                obj.calcula_intereses_corridos(canonical_settle, _flujos_generados=True)
+            vr_frac = float(obj.valor_residual) / float(obj.valor_nominal)
+            ic_ = float(obj.intereses_corridos)
+            v = float(value)
+            if mode == "paridad":
+                dirty = v * float(obj.valor_tecnico)
+            elif mode == "clean":
+                dirty = v / 100.0 * vr_frac + ic_
+            else:
+                dirty = v / 100.0
+            if not (math.isfinite(dirty) and dirty > 0):
+                raise ValueError("No se ingresó un precio válido")
+            px_in = (dirty - ic_) / vr_frac if obj.quote_price_cnv == "CLEAN" else dirty
+            obj.calcula_tirea(px_in, canonical_settle, _flujos_generados=True)
         elif mode == "tir":
             obj.calcula_precio(float(value), canonical_settle, _flujos_generados=flujos)
         elif mode == "tna":
@@ -1546,31 +1704,81 @@ def metrics_for_market_price(
     return cache.get_or_compute(key, _factory)
 
 
-def ticket_rows(metrics: Dict[str, Any], nominales: float = 1_000_000.0) -> Dict[str, Any]:
-    precio = metrics.get("precio", float("nan"))
-    precio_clean = metrics.get("precio_clean", float("nan"))
-    ic = metrics.get("intereses_corridos", float("nan"))
-    vr = metrics.get("valor_residual", float("nan"))
-    vn = 100.0
-    try:
-        monto_total = nominales * float(precio)
-    except (TypeError, ValueError):
-        monto_total = float("nan")
-    try:
-        principal = nominales * float(precio_clean) * float(vr) / vn
-    except (TypeError, ValueError, ZeroDivisionError):
-        principal = float("nan")
-    try:
-        interes = nominales * float(ic)
-    except (TypeError, ValueError):
-        interes = float("nan")
+_CENTAVO = Decimal("0.01")
 
-    return {
-        "vn_ticket": nominales,
-        "monto_total": monto_total,
-        "principal": principal,
-        "interes": interes,
-    }
+
+def _dec(x: Any, nd: int = 12) -> Optional[Decimal]:
+    """float → Decimal sin el ruido binario (redondeo a `nd` decimales antes
+    de pasar por `repr`): 70.63 / 100 = 0.7062999999999999 vuelve a ser
+    0.7063. None si no es un número finito."""
+    try:
+        f = float(x)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f):
+        return None
+    return Decimal(repr(round(f, nd)))
+
+
+def _centavos(d: Decimal) -> Optional[Decimal]:
+    """Redondeo comercial a 2 decimales (el medio centavo va para arriba).
+    None si el monto no entra en la precisión de `Decimal` (28 dígitos: un
+    nominal de 1e30 tipeado por error): el ticket queda sin monto en vez de
+    tirar `InvalidOperation`."""
+    try:
+        return d.quantize(_CENTAVO, rounding=ROUND_HALF_UP)
+    except ArithmeticError:
+        return None
+
+
+def ticket_rows(metrics: Dict[str, Any], nominales: float = 1_000_000.0,
+                importe: Optional[float] = None) -> Dict[str, Any]:
+    """Ticket de la operación AL CENTAVO, en la moneda en que cotiza la ficha.
+
+    Monto total = VN × precio DIRTY por 1 VN; interés corrido = VN × corridos
+    por 1 VN; principal = monto − interés, así las tres líneas SUMAN exacto
+    (por separado, `VN × clean × residual` podía quedar a un centavo). Las
+    cuentas van en `Decimal` y el redondeo es comercial (medio centavo para
+    arriba): con floats, 50 VN a 70,63 daban 35,31 y son 35,32.
+
+    `importe` (monto a gastar): el VN pasa a ser el mayor ENTERO de nominales
+    que entra en ese importe; `importe_objetivo` y `resto` (lo que sobra)
+    acompañan el resultado. Sin precio válido, todo NaN como siempre."""
+    nan = float("nan")
+    precio = _dec(metrics.get("precio", nan))
+    ic = _dec(metrics.get("intereses_corridos", nan))
+    out: Dict[str, Any] = {"vn_ticket": nominales, "monto_total": nan,
+                           "principal": nan, "interes": nan}
+    vn = _dec(nominales, 6)
+    if importe is not None:
+        obj_imp = _dec(importe, 2)
+        if obj_imp is not None and precio is not None and precio > 0:
+            try:
+                vn = (obj_imp / precio).to_integral_value(rounding=ROUND_FLOOR)
+            except ArithmeticError:            # importe fuera de escala
+                out["vn_ticket"] = nan
+                return out
+            if vn < 0:
+                vn = Decimal(0)
+            out["vn_ticket"] = float(vn)
+            out["importe_objetivo"] = float(obj_imp)
+        else:
+            obj_imp = None
+    else:
+        obj_imp = None
+    if vn is None:
+        return out
+    monto = _centavos(vn * precio) if precio is not None else None
+    interes = _centavos(vn * ic) if ic is not None else None
+    if monto is not None:
+        out["monto_total"] = float(monto)
+    if interes is not None:
+        out["interes"] = float(interes)
+    if monto is not None and interes is not None:
+        out["principal"] = float(monto - interes)
+    if obj_imp is not None and monto is not None:
+        out["resto"] = float(obj_imp - monto)
+    return out
 
 
 # ── Total return puntual (ficha YAS) ─────────────────────────────────────────
@@ -1588,6 +1796,7 @@ def tr_puntual(
     freq_override: Optional[int] = None,
     base_override: Optional[int] = None,
     bench_override: Optional[float] = None,
+    idx_override: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Total return puntual de la ficha YAS, vía `Bono.calcula_total_return`.
 
@@ -1605,7 +1814,7 @@ def tr_puntual(
     m = compute_metrics(code=code, mode=mode, value=value, settle=settle,
                         fx_override=fx_override, freq_override=freq_override,
                         base_override=base_override, include_cashflows=False,
-                        bench_override=bench_override)
+                        bench_override=bench_override, idx_override=idx_override)
     if m.get("error"):
         out["error"] = m["error"]
         return out
@@ -1639,26 +1848,11 @@ def tr_puntual(
     if obj is None:
         out["error"] = f"Bono '{code}' no encontrado."
         return out
-    # Mismos overrides de FX que la ficha (custom o auto-DLK intradía): la
-    # entrada del TR tiene que pricear EXACTAMENTE como el ticket de arriba.
-    if fx_override is not None:
-        try:
-            obj._a3500_custom = True
-            obj._a3500_override = float(fx_override)
-        except (TypeError, ValueError):
-            pass
-    elif _bond_index_kind(code) == "a3500":
-        auto = _dlk_fx_auto()
-        if auto is not None:
-            obj._a3500_override = auto
-    # …y la misma TAMAR/BADLAR custom: los cupones del período tienen que ser
-    # los que priceó la ficha de arriba.
-    if bench_override is not None:
-        try:
-            if obj.aplica_nivel_variable(float(bench_override)):
-                obj._bench_override = float(bench_override)
-        except Exception:  # noqa: BLE001
-            pass
+    # Mismos overrides que la ficha (FX custom o auto-DLK intradía, TAMAR /
+    # BADLAR y CER / UVA a mano): la entrada del TR tiene que pricear
+    # EXACTAMENTE como el ticket de arriba y los cupones del período tienen
+    # que ser los que priceó la ficha.
+    _aplicar_overrides(obj, code, fx_override, bench_override, idx_override)
 
     canonical_settle = _safe_settle(settle)
     try:

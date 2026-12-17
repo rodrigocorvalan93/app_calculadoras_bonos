@@ -4,22 +4,27 @@
    «resultado»): en modo precio, TIREA y TNA; en modo tir / tna / margen, el
    precio. Todo sale del mismo dict de compute_metrics: las clases se deciden
    por `mode`, que ya viene en el contexto (cero lógica nueva en el server). #}
-{% set in_precio = (mode == "precio") %}
+{# `mode` = la celda que manda en YAS (dirty / clean / paridad / tir / tna /
+   margen) o el modo de siempre (precio / tir / tna / margen: Nueva especie).
+   Con la paridad ingresada, precio y tasas son resultado. #}
+{% set in_precio = mode in ("precio", "dirty", "clean") %}
 {% set in_tir = (mode == "tir") %}
 {% set in_tna = (mode == "tna") %}
 {% set in_margen = (mode == "margen") %}
+{% set in_paridad = (mode == "paridad") %}
+{% set tasa_res = in_precio or in_paridad %}
 <div class="metrics-grid metrics-primary">
   <div class="metric {{ 'is-input' if in_precio else 'is-result' }}">
     <span class="metric-label">Precio <span class="conv">% VN</span> <span class="tag {{ 'tag-in' if in_precio else 'tag-res' }}">{{ "ingresado" if in_precio else "resultado" }}</span></span>
     <span class="metric-value">{{ metrics.precio_pct | ar_num(4) }}</span>
     <span class="metric-sub">dirty · clean {{ metrics.precio_clean_pct | ar_num(4) }}</span>
   </div>
-  <div class="metric {{ 'is-input' if in_tir else ('is-result' if in_precio else '') }}">
-    <span class="metric-label">TIREA{% if in_tir %} <span class="tag tag-in">ingresado</span>{% elif in_precio %} <span class="tag tag-res">resultado</span>{% endif %}</span>
+  <div class="metric {{ 'is-input' if in_tir else ('is-result' if tasa_res else '') }}">
+    <span class="metric-label">TIREA{% if in_tir %} <span class="tag tag-in">ingresado</span>{% elif tasa_res %} <span class="tag tag-res">resultado</span>{% endif %}</span>
     <span class="metric-value">{{ metrics.tirea | ar_pct(4) }}</span>
   </div>
-  <div class="metric {{ 'is-input' if in_tna else ('is-result' if in_precio else '') }}">
-    <span class="metric-label">TNA <span class="conv">{{ metrics.tna_convention_label }}</span>{% if in_tna %} <span class="tag tag-in">ingresado</span>{% elif in_precio %} <span class="tag tag-res">resultado</span>{% endif %}</span>
+  <div class="metric {{ 'is-input' if in_tna else ('is-result' if tasa_res else '') }}">
+    <span class="metric-label">TNA <span class="conv">{{ metrics.tna_convention_label }}</span>{% if in_tna %} <span class="tag tag-in">ingresado</span>{% elif tasa_res %} <span class="tag tag-res">resultado</span>{% endif %}</span>
     <span class="metric-value">{{ metrics.tna | ar_pct(4) }}</span>
     {# Referencia 1816: la TNA bajo SU convención de curva (la TIREA/TEA es la
        misma; sólo cambia la reexpresión). Se muestra SÓLO cuando difiere
@@ -74,8 +79,8 @@
 {% endif %}
 
 <div class="metrics-grid metrics-secondary">
-  <div class="metric">
-    <span class="metric-label">Paridad</span>
+  <div class="metric{{ ' is-input' if in_paridad else '' }}">
+    <span class="metric-label">Paridad{% if in_paridad %} <span class="tag tag-in">ingresado</span>{% endif %}</span>
     <span class="metric-value">{{ (metrics.paridad * 100) | ar_pct_pp(2) if metrics.paridad == metrics.paridad else "—" }}</span>
   </div>
   <div class="metric">

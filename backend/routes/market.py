@@ -200,15 +200,20 @@ async def snapshot(code: str, plazo: str = Query("24hs")) -> Dict[str, Any]:
     # pesos de un hard-dollar ÷ FX de pago) — lo que el autofill de YAS tiene
     # que poner en el input. Antes Alpine usaba el `last` crudo y en AL30 /
     # GD30 precargaba un precio en pesos sobre una ficha en dólares.
+    # `quote`: convención de cotización de la ficha (CLEAN / DIRTY): le dice a
+    # YAS en cuál de sus dos celdas de precio va ese último.
+    quote = None
     try:
         from backend.services import pricing as _pricing
         last_native = _pricing.market_last_native(code, "24hs" if plazo.lower().startswith("24") else "CI")
+        quote = str((_pricing.bond_meta(code) or {}).get("quote_price_cnv") or "").upper() or None
     except Exception:  # noqa: BLE001
         last_native = None
     return {
         "code": code,
         "symbol": pref,
         "last_native": last_native,
+        "quote": quote,
         "snapshot": main.to_dict() if main else None,
         "also_known": {
             sym_24hs: store.get(sym_24hs).to_dict() if store.get(sym_24hs) else None,

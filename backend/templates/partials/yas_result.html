@@ -4,12 +4,15 @@
    panel neutro, SIN tarjetas ni rojos (la ficha y el mercado viven fuera de
    este contenedor y siguen visibles); ok → métricas + ticket + cashflows. #}
 <span id="yas-value-hint" class="field-hint {{ hint.cls if hint else '' }}" hx-swap-oob="true">{{ hint.text if hint else "" }}</span>
+{# Texto de cada celda editable + valuación + simulación: el form de arriba
+   (Alpine, fuera de este swap) lo lee después de cada cálculo. #}
+{% if cells is defined and cells %}<script type="application/json" id="yas-cells">{{ cells | tojson }}</script>{% endif %}
 
 {% if estado != "ok" or metrics.get("error") %}
   {% if estado == "invalido" %}
     <div class="empty-state">Corregí el valor para ver métricas, ticket y cashflows.</div>
   {% elif estado == "vacio" %}
-    <div class="empty-state">Ingresá un <b>precio</b>, una <b>TIREA</b>, una <b>TNA</b> o un <b>margen</b> para ver métricas, ticket y cashflows.<br>
+    <div class="empty-state">Ingresá un <b>precio</b>, una <b>TIREA</b>, una <b>TNA</b>, un <b>margen</b> o una <b>paridad</b> para ver métricas, ticket y cashflows.<br>
       <span class="muted">Sin cotización de mercado también podés calcular con un valor manual.</span></div>
   {% else %}
     <div class="alert alert-error">{{ metrics.error }}</div>

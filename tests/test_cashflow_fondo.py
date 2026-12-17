@@ -123,7 +123,22 @@ def test_un_bono_solo_da_la_tirea_y_la_duration_de_rentafija() -> None:
         assert b["dur"] == pytest.approx(m["duration"], rel=1e-6), code
         assert b["md"] == pytest.approx(m["mduration"], rel=1e-6), code
         assert b["conv"] == pytest.approx(m["convexity"], rel=1e-5), code
-        assert b["al"] == pytest.approx(m["average_life"], rel=1e-6), code
+        # Average life: rentafija pondera la amortización de la ficha (sin el
+        # ajuste) y el flujo del fondo la PLATA que amortiza (con el ajuste).
+        # Son iguales mientras todos los pagos pendientes llevan el mismo
+        # ajuste; en las ~10 ruedas antes de un pago de un CER / UVA / dólar
+        # linked ese cupón ya tiene su índice publicado y los demás van al de
+        # la liquidación (DICP el 16/12/2026, a dos semanas del pago del
+        # 31/12: 3,5389 contra 3,5414). Ahí se compara contra la cuenta en
+        # plata, y la de rentafija queda cerca.
+        fl_ = it["fl"]
+        aj = np.array([r["ajuste"] for r in pricing.cashflow_table(code, s, "pendientes")["rows"]], dtype=float)
+        if np.allclose(aj, aj[0], rtol=1e-12, atol=0.0):
+            assert b["al"] == pytest.approx(m["average_life"], rel=1e-6), code
+        else:
+            t_ = (fl_["pago"] - sd.toordinal()) / 365.0
+            assert b["al"] == pytest.approx(float((t_ * fl_["ab"]).sum() / fl_["ab"].sum()), rel=1e-9), code
+            assert b["al"] == pytest.approx(m["average_life"], rel=5e-3), code
         assert v["tir_pp"] == pytest.approx(y)
         # el valor es VN × el precio sucio que da esa TIR: Σ flujo · (1 + y)^(−t)
         fl = it["fl"]

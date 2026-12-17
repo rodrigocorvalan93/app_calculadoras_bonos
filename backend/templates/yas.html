@@ -6,12 +6,13 @@
 
 {% block content %}
 <section class="yas" x-data="yasForm()">
-  {% call page_head("Análisis de Yields", "Elegí un bono, cargá precio o tasa y mirá métricas, ticket y flujo de fondos.") %}
+  {% call page_head("Análisis de Yields", "Elegí un bono y escribí precio, tasa o paridad: lo demás se recalcula solo.") %}
     <ul>
-      <li>Elegí el <b>bono</b> y qué vas a cargar: <b>Precio</b> (% del VN), <b>TIREA</b>, <b>TNA</b> o <b>Margen</b>. Las tasas van en decimal: 0,40 = 40 %.</li>
-      <li>Al elegir un bono, el campo se llena con el último precio de mercado; escribí encima para probar otro. Lo que cargás queda marcado «ingresado» y lo calculado, «resultado».</li>
-      <li><b>VN</b> cambia los montos del ticket. <b>Plazo</b>, la fecha de liquidación (24hs o CI).</li>
-      <li>Los tildes de la derecha permiten fijar a mano la fecha de liquidación, el dólar oficial de un dólar linked, la TAMAR / BADLAR de un bono de tasa variable o la convención de la TNA.</li>
+      <li>Elegí el <b>bono</b>: las celdas de <b>Datos de operación</b> se llenan con el último precio de mercado.</li>
+      <li>Escribí en <b>cualquier celda</b> (precio dirty, precio clean, paridad, TIREA, TNA o margen). Esa queda fija, marcada «ingresado», y las demás se recalculan. Las tasas y la paridad van en %: 43,45.</li>
+      <li><b>Valores para la valuación</b>: el CER o UVA de la liquidación, el dólar A3500 de un dólar linked o la TAMAR / BADLAR de un bono de tasa variable. Escribí encima para probar otro valor; «volver al de la app» lo deshace.</li>
+      <li><b>Simulación</b>: cargá los <b>nominales</b> y mirá el importe, o cargá el <b>importe</b> a gastar y mirá cuántos nominales entran. Principal más interés corrido suman el importe al centavo.</li>
+      <li><b>Plazo</b> define la fecha de liquidación (24hs o CI). Con los tildes de la derecha podés fijar otra fecha o cambiar la convención de la TNA.</li>
       <li>Hacia abajo: la ficha del bono (con el rescate anticipado, si tiene), los datos de mercado, las métricas (duration, convexidad, vida promedio), el ticket, los flujos, dónde cae en su curva, el total return hasta una fecha y un mini histórico de precio y TIR.</li>
     </ul>
   {% endcall %}
@@ -19,14 +20,27 @@
   {% if not codes %}
     {{ empty("No hay bonos cargados", ("Verificá que <code>especies.py</code> esté disponible y que <code>indices.main()</code> haya podido leer el backup BCRA." | safe), icono="warning", tipo="error") }}
   {% else %}
+  {# Celda editable de «Datos de operación». La ÚLTIMA que tocó el usuario
+     manda (`drv`); las demás las llena la respuesta de cada cálculo. No llevan
+     `name`: lo que viaja es `mode` (qué celda manda) + `value` (su texto). #}
+  {% macro celda(k, rotulo, unidad="") %}
+      <label class="yc" :class="{'is-drv': drv === '{{ k }}', 'is-bad': drv === '{{ k }}' && info.estado === 'invalido'}">
+        <span class="yc-l"><span title="{{ rotulo | striptags }}">{{ rotulo | safe }}</span> <span class="tag tag-in" x-show="drv === '{{ k }}'" x-cloak>ingresado</span></span>
+        <span class="yc-i{% if unidad %} con-u{% endif %}"><input type="text" inputmode="decimal" autocomplete="off" data-cell="{{ k }}"
+              aria-label="{{ rotulo | striptags }}" x-model="c.{{ k }}" @input="edit('{{ k }}')" @keydown.enter.prevent="calc(0)">{% if unidad %}<i>{{ unidad }}</i>{% endif %}</span>
+      </label>
+  {% endmacro %}
   <form
     id="yas-form"
     class="yas-form"
+    x-ref="form"
     hx-post="/yas/recompute"
     hx-target="#yas-result"
     hx-swap="innerHTML"
-    hx-trigger="change, keyup changed delay:80ms from:input[name=value], load"
+    hx-trigger="yas-calc, load"
     hx-indicator="#yas-spinner"
+    @change="onChange($event)"
+    @submit.prevent
   >
     <div class="form-row">
       <label class="field field-bond">
@@ -36,30 +50,6 @@
             <option value="{{ c }}" {% if c == selected %}selected{% endif %}>{{ c }}</option>
           {% endfor %}
         </select>
-      </label>
-
-      <fieldset class="field field-mode">
-        <label><input type="radio" name="mode" value="precio" checked x-model="mode"> Precio</label>
-        <label><input type="radio" name="mode" value="tir" x-model="mode"> TIREA</label>
-        <label><input type="radio" name="mode" value="tna" x-model="mode"> TNA</label>
-        <label><input type="radio" name="mode" value="margen" x-model="mode"> Margen</label>
-      </fieldset>
-
-      {# El campo editable: lo que escribís acá es la variable INGRESADA. El
-         input muestra hasta 4 decimales; el crudo del autofill (precisión
-         completa del mercado) viaja en value_raw hasta que lo editás. La
-         línea de ayuda la trae cada recompute por OOB (#yas-value-hint). #}
-      <label class="field field-value">
-        <span x-text="valueLabel()"></span>
-        <input type="text" inputmode="decimal" name="value" x-model="value" x-ref="valueInput"
-               :placeholder="valuePlaceholder()" autocomplete="off" @input="valueRaw = ''">
-        <input type="hidden" name="value_raw" x-model="valueRaw">
-        <span id="yas-value-hint" class="field-hint"></span>
-      </label>
-
-      <label class="field">
-        <span>VN (nominales)</span>
-        <input type="text" inputmode="decimal" name="nominales" x-model="nominales" autocomplete="off">
       </label>
 
       <label class="field">
@@ -74,27 +64,14 @@
 
       <div class="toggles">
         <label class="field-toggle"><input type="checkbox" x-model="useCustomSettle"> Settle custom</label>
-        <label class="field-toggle"><input type="checkbox" x-model="useCustomFx"> TC (A3500) custom</label>
-        <label class="field-toggle"><input type="checkbox" x-model="useCustomBench"> TAMAR/BADLAR custom</label>
         <label class="field-toggle"><input type="checkbox" x-model="useCustomConv"> Convención custom</label>
       </div>
     </div>
 
-    <div class="form-row" x-show="useCustomSettle || useCustomFx || useCustomBench || useCustomConv" x-cloak>
+    <div class="form-row" x-show="useCustomSettle || useCustomConv" x-cloak>
       <label class="field" x-show="useCustomSettle">
         <span>Fecha liq. (DD/MM/AAAA)</span>
         <input type="text" name="settle_custom" x-model="settle" :disabled="!useCustomSettle" placeholder="DD/MM/AAAA" autocomplete="off">
-      </label>
-      <label class="field" x-show="useCustomFx">
-        <span>TC aplicable</span>
-        <input type="text" inputmode="decimal" name="fx_override" x-model="fx" :disabled="!useCustomFx" autocomplete="off">
-      </label>
-      {# Floaters: TAMAR / BADLAR aplicable a mano (TNA %). Reemplaza la
-         proyección plana del cupón desde la última observación y el benchmark
-         del margen; en un bono que no es floater no hace nada. #}
-      <label class="field" x-show="useCustomBench">
-        <span>Tasa aplicable (TNA %)</span>
-        <input type="text" inputmode="decimal" name="bench_override" x-model="bench" :disabled="!useCustomBench" placeholder="ej 23,50" autocomplete="off">
       </label>
       <label class="field" x-show="useCustomConv">
         <span>Freq (días)</span>
@@ -104,6 +81,87 @@
         <span>Base (días)</span>
         <input type="text" inputmode="numeric" name="base_override" x-model="base_" :disabled="!useCustomConv" placeholder="ej 365" autocomplete="off">
       </label>
+    </div>
+
+    {# Lo que viaja al server: qué celda manda y su texto (el crudo del
+       autofill en value_raw: precisión completa del mercado), las tasas en %
+       (u=pct), quién manda en la simulación y, sólo si el usuario lo tocó, el
+       valor de valuación a mano. Los `value` del server cubren el primer
+       cálculo aunque Alpine todavía no haya enlazado. #}
+    <input type="hidden" name="mode" value="{{ drv0 }}" :value="drv">
+    <input type="hidden" name="value" value="{{ default_value }}" :value="c[drv]">
+    <input type="hidden" name="value_raw" value="{{ default_raw }}" :value="valueRaw">
+    <input type="hidden" name="u" value="pct">
+    <input type="hidden" name="sim" value="nominales" :value="simDrv">
+    <input type="hidden" name="fx_override" :value="ov('fx')">
+    <input type="hidden" name="idx_override" :value="ov('idx')">
+    <input type="hidden" name="bench_override" :value="ov('bench')">
+
+    <div class="calc">
+      {# 1 · Con qué se valúa: el índice, el dólar oficial o la tasa variable
+         del bono. Se llena con el valor que usa la app; al escribir encima
+         pasa a ser «a mano» y viaja como override. #}
+      <section class="calc-b calc-val">
+        <div class="calc-t">Valores para la valuación</div>
+        <label class="yc" :class="{'is-drv': val.custom && !val.rechazado, 'is-bad': val.custom && val.rechazado, 'is-off': !val.editable}">
+          <span class="yc-l"><span x-text="val.titulo || 'Índice / tipo de cambio'"></span>
+            <span class="tag tag-in" x-show="val.custom && !val.rechazado" x-cloak>a mano</span></span>
+          <span class="yc-i"><input type="text" inputmode="decimal" autocomplete="off" data-val
+                aria-label="Valor para la valuación" x-model="val.txt" :disabled="!val.editable"
+                :placeholder="val.kind ? '' : 'no aplica'"
+                @input="val.custom = true; val.rechazado = false; calc(150)" @keydown.enter.prevent="calc(0)"></span>
+        </label>
+        <div class="yc-sub" :class="{'yc-warn': val.custom && val.rechazado}" x-text="val.kind ? val.sub : 'Este bono no ajusta por índice, dólar oficial ni tasa variable.'"></div>
+        <div class="yc-sub"><button type="button" class="yc-link" x-show="val.custom" x-cloak
+                @click="val.custom = false; calc(0)">↺ volver al de la app</button></div>
+      </section>
+
+      {# 2 · Datos de operación: escribí en cualquiera, las demás se recalculan. #}
+      <section class="calc-b calc-op">
+        <div class="calc-t">Datos de operación
+          <span class="calc-moneda" x-text="info.moneda"></span>
+          <button type="button" class="yc-link" @click="autofillLast()" title="Volver al último precio de mercado del bono">↺ último de mercado</button>
+        </div>
+        <div class="calc-g">
+          {{ celda("dirty", 'Precio dirty <span class="conv">c/100 VN</span>') }}
+          {{ celda("clean", 'Precio clean <span class="conv">% residual</span>') }}
+          {{ celda("paridad", "Paridad", "%") }}
+          {{ celda("tir", "TIREA", "%") }}
+          <label class="yc" :class="{'is-drv': drv === 'tna', 'is-bad': drv === 'tna' && info.estado === 'invalido'}">
+            <span class="yc-l"><span>TNA <span class="conv" x-text="info.tna_label"></span></span> <span class="tag tag-in" x-show="drv === 'tna'" x-cloak>ingresado</span></span>
+            <span class="yc-i con-u"><input type="text" inputmode="decimal" autocomplete="off" data-cell="tna" aria-label="TNA"
+                  x-model="c.tna" @input="edit('tna')" @keydown.enter.prevent="calc(0)"><i>%</i></span>
+          </label>
+          <label class="yc" :class="{'is-drv': drv === 'margen', 'is-off': !info.has_margen, 'is-bad': drv === 'margen' && info.estado === 'invalido'}">
+            <span class="yc-l"><span x-text="info.has_margen ? 'Margen s/ ' + info.index : 'Margen'"></span> <span class="tag tag-in" x-show="drv === 'margen'" x-cloak>ingresado</span></span>
+            <span class="yc-i con-u"><input type="text" inputmode="decimal" autocomplete="off" data-cell="margen" aria-label="Margen sobre la tasa de referencia"
+                  x-model="c.margen" :disabled="!info.has_margen" :placeholder="info.has_margen ? '' : 'no aplica'"
+                  @input="edit('margen')" @keydown.enter.prevent="calc(0)"><i>%</i></span>
+          </label>
+        </div>
+        {# La línea de ayuda la trae cada cálculo por OOB (#yas-value-hint). #}
+        <span id="yas-value-hint" class="field-hint"></span>
+      </section>
+
+      {# 3 · Simulación: nominales → importe, o importe a gastar → nominales. #}
+      <section class="calc-b calc-sim">
+        <div class="calc-t">Simulación de operación</div>
+        {# En renglones (rótulo a la izquierda, celda a la derecha) como 1816:
+           un importe de 14-16 dígitos entra entero también con el panel angosto. #}
+        <label class="yc yc-row" :class="{'is-drv': simDrv === 'nominales'}">
+          <span class="yc-l"><span>Nominales</span></span>
+          <span class="yc-i"><input type="text" inputmode="decimal" name="nominales" autocomplete="off" data-sim
+                x-model="nominales" @input="simDrv = 'nominales'; calc(150)" @keydown.enter.prevent="calc(0)"></span>
+        </label>
+        <label class="yc yc-row" :class="{'is-drv': simDrv === 'importe'}">
+          <span class="yc-l"><span>Importe <span class="conv" x-text="info.moneda"></span></span></span>
+          <span class="yc-i"><input type="text" inputmode="decimal" name="importe" autocomplete="off" data-sim
+                x-model="importe" @input="simDrv = 'importe'; calc(150)" @keydown.enter.prevent="calc(0)"></span>
+        </label>
+        <div class="yc-out"><span>Principal</span><b x-text="sim.principal || '—'"></b></div>
+        <div class="yc-out"><span>Interés corrido</span><b x-text="sim.interes || '—'"></b></div>
+        <div class="yc-sub" x-text="sim.nota"></div>
+      </section>
     </div>
   </form>
 
@@ -120,7 +178,7 @@
     id="yas-market-card"
     data-flash-scope
     hx-get="/yas/market"
-    hx-trigger="load, md-update from:body, every 15s, change from:#yas-form, keyup changed delay:400ms from:(#yas-form input[name=value])"
+    hx-trigger="load, md-update from:body, every 15s, change from:#yas-form, yas-calc from:#yas-form delay:400ms"
     hx-include="[name=code], [name=plazo], [name=mode], [name=value], [name=value_raw]"
     hx-swap="innerHTML"
   >
@@ -133,7 +191,8 @@
 
   {# Total return puntual: entrada = la ficha de arriba (hx-include del form
      YAS); salida = tasa/fecha de este mini-form. Sigue al bono (change del
-     form principal) y recalcula al tocar tasa/fecha. #}
+     form principal), a cada cálculo de las celdas (`yas-calc`, con 600 ms de
+     respiro: una vez por pausa, no por tecla) y recalcula al tocar tasa/fecha. #}
   <div class="card u-mt12" id="yas-tr-card">
     <div class="card-title">
       <span>Total return puntual</span>
@@ -147,10 +206,10 @@
         hx-target="#yas-tr-body"
         hx-swap="innerHTML"
         hx-include="#yas-form"
-        hx-trigger="submit, change, keyup changed delay:400ms from:input[name=tasa_salida], keyup changed delay:400ms from:input[name=fecha_salida], change from:#yas-form delay:200ms, load delay:600ms"
+        hx-trigger="submit, change, keyup changed delay:400ms from:input[name=tasa_salida], keyup changed delay:400ms from:input[name=fecha_salida], change from:#yas-form delay:200ms, yas-calc from:#yas-form delay:600ms, load delay:600ms"
       >
         <label class="field">
-          <span>TIREA salida (decimal)</span>
+          <span>TIREA salida (%)</span>
           <input type="text" inputmode="decimal" name="tasa_salida" placeholder="vacío = flat (misma TIR)" autocomplete="off">
         </label>
         <label class="field">
@@ -192,10 +251,10 @@
     <p class="muted">
       Margen TNA — <strong>VARIABLE</strong>: <code>TNA − bench/100</code> ·
       <strong>VARIABLE_CAP</strong>: <code>((1+TIREA)^(32/365)−1)·(365/32) − bench/100</code>.
-      Benchmark = avg últimos 5 obs BCRA; con <em>TAMAR/BADLAR custom</em> el nivel que
-      ingresás reemplaza ese benchmark y la proyección del cupón de los períodos por devengar
-      (los ya devengados con dato observado no cambian). Si querés sanity-check contra otra
-      convención, activá <em>Convención custom</em>.
+      Benchmark = avg últimos 5 obs BCRA; si escribís otra <em>TAMAR / BADLAR</em> en
+      «Valores para la valuación», ese nivel reemplaza al benchmark y a la proyección del cupón
+      de los períodos por devengar (los ya devengados con dato observado no cambian). Si querés
+      sanity-check contra otra convención, activá <em>Convención custom</em>.
     </p>
   </details>
   {% endif %}
@@ -203,27 +262,127 @@
 
 <script>
   function yasForm() {
+    const VAL0 = { kind: '', param: '', titulo: '', txt: '', sub: '', custom: false, editable: false, rechazado: false };
     return {
       code: {{ (selected or "") | tojson }},
-      mode: 'precio',
-      value: {{ default_value | tojson }},
-      valueRaw: {{ default_raw | tojson }},
-      nominales: '1.000.000',
       plazo: {{ plazo | tojson }},
+      // Celdas de «Datos de operación». `drv` = la última que tocó el usuario:
+      // es la que viaja al server (mode + value); las demás son resultado.
+      drv: {{ drv0 | tojson }},
+      c: { dirty: '', clean: '', paridad: '', tir: '', tna: '', margen: '' },
+      valueRaw: {{ default_raw | tojson }},
+      info: { estado: '', quote: {{ quote0 | tojson }}, moneda: {{ (meta.moneda or "") | tojson }},
+              tna_label: '', has_margen: {{ margen0 | tojson }}, index: {{ (meta.index or "") | tojson }} },
+      val: Object.assign({}, VAL0),
+      nominales: '1.000.000',
+      importe: '',
+      simDrv: 'nominales',
+      sim: { principal: '', interes: '', nota: '' },
+      eco: {},
       useCustomSettle: false,
       settle: '',
-      useCustomFx: false,
-      fx: '',
-      useCustomBench: false,
-      bench: '',
       useCustomConv: false,
       freq: '',
       base_: '',
+      _t: null,
+      _ed: 0,          // ediciones de celdas: el autofill no pisa lo que se tipeó mientras esperaba
       init() {
-        // Autofill del último precio al cambiar de bono (o al pasar a modo
-        // precio). El valor inicial ya viene del server (default_value).
-        this.$watch('code', () => this.autofillLast());
-        this.$watch('mode', () => { if (this.mode === 'precio') this.autofillLast(); });
+        this.c[this.drv] = {{ default_value | tojson }};
+        // Cada cálculo trae el texto de todas las celdas en #yas-cells.
+        document.body.addEventListener('htmx:afterSwap', (e) => {
+          const t = e.detail && e.detail.target;
+          if (t && t.id === 'yas-result') this.leer();
+        });
+        this.$watch('code', () => this.cambioDeBono());
+        this.$nextTick(() => this.leer());
+      },
+      leer() {
+        const el = document.getElementById('yas-cells');
+        if (!el) return;
+        let j = null;
+        try { j = JSON.parse(el.textContent); } catch (e) { return; }
+        if (j) this.aplicar(j);
+      },
+      // Vuelca la respuesta en las celdas. Nunca pisa lo que el usuario está
+      // escribiendo: la celda que manda, el lado de la simulación que manda y
+      // el valor de valuación a mano quedan como los tipeó.
+      aplicar(j) {
+        this.info = { estado: j.estado, quote: j.quote, moneda: j.moneda, tna_label: j.tna_label,
+                      has_margen: !!j.has_margen, index: j.index || '' };
+        if (this.drv === 'margen' && !this.info.has_margen) this.drv = this.celdaDeMercado();
+        const c = j.c || {};
+        for (const k in this.c) if (k !== this.drv) this.c[k] = c[k] || '';
+        const s = j.sim || {};
+        if (j.estado === 'ok') {
+          // Sin cantidad válida el server manda vacío: la otra punta se vacía
+          // (no quedan los nominales de un importe anterior).
+          if (this.simDrv === 'importe') this.nominales = s.nominales || '';
+          else this.importe = s.importe || '';
+        } else if (this.simDrv === 'nominales') {
+          this.importe = '';
+        }
+        this.sim = { principal: s.principal || '', interes: s.interes || '', nota: s.nota || '' };
+        if (j.val) {
+          // `rechazado` (lo tipeado no vale y se valuó con el de la app) viene
+          // del server: el texto queda para corregirlo, sin la marca «a mano».
+          const mio = this.val.custom && this.val.param === j.val.param;
+          this.val = Object.assign({}, j.val, { custom: mio, txt: mio ? this.val.txt : j.val.txt,
+                                                rechazado: mio && !!j.val.rechazado });
+        } else if (j.estado !== 'error') {
+          this.val = Object.assign({}, VAL0);
+        }
+        this.eco = j.eco || {};
+        this.prolijar();
+      },
+      // Lo que tipeó el usuario, con separador de miles (82500 → 82.500): sólo
+      // si la celda sigue diciendo lo que el server recibió y no tiene el foco
+      // (nunca se toca un campo mientras se escribe). El número no cambia.
+      prolijar() {
+        const e = this.eco || {}, foco = document.activeElement;
+        const libre = (sel) => { const el = this.$refs.form.querySelector(sel); return !el || el !== foco; };
+        if (e.value && e.value[0] === this.c[this.drv] && libre(`[data-cell="${this.drv}"]`)) this.c[this.drv] = e.value[1];
+        if (e.nominales && e.nominales[0] === this.nominales && libre('[name=nominales]')) this.nominales = e.nominales[1];
+        if (e.importe && e.importe[0] === this.importe && libre('[name=importe]')) this.importe = e.importe[1];
+        const p = this.val.param;
+        if (this.val.custom && e[p] && e[p][0] === this.val.txt && libre('[data-val]')) this.val.txt = e[p][1];
+      },
+      celdaDeMercado() { return this.info.quote === 'CLEAN' ? 'clean' : 'dirty'; },
+      // Override de valuación que viaja: sólo si el usuario escribió encima.
+      ov(param) { return (this.val.custom && this.val.param === param) ? this.val.txt : ''; },
+      // Pide el cálculo (con un respiro mientras se tipea). $nextTick: los
+      // campos ocultos ya tienen el estado nuevo cuando htmx arma el pedido.
+      calc(ms) {
+        clearTimeout(this._t);
+        const ya = () => this.$nextTick(() => htmx.trigger(this.$refs.form, 'yas-calc'));
+        if (ms > 0) this._t = setTimeout(ya, ms); else ya();
+      },
+      edit(k) {
+        this.drv = k;
+        this.valueRaw = '';
+        this._ed++;
+        this.calc(90);
+      },
+      // Selects y tildes del form. Las celdas piden su cálculo al tipear y el
+      // cambio de bono pasa por cambioDeBono (primero trae el precio).
+      onChange(e) {
+        const t = e.target;
+        if (!t || t.name === 'code') return;
+        if (t.hasAttribute('data-cell') || t.hasAttribute('data-sim') || t.hasAttribute('data-val')) {
+          // Salió de una celda: ya se puede emprolijar lo que tipeó.
+          this.$nextTick(() => this.prolijar());
+          return;
+        }
+        this.calc(0);
+      },
+      cambioDeBono() {
+        this.val = Object.assign({}, VAL0);
+        this.sim = { principal: '', interes: '', nota: '' };
+        if (this.simDrv === 'nominales') this.importe = '';
+        // Las celdas del bono anterior se vacían YA (no al volver el precio):
+        // lo que se tipee mientras tanto es del bono nuevo y no se pisa.
+        for (const k in this.c) this.c[k] = '';
+        this.valueRaw = '';
+        this.autofillLast();
       },
       // Hasta 4 decimales, sin ceros de más (70.633307 → '70,6333'); el crudo
       // queda en valueRaw para que el cálculo no pierda precisión.
@@ -231,39 +390,31 @@
         const t = Number(x).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
         return t.replace('.', ',');
       },
+      // Último precio de mercado en la celda de la convención de la ficha
+      // (dirty, o clean si la ficha cotiza clean), y esa pasa a mandar.
       async autofillLast() {
-        if (this.mode !== 'precio' || !this.code) return;
+        const code = this.code, ed = this._ed;
+        if (!code) return;
+        let last = null, quote = '';
         try {
-          const r = await fetch(`/market/snapshot/${encodeURIComponent(this.code)}?plazo=${encodeURIComponent(this.plazo)}`);
-          if (!r.ok) return;
-          const j = await r.json();
-          // last_native = el último convertido al basis de la ficha (AL30 /
-          // GD30 en pesos ÷ FX); el last crudo queda de fallback.
-          let last = (j && j.last_native !== undefined && j.last_native !== null) ? j.last_native
-                   : ((j && j.snapshot) ? j.snapshot.last : null);
-          if (last === null || last === undefined || !isFinite(Number(last))) { this.value = ''; this.valueRaw = ''; }
-          else { this.valueRaw = String(last); this.value = this.fmtInput(last); }
-          this.$nextTick(() => {
-            const el = this.$refs.valueInput;
-            if (el) el.dispatchEvent(new Event('keyup', { bubbles: true }));
-          });
+          const r = await fetch(`/market/snapshot/${encodeURIComponent(code)}?plazo=${encodeURIComponent(this.plazo)}`);
+          if (r.ok) {
+            const j = await r.json();
+            // last_native = el último convertido al basis de la ficha (AL30 /
+            // GD30 en pesos ÷ FX); el last crudo queda de fallback.
+            last = (j && j.last_native !== undefined && j.last_native !== null) ? j.last_native
+                 : ((j && j.snapshot) ? j.snapshot.last : null);
+            quote = (j && j.quote) || '';
+          }
         } catch (e) { /* sin data → el usuario tipea */ }
-      },
-      valueLabel() {
-        return ({
-          'precio': 'Precio (% VN)',
-          'tir':    'TIREA (decimal)',
-          'tna':    'TNA (decimal)',
-          'margen': 'Margen TNA (decimal)',
-        })[this.mode] || 'Valor';
-      },
-      valuePlaceholder() {
-        return ({
-          'precio': '87,30',
-          'tir':    '0,40',
-          'tna':    '0,38',
-          'margen': '0,02',
-        })[this.mode] || '';
+        if (code !== this.code) return;                 // cambió de bono mientras tanto
+        if (quote) this.info.quote = quote;
+        if (ed !== this._ed) return;                    // tipeó en una celda mientras tanto: manda eso
+        this.drv = this.celdaDeMercado();
+        for (const k in this.c) this.c[k] = '';
+        if (last === null || last === undefined || !isFinite(Number(last))) this.valueRaw = '';
+        else { this.valueRaw = String(last); this.c[this.drv] = this.fmtInput(last); }
+        this.calc(0);
       },
     };
   }

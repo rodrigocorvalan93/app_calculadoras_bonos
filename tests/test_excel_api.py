@@ -264,7 +264,8 @@ async def test_calc_batch_requiere_token_y_calcula(auth_on):
     # item 2: con nominales viaja el ticket
     assert res[2]["vn_ticket"] == 1_000_000
     assert res[2]["monto_total"] == pytest.approx(1_000_000 * esperado["precio"])
-    assert res[2]["interes"] == pytest.approx(1_000_000 * esperado["intereses_corridos"])
+    # El ticket va al centavo desde el 16/12 (principal + interés = monto exacto).
+    assert res[2]["interes"] == pytest.approx(1_000_000 * esperado["intereses_corridos"], abs=0.005)
     # item 3: error POR ITEM, sin voltear el batch
     assert "error" in res[3] and "NOEXISTE" in res[3]["error"]
 

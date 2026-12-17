@@ -203,4 +203,6 @@ async def test_http_yas_con_bench_override() -> None:
                                            "bench_override": "40,5"})
         assert r.status_code == 200
         page = await ac.get(f"/yas?code={code}")
-        assert 'name="bench_override"' in page.text and "TAMAR/BADLAR custom" in page.text
+        # Desde el 16/12 no hay tilde "TAMAR/BADLAR custom": la tasa se escribe
+        # en la celda de «Valores para la valuación» y viaja en el mismo campo.
+        assert 'name="bench_override"' in page.text and "Valores para la valuación" in page.text
