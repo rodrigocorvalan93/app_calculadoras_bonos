@@ -1413,7 +1413,8 @@ def estado_cierre() -> Dict[str, Any]:
                 "atraso": atraso, "hoy_en_base": hoy in fechas, "hoy_en_journal": hoy in journal,
                 "error": r.get("error"), "feed_muerto": feed_muerto, "hasta": hasta,
                 "reintento_min": int(_intervalo_reintento(r) // 60),
-                "reconstruible": None,
+                "reconstruible": None, "reconstruible_luego": False,
+                "feed_cierres": None, "feed_caido": None,
                 "huecos": [d.isoformat() for d in huecos],
                 "ignorados": [d.isoformat() for d in sorted(ignorados)],
                 "hueco": huecos[-1].isoformat() if huecos else None,
@@ -1491,7 +1492,16 @@ def estado_cierre() -> Dict[str, Any]:
                                   f"(reintenta cada 10 min hasta las {hasta})")
             return out
     else:
-        out["reconstruible"] = _fuente_reconstruccion(esperado, fechas, sin_rueda, hoy)
+        out["reconstruible"], conteo = _fuente_y_cierres(esperado, fechas, sin_rueda, hoy)
+        if out["reconstruible"] is None and conteo is not None:
+            # Sin fuente AHORA: lo que ve el feed (para no adivinar) y si
+            # todavía puede llegar (el broker manda el cierre previo con la
+            # rueda de hoy; el autosave revisa cada 5 min y a las 17:01).
+            out["feed_cierres"] = conteo
+            out["reconstruible_luego"] = _cierres_por_llegar(conteo, ahora, settings.historico_autosave_hhmm,
+                                                              sin_rueda)
+            vivo, motivo_feed = _feed_estado()
+            out["feed_caido"] = None if vivo else motivo_feed
     # El texto del error (paths de OneDrive, etc.) NO va al tooltip que ven todos
     # los roles: viaja en `error` y lo muestra sólo el banner del superuser.
     out["estado"] = "falta"
@@ -1506,6 +1516,10 @@ def estado_cierre() -> Dict[str, Any]:
     if out["reconstruible"]:
         motivo += (" · se reconstruye desde los cierres del feed" if out["reconstruible"] == "feed"
                    else " · se reconstruye desde la rueda siguiente de la base")
+    elif out.get("reconstruible_luego"):
+        c = out["feed_cierres"]
+        motivo += (f" · el feed todavía no trae los cierres de esa rueda ({c['en_dia']} de {c['minimo']}): "
+                   f"se reconstruye solo cuando lleguen o a las {hh:02d}:{mm:02d}")
     out["detalle"] = (f"La base histórica no tiene el cierre del {dm}"
                       + (f" — atraso {atraso} ruedas" if atraso and atraso > 1 else "")
                       + motivo)
@@ -2109,6 +2123,13 @@ PRICE_SOURCE_RC = "RC"
 _MAX_HUECOS = 15                      # ruedas hacia atrás que se revisan
 _ESPERA_SNAPSHOT_S = 240.0            # al arrancar: cuánto esperar los cierres del feed
 _ESPERA_WRITER_S = 300.0              # al arrancar: cuánto esperar a que entre un superuser (writer por rol)
+# Durante el día: cada cuánto mira el autosave si un hueco ya tiene de dónde
+# rearmarse (17/12: la app abierta antes de que el broker mande el cierre
+# previo intentaba UNA vez al arrancar y recién de nuevo a las 17:01; quien
+# cerraba antes perdía la rueda para siempre) y cuántas veces lo intenta por
+# día una vez que hay fuente (cada intento son ~500 TIRs en un thread).
+_REVISAR_HUECO_S = 300.0
+_REINTENTOS_HUECO = 3
 _reconstruir_lock = threading.Lock()
 _ultima_reconstruccion: Optional[Dict[str, Any]] = None
 
@@ -2218,20 +2239,80 @@ def _feed_en_rueda_siguiente(c: Dict[str, int], minimo: int) -> bool:
             and (c["liquidos"] == 0 or c["liquidos_en_dia"] * 2 >= c["liquidos"]))
 
 
-def _fuente_reconstruccion(dia: date, fechas: set, sin_rueda: set, hoy: date) -> Optional[str]:
-    """De dónde se puede reconstruir `dia` ahora mismo: 'feed' (sólo la
-    última rueda antes de hoy, mientras el store tenga sus cierres), 'base'
-    (la rueda siguiente ya está guardada) o None."""
+def _fuente_y_cierres(dia: date, fechas: set, sin_rueda: set,
+                       hoy: date) -> Tuple[Optional[str], Optional[Dict[str, int]]]:
+    """(fuente, conteo): de dónde se puede reconstruir `dia` ahora mismo —
+    'feed' (sólo la última rueda antes de hoy, mientras el store tenga sus
+    cierres), 'base' (la rueda siguiente ya está guardada) o None — y lo que
+    contó `cierres_en_store` más `minimo` (None si `dia` no es la última rueda
+    antes de hoy: el feed no puede traerla, o si el universo no cargó). El
+    conteo es lo que explica un None: el banner lo muestra."""
     from backend.config import settings
+    conteo: Optional[Dict[str, int]] = None
     try:
-        if dia == _habil_anterior(hoy, sin_rueda) and \
-                _feed_en_rueda_siguiente(cierres_en_store(dia), settings.historico_autosave_min_operados):
-            return "feed"
+        if dia == _habil_anterior(hoy, sin_rueda):
+            minimo = int(settings.historico_autosave_min_operados)
+            conteo = dict(cierres_en_store(dia), minimo=minimo)
+            if _feed_en_rueda_siguiente(conteo, minimo):
+                return "feed", conteo
     except Exception:  # noqa: BLE001 — universo no cargado todavía
-        pass
+        conteo = None
     if _habil_siguiente(dia, sin_rueda) in fechas:
-        return "base"
-    return None
+        return "base", conteo
+    return None, conteo
+
+
+def _fuente_reconstruccion(dia: date, fechas: set, sin_rueda: set, hoy: date) -> Optional[str]:
+    """De dónde se puede reconstruir `dia` ahora mismo: 'feed', 'base' o None
+    (ver `_fuente_y_cierres`)."""
+    return _fuente_y_cierres(dia, fechas, sin_rueda, hoy)[0]
+
+
+def _cierres_por_llegar(conteo: Optional[Dict[str, int]], ahora: datetime, hhmm: str,
+                        sin_rueda: set) -> bool:
+    """La última rueda antes de hoy no tiene fuente AHORA, pero el feed
+    todavía puede traer sus cierres: hoy hay rueda, el feed no pasó de largo
+    (ningún cierre con fecha posterior) y no venció la ventana del autosave de
+    hoy (que la rearma antes de guardar). El broker manda el cierre previo con
+    la rueda de hoy; antes de eso el store tiene lo que quedó de la sesión
+    anterior de la app, con fecha vieja."""
+    if not conteo or conteo.get("posteriores"):
+        return False
+    hoy = ahora.date()
+    if not _es_habil(hoy) or hoy in sin_rueda:
+        return False
+    hh, mm = _hhmm(hhmm)
+    limite = ahora.replace(hour=hh, minute=mm, second=0, microsecond=0) + timedelta(minutes=_VENTANA_MIN)
+    return ahora <= limite
+
+
+def hueco_reconstruible_ahora() -> Optional[date]:
+    """El hueco más nuevo de la base si AHORA hay de dónde rearmarlo (los
+    cierres llegaron al feed, o la rueda siguiente llegó a la base por
+    OneDrive) y esta instancia puede hacer algo con eso. None si no hay
+    hueco, no hay fuente todavía, la base está en regresión, o esta máquina
+    no escribe la base y ya lo tiene en su journal. Lo sondea el autosave
+    durante el día (un stat + ~1 ms de conteo; nunca en un pedido)."""
+    from backend.config import settings
+    from backend.services import deltapaths
+    if not settings.historico_reconstruir:
+        return None
+    hist_dir = deltapaths.historico_dir()
+    if not hist_dir:
+        return None
+    xlsx = os.path.join(hist_dir, HIST_FILENAME)
+    fechas = _fechas_base_cached(xlsx)
+    sin_rueda = _sin_rueda_days()
+    hoy = _now().date()
+    huecos = huecos_base(fechas, sin_rueda, hoy)
+    if not huecos:
+        return None
+    dia = huecos[-1]
+    if _fuente_reconstruccion(dia, fechas, sin_rueda, hoy) is None:
+        return None
+    if not es_writer() and dia in _journal_days():
+        return None
+    return dia
 
 
 def _leer_base_lectura(xlsx_path: str) -> "Any":
@@ -3421,6 +3502,7 @@ class HistoricoAutosave:
         self.last_recaptura: Optional[Dict[str, Any]] = None
         self.last_reconstruccion: Optional[Dict[str, Any]] = None
         self._aviso_feed_dia: Optional[str] = None      # ISO del día ya avisado (1 mail/día)
+        self._hueco_intentos: Dict[Tuple[str, str], int] = {}   # (hoy, hueco) → intentos con fuente
 
     async def start(self) -> None:
         if self._task and not self._task.done():
@@ -3469,13 +3551,8 @@ class HistoricoAutosave:
             logger.exception("[historico_writer] reconstrucción al arranque falló")
         while not self._stop.is_set():
             disparo = next_fire(_now(), self.hhmm)
-            wait = (disparo - _now()).total_seconds()
-            latido.marcar("autosave", max(wait, 1.0), _LATIDO_GRACIA_S)
-            try:
-                await asyncio.wait_for(self._stop.wait(), timeout=max(wait, 1.0))
+            if await self._dormir_hasta(loop, disparo):
                 break                                  # stop durante la espera
-            except asyncio.TimeoutError:
-                pass
             if _disparo_vencido(disparo, _now()):
                 # El equipo durmió (notebook suspendida): el temporizador saltó
                 # con la ventana ya vencida. Evaluarlo igual daba "feed caído al
@@ -3592,6 +3669,51 @@ class HistoricoAutosave:
                                                     "enviado" if ok else detalle)
         except Exception:  # noqa: BLE001
             logger.exception("[historico_writer] mail de feed caído falló")
+
+    async def _dormir_hasta(self, loop, disparo: datetime) -> bool:
+        """Espera hasta `disparo` en tramos de `_REVISAR_HUECO_S`; entre
+        tramos mira si un hueco de la base ya tiene de dónde rearmarse.
+        True si pidieron parar. El primer tramo es de por lo menos 1 s (un
+        disparo que ya pasó no deja el loop girando)."""
+        primero = True
+        while True:
+            wait = (disparo - _now()).total_seconds()
+            if wait <= 0 and not primero:
+                return False
+            tramo = max(min(wait, _REVISAR_HUECO_S), 1.0)
+            primero = False
+            latido.marcar("autosave", tramo, _LATIDO_GRACIA_S)
+            try:
+                await asyncio.wait_for(self._stop.wait(), timeout=tramo)
+                return True
+            except asyncio.TimeoutError:
+                pass
+            if (disparo - _now()).total_seconds() > 1.0:
+                # a la hora del disparo la reconstrucción la hace el camino de
+                # siempre (antes de guardar hoy): acá sólo los tramos del medio
+                try:
+                    await self._revisar_huecos(loop)
+                except Exception:  # noqa: BLE001
+                    logger.exception("[historico_writer] revisión de huecos falló")
+
+    async def _revisar_huecos(self, loop) -> bool:
+        """Si AHORA hay de dónde rearmar el hueco más nuevo de la base (los
+        cierres llegaron al feed después del arranque), lo reconstruye. A lo
+        sumo `_REINTENTOS_HUECO` intentos por día y por hueco. True si corrió
+        una reconstrucción."""
+        dia = await loop.run_in_executor(None, hueco_reconstruible_ahora)
+        if dia is None:
+            return False
+        clave = (_now().date().isoformat(), dia.isoformat())
+        n = self._hueco_intentos.get(clave, 0)
+        if n >= _REINTENTOS_HUECO:
+            return False
+        self._hueco_intentos = {clave: n + 1}          # sólo el día en curso: no crece
+        logger.info("[historico_writer] ya hay de dónde reconstruir el cierre del %s — reconstrucción "
+                    "(intento %d de %d)", dia.strftime("%d/%m/%Y"), n + 1, _REINTENTOS_HUECO)
+        self.last_reconstruccion = await loop.run_in_executor(None, reconstruir_faltantes)
+        self._log_reconstruccion(self.last_reconstruccion)
+        return True
 
     async def _catch_up_journal(self, loop) -> None:
         """consolidar_journal + consolidar_cierres_journal (no-op sin writer o

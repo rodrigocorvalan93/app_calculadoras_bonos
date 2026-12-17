@@ -621,3 +621,162 @@ def test_reconstruir_al_arrancar_espera_el_feed(env, monkeypatch) -> None:
     r = asyncio.run(go())
     assert r and r["reconstruidos"] == [D.isoformat()] and len(polls) >= 2
     assert hw.huecos_base() == []
+
+
+# ── 17/12: la app abrió antes de que el broker mande los cierres de ayer ────
+def test_estado_falta_dice_todavia_y_cuenta_los_cierres(env, monkeypatch) -> None:
+    """Rueda de ayer sin guardar y el store con los cierres de ANTEAYER (lo
+    que quedó de la sesión anterior de la app): no hay fuente ahora, pero el
+    feed todavía puede traerlos → `reconstruible_luego` + el conteo. Cuando
+    llegan, 'feed'. Si el feed ya pasó de largo, ni una cosa ni la otra."""
+    codes = _codigos_calculables(3)
+    xlsx = str(env / hw.HIST_FILENAME)
+    hw.append_and_save(_df_base(D_ANT, [(c, 100.0 + i, 99.0) for i, c in enumerate(codes)]), xlsx)
+    monkeypatch.setattr(hw, "_now", lambda: _ba(2026, 9, 24, 9, 30))
+    _sembrar_cierres(codes, D_ANT)                       # CL viejo, del snapshot persistido
+    e = hw.estado_cierre()
+    assert e["estado"] == "falta" and e["esperado"] == D.isoformat()
+    assert e["reconstruible"] is None and e["reconstruible_luego"] is True
+    assert e["feed_cierres"]["en_dia"] == 0 and e["feed_cierres"]["posteriores"] == 0
+    assert e["feed_cierres"]["minimo"] == 3
+    assert "todavía no trae los cierres" in e["detalle"] and "(0 de 3)" in e["detalle"]
+    assert hw.hueco_reconstruible_ahora() is None
+    # llegan los cierres de ayer con la rueda de hoy
+    _sembrar_cierres(codes, D)
+    e = hw.estado_cierre()
+    assert e["reconstruible"] == "feed" and e["reconstruible_luego"] is False and e["feed_cierres"] is None
+    assert hw.hueco_reconstruible_ahora() == D
+    # el feed ya pasó de la rueda siguiente: no va a llegar
+    _sembrar_cierres(codes[:1], D_SIG)
+    e = hw.estado_cierre()
+    assert e["reconstruible"] is None and e["reconstruible_luego"] is False
+    assert e["feed_cierres"]["posteriores"] == 1
+
+
+def test_cierres_por_llegar_solo_en_rueda_y_dentro_de_la_ventana() -> None:
+    c = {"en_dia": 0, "posteriores": 0, "minimo": 30}
+    assert hw._cierres_por_llegar(c, _ba(2026, 9, 24, 9, 30), "17:01", set()) is True
+    assert hw._cierres_por_llegar(c, _ba(2026, 9, 24, 18, 36), "17:01", set()) is True     # ventana: 95 min
+    assert hw._cierres_por_llegar(c, _ba(2026, 9, 24, 18, 37), "17:01", set()) is False
+    assert hw._cierres_por_llegar(c, _ba(2026, 9, 26, 10, 0), "17:01", set()) is False     # sábado
+    assert hw._cierres_por_llegar(c, _ba(2026, 9, 24, 9, 30), "17:01", {D_SIG}) is False   # marcado sin rueda
+    assert hw._cierres_por_llegar(dict(c, posteriores=2), _ba(2026, 9, 24, 9, 30), "17:01", set()) is False
+    assert hw._cierres_por_llegar(None, _ba(2026, 9, 24, 9, 30), "17:01", set()) is False
+
+
+@pytest.mark.asyncio
+async def test_http_banner_todavia_no_y_despues_reconstruir(env, monkeypatch) -> None:
+    from backend.main import app
+
+    codes = _codigos_calculables(3)
+    xlsx = str(env / hw.HIST_FILENAME)
+    hw.append_and_save(_df_base(D_ANT, [(c, 100.0 + i, 99.0) for i, c in enumerate(codes)]), xlsx)
+    monkeypatch.setattr(hw, "_now", lambda: _ba(2026, 9, 24, 9, 30))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as ac:
+        r = await ac.get("/cierre/chip")
+        assert 'data-state="falta"' in r.text
+        assert "Todavía no se puede reconstruir" in r.text and "trae 0 cierres de esa rueda y hacen falta 3" in r.text
+        assert "se reconstruye solo" in r.text and "a las 17:01" in r.text
+        assert "No hay de dónde" not in r.text and "Reconstruir 23/09" not in r.text
+        _sembrar_cierres(codes, D)
+        r = await ac.get("/cierre/chip")
+        assert "Todavía no" not in r.text and "Reconstruir 23/09" in r.text
+        assert "que trae el feed hoy" in r.text
+        # con el feed ya pasado de largo vuelve el cartel de siempre, ahora con los números
+        _sembrar_cierres(codes[:1], D_SIG)
+        r = await ac.get("/cierre/chip")
+        assert "No hay de dónde reconstruirlo" in r.text and "1 ya posteriores" in r.text
+
+
+def test_autosave_reconstruye_cuando_llegan_los_cierres(env, monkeypatch) -> None:
+    """El intento del arranque no tuvo cierres; el sondeo del día los
+    encuentra más tarde y rearma la rueda sin esperar a las 17:01. Tope de
+    intentos por día; una máquina que no escribe la base y ya la tiene en su
+    journal no insiste."""
+    codes = _codigos_calculables(3)
+    xlsx = str(env / hw.HIST_FILENAME)
+    hw.append_and_save(_df_base(D_ANT, [(c, 100.0 + i, 99.0) for i, c in enumerate(codes)]), xlsx)
+    monkeypatch.setattr(hw, "_now", lambda: _ba(2026, 9, 24, 10, 0))
+
+    async def go():
+        a = hw.HistoricoAutosave("17:01")
+        loop = asyncio.get_running_loop()
+        assert await a._revisar_huecos(loop) is False            # todavía no llegaron
+        assert a.last_reconstruccion is None
+        _sembrar_cierres(codes, D)
+        assert await a._revisar_huecos(loop) is True
+        assert a.last_reconstruccion["reconstruidos"] == [D.isoformat()]
+        assert await a._revisar_huecos(loop) is False            # ya no hay hueco
+    asyncio.run(go())
+    assert hw.huecos_base() == []
+    assert set(_base_parquet(env)[lambda d: d["fecha_hoy"] == D]["Price Source"]) == {hw.PRICE_SOURCE_RC}
+
+
+def test_autosave_tope_de_intentos_y_maquina_que_no_escribe(env, monkeypatch) -> None:
+    codes = _codigos_calculables(3)
+    xlsx = str(env / hw.HIST_FILENAME)
+    hw.append_and_save(_df_base(D_ANT, [(c, 100.0 + i, 99.0) for i, c in enumerate(codes)]), xlsx)
+    monkeypatch.setattr(hw, "_now", lambda: _ba(2026, 9, 24, 10, 0))
+    _sembrar_cierres(codes, D)
+    llamadas = []
+    monkeypatch.setattr(hw, "reconstruir_faltantes",
+                        lambda **k: llamadas.append(1) or {"huecos": [D.isoformat()], "reconstruidos": [],
+                                                           "pendientes": [{"dia": D.isoformat(), "motivo": "x"}]})
+
+    async def go():
+        a = hw.HistoricoAutosave("17:01")
+        loop = asyncio.get_running_loop()
+        return [await a._revisar_huecos(loop) for _ in range(hw._REINTENTOS_HUECO + 2)]
+    r = asyncio.run(go())
+    assert r == [True] * hw._REINTENTOS_HUECO + [False, False] and len(llamadas) == hw._REINTENTOS_HUECO
+    # no escribe la base y ya journaleó la rueda: nada más que hacer en esta instancia
+    monkeypatch.setattr(hw, "es_writer", lambda: False)
+    assert hw.hueco_reconstruible_ahora() == D
+    monkeypatch.setattr(hw, "_journal_days", lambda: {D: "px_tasas_20260923.parquet"})
+    assert hw.hueco_reconstruible_ahora() is None
+    # apagado por configuración
+    monkeypatch.setattr(hw, "es_writer", lambda: True)
+    monkeypatch.setattr(settings, "historico_reconstruir", False)
+    assert hw.hueco_reconstruible_ahora() is None
+
+
+def test_dormir_hasta_revisa_los_huecos_entre_tramos(env, monkeypatch) -> None:
+    """La espera hasta las 17:01 va en tramos: entre uno y otro se revisan los
+    huecos; al llegar la hora devuelve False sin una revisión de más (ahí la
+    reconstrucción la hace el camino de siempre) y un stop corta en el acto."""
+    reloj = {"t": _ba(2026, 9, 24, 16, 40)}
+    monkeypatch.setattr(hw, "_now", lambda: reloj["t"])
+    monkeypatch.setattr(hw, "_REVISAR_HUECO_S", 300.0)
+    orig_wait_for = asyncio.wait_for
+    tramos = []
+
+    async def rapido(coro, timeout):
+        tramos.append(timeout)
+        try:
+            return await orig_wait_for(coro, timeout=0.01)
+        finally:
+            from datetime import timedelta
+            reloj["t"] = reloj["t"] + timedelta(seconds=timeout)      # el reloj avanza el tramo entero
+    monkeypatch.setattr(hw.asyncio, "wait_for", rapido)
+
+    async def go():
+        a = hw.HistoricoAutosave("17:01")
+        revisiones = []
+
+        async def revisar(loop):
+            revisiones.append(reloj["t"].strftime("%H:%M"))
+            return False
+        a._revisar_huecos = revisar
+        loop = asyncio.get_running_loop()
+        fin = await a._dormir_hasta(loop, _ba(2026, 9, 24, 17, 1))
+        return fin, revisiones, a
+    fin, revisiones, a = asyncio.run(go())
+    assert fin is False
+    assert tramos == [300.0, 300.0, 300.0, 300.0, 60.0]
+    assert revisiones == ["16:45", "16:50", "16:55", "17:00"]
+
+    async def parar():
+        a2 = hw.HistoricoAutosave("17:01")
+        a2._stop.set()
+        return await a2._dormir_hasta(asyncio.get_running_loop(), _ba(2026, 9, 25, 17, 1))
+    assert asyncio.run(parar()) is True

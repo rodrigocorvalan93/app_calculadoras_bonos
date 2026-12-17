@@ -465,7 +465,9 @@ def test_cada_loop_de_fondo_tiene_su_marca() -> None:
         (cafci_api._Poller._loop, 'latido.marcar("cafci"'),
         (riesgo_pais._loop, 'latido.marcar("riesgo_pais"'),
         (bna_fx._loop, 'latido.marcar("bna"'),
-        (historico_writer.HistoricoAutosave._run, 'latido.marcar("autosave"'),
+        # la espera del autosave va en tramos (revisa huecos entre uno y otro):
+        # la marca del loop vive en ese helper, una por tramo
+        (historico_writer.HistoricoAutosave._dormir_hasta, 'latido.marcar("autosave"'),
         (proyecciones.start_vigilante, 'latido.marcar("proyecciones"'),
         (datos_nube._vigilar_hasta_que_baje, 'latido.marcar("datos_nube"'),
         (ust._fetch_loop, '_latido("ust"'),
