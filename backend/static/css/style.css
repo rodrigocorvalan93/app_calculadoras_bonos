@@ -1413,6 +1413,7 @@ html, body, .topbar, .card, .fx-rail, .tape, .news-marquee, .footer {
 /* La nota del valor de valuación y la de la simulación pueden ocupar dos
    renglones (el bloque tiene el alto de «Datos de operación»: no empuja nada). */
 .calc-val .yc-sub, .calc-sim .yc-sub { white-space: normal; overflow: visible; }
+.yc-sub.yc-warn { color: var(--red); }
 .calc .field-hint.is-invalid { color: var(--red); }
 .yc-link {
   margin-left: auto; padding: 0; border: 0; background: none; cursor: pointer;

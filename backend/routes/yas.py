@@ -28,7 +28,7 @@ from __future__ import annotations
 import asyncio
 import math
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Optional, Tuple
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
@@ -223,6 +223,10 @@ def _val_bloque(idx: Optional[dict]) -> Optional[dict]:
             sub = f"sin publicar para esa fecha · proyectado {_txt(auto)}"
         else:
             sub = f"la app usaría {_txt(auto)}"
+        if idx.get("prox_publicado"):
+            # ~10 ruedas antes de un pago: ese cupón, los corridos y el valor
+            # técnico ya tienen su índice publicado y no siguen al valor a mano.
+            sub += f" · el próximo cupón ya tiene su {kind} publicado: no cambia (tampoco el valor técnico)"
     return {"kind": kind, "param": idx.get("param") or "", "titulo": titulo,
             "txt": _txt(v), "sub": sub, "custom": custom,
             "editable": bool(idx.get("editable"))}
@@ -251,6 +255,29 @@ def _val_de_meta(meta: dict) -> Optional[dict]:
         return {**base, "kind": "BENCH", "param": "bench", "titulo": f"{idx} aplicable (TNA %)",
                 "sub": "sin dato · escribila para valuar", "editable": True}
     return None
+
+
+# Valor de valuación a mano que NO se aplica: qué se le dice al usuario. El
+# dólar y el CER / UVA tienen que ser positivos; la tasa (TNA %) puede ser 0.
+_RECHAZO = {"fx": "tiene que ser un número mayor que cero",
+            "idx": "tiene que ser un número mayor que cero",
+            "bench": "tiene que ser un número, cero o más"}
+
+
+def _override(txt: str, param: str) -> Tuple[Optional[float], bool]:
+    """(valor, rechazado) de un valor de valuación tipeado. Vacío = sin
+    override. Algo que no es un número, o que no vale para ese parámetro (un
+    dólar o un índice en 0 o negativo, una tasa negativa), NO se aplica y se
+    avisa: antes el dólar en 0 daba precio cero, el índice en 0 se ignoraba
+    en silencio y la pantalla seguía diciendo «a mano»."""
+    if not (txt or "").strip():
+        return None, False
+    v = _parse_ar_number(txt)
+    if v is None or not math.isfinite(v):
+        return None, True
+    if v < 0 or (v == 0 and param != "bench"):
+        return None, True
+    return v, False
 
 
 # Una tasa de más de ±1.000.000 % es un precio fuera de escala (p. ej. un
@@ -287,7 +314,8 @@ def _error_legible(metrics: dict, meta: dict) -> dict:
 
 
 def _cells(metrics: dict, ticket: dict, mode: str, estado: str, meta: dict,
-           sim_importe: bool, ctx: Optional[dict] = None, eco: Optional[dict] = None) -> dict:
+           sim_importe: bool, ctx: Optional[dict] = None, eco: Optional[dict] = None,
+           rechazados: Optional[set] = None) -> dict:
     """Lo que el cliente vuelca en las celdas después de cada cálculo (JSON
     en `#yas-cells`): texto es-AR de cada celda, el bloque de valuación, la
     simulación al centavo y los rótulos que dependen del bono. `eco` =
@@ -312,6 +340,13 @@ def _cells(metrics: dict, ticket: dict, mode: str, estado: str, meta: dict,
         "sim": {"nominales": "", "importe": "", "principal": "", "interes": "", "nota": ""},
         "eco": eco or {},
     }
+    val = out["val"]
+    if val and val.get("param") in (rechazados or ()):
+        # Lo que tipeó no vale: se valuó con el de la app y la pantalla lo dice
+        # (el cliente conserva el texto para que lo corrija).
+        usa = f" Se usa {val['txt']}." if val.get("txt") else ""
+        val.update(rechazado=True, custom=False,
+                   sub=f"No vale ({_RECHAZO.get(val['param'], 'no es un número')}).{usa}")
     if not ok:
         return out
     out["c"] = {
@@ -323,6 +358,8 @@ def _cells(metrics: dict, ticket: dict, mode: str, estado: str, meta: dict,
         "margen": _pct_txt(metrics.get("margen_tna")) if has_margen else "",
     }
     vn = ticket.get("vn_ticket")
+    if vn is not None and not math.isfinite(float(vn)):
+        vn = None                      # sin cantidad válida: la simulación queda vacía
     nota = ""
     if sim_importe and ticket.get("resto") is not None:
         if not vn:
@@ -331,8 +368,12 @@ def _cells(metrics: dict, ticket: dict, mode: str, estado: str, meta: dict,
             nota = f"Entran {fmt_int(vn)} nominales · sobran {fmt_money(ticket['resto'], 2)}"
         else:
             nota = f"Entran {fmt_int(vn)} nominales, justo."
+    if vn is not None and metrics.get("precio") and not _txt(ticket.get("monto_total"), 2):
+        # nominales o importe absurdos (más de lo que entra en un monto al
+        # centavo): sin números, con el motivo
+        vn, nota = None, "Cantidad fuera de escala."
     out["sim"] = {
-        "nominales": fmt_int(vn) if vn is not None and float(vn).is_integer() else _txt(vn, 2),
+        "nominales": "" if vn is None else (fmt_int(vn) if float(vn).is_integer() else _txt(vn, 2)),
         "importe": _txt(ticket.get("monto_total"), 2),
         "principal": _txt(ticket.get("principal"), 2),
         "interes": _txt(ticket.get("interes"), 2),
@@ -354,6 +395,11 @@ async def yas_ficha(request: Request, code: str = "", plazo: str = "24hs") -> HT
                    settle=pricing.settlement_date_str(plazo))
 
 
+# Más allá de esto un float ya no guarda el número tipeado (1e30 se
+# "emprolijaba" a 31 dígitos de ruido): no se reescribe la celda.
+_ECO_MAX = 1e15
+
+
 def _eco(value: Optional[str] = None, nominales: Optional[str] = None,
          importe: Optional[str] = None, overrides: Optional[dict] = None) -> dict:
     """{campo: [texto recibido, texto prolijo]} de cada cosa que tipeó el
@@ -361,10 +407,10 @@ def _eco(value: Optional[str] = None, nominales: Optional[str] = None,
     out: dict = {}
     for campo, txt in (("value", value), ("nominales", nominales)):
         v = _parse_ar_number(txt) if txt else None
-        if v is not None:
+        if v is not None and abs(v) < _ECO_MAX:
             out[campo] = [txt, _canon(v)]
     v = _parse_ar_number(importe) if importe else None
-    if v is not None:
+    if v is not None and abs(v) < _ECO_MAX:
         out["importe"] = [importe, fmt_money(round(v, 2), 2)]
     for param, (txt, v) in (overrides or {}).items():
         if txt and v is not None:
@@ -378,7 +424,7 @@ async def yas_recompute(
     code: str = Form(...),
     mode: str = Form("precio"),
     value: str = Form(""),
-    nominales: str = Form("1000000"),
+    nominales: str = Form(""),
     plazo: str = Form("24hs"),
     settle_custom: str = Form(""),
     fx_override: str = Form(""),
@@ -392,15 +438,36 @@ async def yas_recompute(
     sim: str = Form(""),
 ) -> HTMLResponse:
     mode, parsed_value, estado = _entrada(mode, value, value_raw, u)
-    parsed_nom = _parse_ar_number(nominales) or 1_000_000.0
-    parsed_fx = _parse_ar_number(fx_override)
+    celdas = u == "pct"
     parsed_freq = _parse_ar_number(freq_override)
     parsed_base = _parse_ar_number(base_override)
-    parsed_bench = _parse_ar_number(bench_override)        # TAMAR/BADLAR custom (TNA %)
-    parsed_idx = _parse_ar_number(idx_override)            # CER / UVA de la liquidación a mano
+    # Valores de valuación a mano: dólar, TAMAR / BADLAR (TNA %) y CER / UVA
+    # de la liquidación. Lo que no vale no se aplica y se avisa (`rechazados`).
+    parsed_fx, mal_fx = _override(fx_override, "fx")
+    parsed_bench, mal_bench = _override(bench_override, "bench")
+    parsed_idx, mal_idx = _override(idx_override, "idx")
+    rechazados = {p for p, mal in (("fx", mal_fx), ("bench", mal_bench), ("idx", mal_idx)) if mal}
     # «Monto a gastar»: el importe manda y los nominales salen del precio.
-    parsed_imp = _parse_ar_number(importe) if sim == "importe" else None
-    sim_importe = parsed_imp is not None and parsed_imp > 0
+    sim_importe = sim == "importe"
+    parsed_imp = _parse_ar_number(importe) if sim_importe else None
+    parsed_nom = _parse_ar_number(nominales)
+    if not celdas:
+        # Contrato de siempre (Nueva especie, pedidos viejos): sin cantidad
+        # válida, 1.000.000; un importe que no vale vuelve a los nominales.
+        parsed_nom = parsed_nom or 1_000_000.0
+        sim_importe = sim_importe and parsed_imp is not None and parsed_imp > 0
+        parsed_imp = parsed_imp if sim_importe else None
+    elif sim_importe:
+        # Celdas: lo que el usuario ve es lo que se calcula. Un importe vacío,
+        # en cero o inválido deja la simulación vacía (antes caía en silencio a
+        # los nominales anteriores).
+        if not (parsed_imp is not None and math.isfinite(parsed_imp) and parsed_imp > 0):
+            parsed_imp, parsed_nom = None, None
+            sim_importe = False
+    elif not (parsed_nom is not None and math.isfinite(parsed_nom) and parsed_nom > 0):
+        # Nominales vacíos, en cero o negativos: sin monto (antes se calculaba
+        # con 1.000.000 mientras la celda decía 0).
+        parsed_nom = None
     settle = settle_custom.strip() or pricing.settlement_date_str(plazo)
     meta = pricing.bond_meta(code)
     freq = int(parsed_freq) if parsed_freq else None
@@ -426,7 +493,7 @@ async def yas_recompute(
             meta=meta,
             mode=mode,
             hint=_hint(mode, estado, None, value_raw, pct=u == "pct"),
-            cells=_cells({}, {}, mode, estado, meta, False, ctx, _eco(overrides=ovs)),
+            cells=_cells({}, {}, mode, estado, meta, False, ctx, _eco(overrides=ovs), rechazados),
         )
 
     # compute_metrics + ticket_rows son GIL-bound (el calc legacy no libera el
@@ -445,18 +512,26 @@ async def yas_recompute(
             sens=True,                    # convexidad y average life: la ficha las muestra
             idx_override=parsed_idx,
         )
-        return m, pricing.ticket_rows(m, nominales=parsed_nom,
+        return m, pricing.ticket_rows(m, nominales=parsed_nom if parsed_nom is not None else float("nan"),
                                       importe=parsed_imp if sim_importe else None)
 
     key = (code, mode, parsed_value, settle, parsed_nom, parsed_fx, parsed_freq, parsed_base,
            parsed_bench, parsed_idx, parsed_imp if sim_importe else None)
     metrics, ticket = await _single_flight(key, _calc)
+    ctx = None
     if metrics.get("error"):
         metrics = _error_legible(metrics, meta)
+        # El cálculo falló (precio en cero, bono vencido…) pero la ficha puede
+        # saber igual qué índice la valúa: el bloque de valuación no tiene que
+        # decir «sin dato» cuando el dato está. Si de verdad falta el índice,
+        # `contexto_valuacion` devuelve {} y queda el respaldo de la ficha.
+        ctx = await asyncio.get_running_loop().run_in_executor(
+            None, lambda: pricing.contexto_valuacion(code, settle, parsed_fx, parsed_bench,
+                                                     parsed_idx, freq, base))
     # Eco de lo tipeado. La celda de precio con el crudo del autofill no se
     # reescribe (muestra 4 decimales a propósito; el crudo viaja aparte).
     eco = _eco(value=None if (value_raw or "").strip() else value,
-               nominales=None if sim_importe else nominales,
+               nominales=None if (sim_importe or parsed_nom is None) else nominales,
                importe=importe if sim_importe else None, overrides=ovs)
     ck = curves_svc.curve_key_for(code)
     cdef = curves_svc.curve_def(ck or "") if ck else None
@@ -472,7 +547,7 @@ async def yas_recompute(
         mode=mode,
         plazo=plazo,
         hint=_hint(mode, "ok", parsed_value, value_raw, metrics, pct=u == "pct"),
-        cells=_cells(metrics, ticket, mode, "ok", meta, sim_importe, eco=eco),
+        cells=_cells(metrics, ticket, mode, "ok", meta, sim_importe, ctx, eco, rechazados),
         # tenencia filtrada por los fondos visibles del usuario (None = todos)
         position=positions.position_for(code, auth_svc.visible_fondos_for(request)),
         especie=delta_especies.info(code),
@@ -536,11 +611,13 @@ async def yas_tr(
     `fecha_salida` (DD/MM/AAAA; vacío = settle + 90 días). GIL-bound → pool."""
     mode, parsed_value, estado = _entrada(mode, value, value_raw, u)
     parsed_nom = _parse_ar_number(nominales) or 1_000_000.0
-    parsed_fx = _parse_ar_number(fx_override)
+    # Mismos valores de valuación que el cálculo de arriba: lo que `_override`
+    # rechaza ahí tampoco entra acá.
+    parsed_fx = _override(fx_override, "fx")[0]
     parsed_freq = _parse_ar_number(freq_override)
     parsed_base = _parse_ar_number(base_override)
-    parsed_bench = _parse_ar_number(bench_override)
-    parsed_idx = _parse_ar_number(idx_override)
+    parsed_bench = _override(bench_override, "bench")[0]
+    parsed_idx = _override(idx_override, "idx")[0]
     parsed_salida = _parse_ar_number(tasa_salida)
     if parsed_salida is not None and u == "pct":
         # La pantalla de celdas muestra todo en %: la tasa de salida también.

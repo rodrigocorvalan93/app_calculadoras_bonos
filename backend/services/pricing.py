@@ -511,6 +511,18 @@ def index_applied(obj) -> Dict[str, Any]:
                         "auto_estimado": bool(apl[3]) if apl is not None else True,
                         "value": float(ov), "custom": True,
                         "estimado": False, "label": f"{kind} aplicable (custom)"})
+            # En las ~10 ruedas antes de un pago, el próximo cupón ya tiene su
+            # índice PUBLICADO: el valor a mano no lo toca, ni a los intereses
+            # corridos ni al valor técnico (rentafija los ajusta con el índice
+            # de ese cupón). El precio se mueve sólo por los flujos de después.
+            try:
+                import rentafija
+                prox, lag_cpn = getattr(obj, "proximo_cupon", None), getattr(obj, "dias_lag_ajuste", None)
+                obs = rentafija.inputs.get(kind)
+                if prox is not None and lag_cpn is not None and obs is not None:
+                    out["prox_publicado"] = bool(rentafija.n_dias_laborales(prox, int(lag_cpn)) in obs.index)
+            except Exception:  # noqa: BLE001 — sólo informa
+                pass
         base = getattr(obj, "ajuste_base", None)
         f_base = getattr(obj, "fecha_cer_base" if kind == "CER" else "fecha_uva_base", None)
         try:
@@ -1049,17 +1061,23 @@ def _aplicar_overrides(obj: Any, code: str, fx_override: Optional[float] = None,
     - CER / UVA: `idx_override` reemplaza el índice de la liquidación en las
       fichas no proyectadas (`_indice_override`); en el resto no hace nada."""
     fx_custom = bench_custom = idx_custom = False
-    if fx_override is not None:
-        try:
-            obj._a3500_override = float(fx_override)
-            # Marca "TC custom del usuario": index_applied muestra ESTE valor
-            # en el card de FX (antes las cuentas usaban el override pero el
-            # card seguía mostrando el cierre de la serie). El auto-override
-            # DLK intradía no la lleva: su card ya muestra el intradía.
-            obj._a3500_custom = True
-            fx_custom = True
-        except (TypeError, ValueError):
-            pass
+    # Un dólar a mano que no es un número positivo no se aplica (antes un 0 o
+    # un negativo entraban y daban precio cero o negativo; el CER / UVA ya los
+    # descartaba): queda el automático, como sin override.
+    try:
+        fx_val = float(fx_override) if fx_override is not None else None
+    except (TypeError, ValueError):
+        fx_val = None
+    if fx_val is not None and not (math.isfinite(fx_val) and fx_val > 0):
+        fx_val = None
+    if fx_val is not None:
+        obj._a3500_override = fx_val
+        # Marca "TC custom del usuario": index_applied muestra ESTE valor
+        # en el card de FX (antes las cuentas usaban el override pero el
+        # card seguía mostrando el cierre de la serie). El auto-override
+        # DLK intradía no la lleva: su card ya muestra el intradía.
+        obj._a3500_custom = True
+        fx_custom = True
     elif auto_fx and _bond_index_kind(code) == "a3500":
         # DLK sin TC custom: durante la rueda el mercado valúa contra el
         # mayorista del día (SIOPEL), no contra el A3500 de ayer. El auto-
@@ -1702,9 +1720,15 @@ def _dec(x: Any, nd: int = 12) -> Optional[Decimal]:
     return Decimal(repr(round(f, nd)))
 
 
-def _centavos(d: Decimal) -> Decimal:
-    """Redondeo comercial a 2 decimales (el medio centavo va para arriba)."""
-    return d.quantize(_CENTAVO, rounding=ROUND_HALF_UP)
+def _centavos(d: Decimal) -> Optional[Decimal]:
+    """Redondeo comercial a 2 decimales (el medio centavo va para arriba).
+    None si el monto no entra en la precisión de `Decimal` (28 dígitos: un
+    nominal de 1e30 tipeado por error): el ticket queda sin monto en vez de
+    tirar `InvalidOperation`."""
+    try:
+        return d.quantize(_CENTAVO, rounding=ROUND_HALF_UP)
+    except ArithmeticError:
+        return None
 
 
 def ticket_rows(metrics: Dict[str, Any], nominales: float = 1_000_000.0,
@@ -1729,7 +1753,11 @@ def ticket_rows(metrics: Dict[str, Any], nominales: float = 1_000_000.0,
     if importe is not None:
         obj_imp = _dec(importe, 2)
         if obj_imp is not None and precio is not None and precio > 0:
-            vn = (obj_imp / precio).to_integral_value(rounding=ROUND_FLOOR)
+            try:
+                vn = (obj_imp / precio).to_integral_value(rounding=ROUND_FLOOR)
+            except ArithmeticError:            # importe fuera de escala
+                out["vn_ticket"] = nan
+                return out
             if vn < 0:
                 vn = Decimal(0)
             out["vn_ticket"] = float(vn)

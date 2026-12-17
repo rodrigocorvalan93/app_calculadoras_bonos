@@ -500,6 +500,31 @@ nada; `base_check` usa el mismo escaneo (`resumen_bases`). Regresión:
 `HISTORICO_RECONSTRUIR=0` apaga lo automático. `_fecha_dato`: ISO sin zona =
 hora BA y un instante 00:00Z es sello de FECHA (no las 21:00 BA del día
 anterior). Regresión: `tests/test_cierre_reconstruccion.py`.
+**La reconstrucción se reintenta sola durante el día** (17/12): el desk cerró
+la app antes de las 17:01 y a la mañana siguiente el cartel decía «No hay de
+dónde reconstruirlo». El intento desde el feed corría UNA vez al arrancar
+(hasta 4 min de espera) y recién de nuevo a las 17:01. Abierta antes de que el
+broker mande el cierre previo, el store tiene lo que quedó de la sesión
+anterior de la app (`restore()`: cierres con fecha de anteayer; un `CL` nulo
+no los pisa) y el intento fallaba; quien volvía a cerrar antes de las 17:01
+perdía la rueda para siempre (una rueda RC no es fuente de la anterior).
+`HistoricoAutosave._dormir_hasta` espera el disparo en tramos de
+`_REVISAR_HUECO_S` (5 min) y entre tramos `_revisar_huecos` →
+`hueco_reconstruible_ahora()` (un stat + ~1 ms de `cierres_en_store`, en el
+executor): si el hueco más nuevo ya tiene fuente, `reconstruir_faltantes`.
+Tope `_REINTENTOS_HUECO` (3) por día y por hueco; una máquina que no escribe
+la base y ya lo tiene en su journal no insiste. `estado_cierre` suma
+`reconstruible_luego` (`_cierres_por_llegar`: hoy hay rueda, ningún cierre con
+fecha posterior, ventana del autosave sin vencer), `feed_cierres` (el conteo
+de `cierres_en_store` + `minimo`) y `feed_caido`; el cartel dice «Todavía no
+se puede reconstruir: el feed trae N cierres de esa rueda y hacen falta M»,
+que se rearma solo y que hay que dejar la app abierta. El «No hay de dónde»
+queda para cuando de verdad no hay y muestra los números. `_fuente_y_cierres`
+devuelve fuente + conteo (`_fuente_reconstruccion` la envuelve). La marca de
+latido del autosave vive en `_dormir_hasta` (una por tramo). `posteriores ==
+0` sigue estricto a propósito: con el feed a medio pasar de rueda una
+reconstrucción parcial quedaría para siempre; conviene esperar a la rueda
+siguiente de la base.
 **Celdas basura en el Excel** (28/09): cuando el espejo no es fiel y hay que
 leer el xlsx, una celda con TEXTO en una métrica deja la columna `object` y
 un entero gigante (TIREA 1e+20 que dejó algún calc) queda como `int` de
@@ -2969,7 +2994,8 @@ o el monto a gastar den al centavo; y la paridad como dato de entrada.
   sobre la copia; `rentafija.generate_cashflows` lo lee: en CER reemplaza el
   índice de los cupones cuya fecha todavía no está publicada, en UVA el de la
   liquidación; sin el atributo, idéntico a siempre). +1 % de índice = +1 % de
-  precio y de valor técnico a la misma TIR. Sólo fichas CER / UVA a secas: las
+  precio y de valor técnico a la misma TIR (salvo en las ~10 ruedas antes de
+  un pago: ver «Revisión del 17/12»). Sólo fichas CER / UVA a secas: las
   PROYECTADO (patas `j`) no son editables acá (se cambian en Proyecciones) y
   el A3500 sólo en fichas `A3500`. Con cualquier override no hay memo de
   flujos (la copia queda mutada). `index_applied` suma `editable` / `param` /
@@ -3002,6 +3028,30 @@ o el monto a gastar den al centavo; y la paridad como dato de entrada.
 - Queda afuera: operar un hard-dollar en pesos desde la simulación (el
   «Moneda» / «Tipo de cambio implícito» de 1816: convertir por CCL / MEP) y
   exponer los modos nuevos en el add-in.
+- **Revisión del 17/12** (independiente, cada caso reproducido antes de
+  tocar): (1) un nominal o importe absurdo (1e30) tiraba
+  `decimal.InvalidOperation` → 500 en YAS y en el add-in: `_centavos` devuelve
+  None y la simulación dice «Cantidad fuera de escala.»; `_eco` no reescribe
+  números de más de 1e15. (2) **Valores de valuación que no valen**
+  (`ryas._override`: dólar y CER / UVA tienen que ser > 0, la tasa ≥ 0, y
+  tiene que ser un número): NO se aplican y se avisa — `val.rechazado` + «No
+  vale (…). Se usa X.»; el cliente conserva el texto para corregirlo, saca la
+  marca «a mano» y lo pinta en rojo. Antes el dólar en 0 daba precio cero, el
+  índice en 0 se ignoraba en silencio y la pantalla seguía diciendo «a mano».
+  `_aplicar_overrides` tampoco aplica un dólar no positivo; `/yas/tr` usa la
+  misma regla. (3) Un error de cálculo (precio 0 o negativo) ya no vacía el
+  bloque de valuación: el camino de error también pide `contexto_valuacion`.
+  (4) **Sin cantidad válida no se inventa un millón**: en el contrato de
+  celdas, nominales vacíos / 0 / negativos / texto, o un importe que no vale,
+  dejan la simulación vacía (`nominales` es `Form("")`; el contrato de siempre
+  conserva su 1.000.000). (5) **Índice a mano cerca de un pago**: en las ~10
+  ruedas antes de un pago el próximo cupón de un CER / UVA ya tiene su índice
+  publicado y rentafija ajusta con ÉSE los corridos y el valor técnico: el
+  valor a mano no los toca y el precio se mueve menos que el índice.
+  `index_applied` lo marca (`prox_publicado`, sólo con valor a mano) y el
+  bloque lo dice. (6) Al cambiar de bono las celdas se vacían en el acto y lo
+  que se tipee mientras llega el precio no se pisa (`_ed`: el autofill no
+  escribe si hubo una edición en el medio).
 - Medido (uvicorn con ticks, 100 llamadas, ms avg · p50 · p95 · p99):
   `/yas/recompute` SNEAO precio dirty con valor nuevo 4,6 · 4,5 · 5,6 · 7,9;
   TIREA 3,4 · 3,3 · 4,1 · 4,7; paridad 5,0 · 4,8 · 7,3 · 8,7; clean 6,1 · 5,8

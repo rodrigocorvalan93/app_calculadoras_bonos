@@ -527,6 +527,161 @@ async def test_recompute_de_la_pantalla_nueva_sigue_rapido() -> None:
 # ── El formulario en el navegador (lógica de Alpine, en Node) ────────────
 
 
+# ── revisión del 17/12 (cinco casos reproducidos antes de corregir) ───────────
+def test_ticket_con_cantidades_absurdas_no_revienta() -> None:
+    """Un nominal o un importe de 1e30 (tecla trabada, pegado de otra celda)
+    tiraba `decimal.InvalidOperation` → 500 en YAS y en el add-in. Ahora el
+    ticket queda sin monto."""
+    m = pricing.compute_metrics(_con_ajuste("A3500"), "tir", 0.125)
+    for nom in (1e30, float("9" * 28), 1e300):
+        t = pricing.ticket_rows(m, nominales=nom)
+        assert t["monto_total"] != t["monto_total"] and t["principal"] != t["principal"]
+    t = pricing.ticket_rows(m, importe=1e30)
+    assert t["monto_total"] != t["monto_total"]
+    t = pricing.ticket_rows(m, importe=1e300)
+    assert t["monto_total"] != t["monto_total"]
+    # lo normal sigue al centavo
+    t = pricing.ticket_rows(m, nominales=1_000_000)
+    assert round(t["principal"] + t["interes"], 2) == t["monto_total"] > 0
+
+
+def test_dolar_a_mano_en_cero_o_negativo_no_se_aplica() -> None:
+    """Antes un dólar a mano en 0 o negativo entraba a los flujos (precio cero
+    o negativo) mientras el CER / UVA en 0 se ignoraba: una sola regla."""
+    code = _con_ajuste("A3500")
+    base = pricing.compute_metrics(code, "tir", 0.125)
+    for malo in (0.0, -10.0, float("nan"), float("inf")):
+        m = pricing.compute_metrics(code, "tir", 0.125, fx_override=malo)
+        assert m["precio_pct"] == base["precio_pct"] and not m["index_applied"].get("custom"), malo
+    m = pricing.compute_metrics(code, "tir", 0.125, fx_override=base["index_applied"]["value"] * 1.01)
+    assert m["index_applied"]["custom"] is True
+    assert m["precio_pct"] == pytest.approx(base["precio_pct"] * 1.01, rel=1e-9)
+
+
+@pytest.mark.asyncio
+async def test_recompute_valores_a_mano_que_no_valen_se_avisan() -> None:
+    cer, dlk = _con_ajuste("CER"), _con_ajuste("A3500")
+    async with _client() as ac:
+        async def pedir(code, **d):
+            r = await ac.post("/yas/recompute", data={"code": code, "u": "pct", "mode": "tir", "value": "12,5",
+                                                      "nominales": "1000000", **d})
+            assert r.status_code == 200
+            return _cells(r.text)
+        b_cer, b_dlk = await pedir(cer), await pedir(dlk)
+        for campo, code, b in (("idx_override", cer, b_cer), ("fx_override", dlk, b_dlk)):
+            for malo in ("0", "-10", "abc"):
+                j = await pedir(code, **{campo: malo})
+                v = j["val"]
+                assert v["rechazado"] is True and v["custom"] is False, (campo, malo)
+                assert v["sub"] == f"No vale (tiene que ser un número mayor que cero). Se usa {b['val']['txt']}."
+                assert v["txt"] == b["val"]["txt"] and j["c"]["dirty"] == b["c"]["dirty"]     # valuó con el de la app
+                assert not any(k in j["eco"] for k in ("idx", "fx"))                           # no se "emprolija"
+        # un valor que sí vale no lleva la marca
+        assert "rechazado" not in (await pedir(dlk, fx_override="1622"))["val"]
+        # la tasa (TNA %) puede ser 0, no negativa
+        floater = _floater()
+        if floater:
+            assert "rechazado" not in (await pedir(floater, bench_override="0"))["val"]
+            v = (await pedir(floater, bench_override="-1"))["val"]
+            assert v["rechazado"] is True and "cero o más" in v["sub"]
+
+
+def _floater() -> str | None:
+    bond_universe.ensure_loaded()
+    for code in bond_universe.all_codes():
+        m = pricing.bond_meta(code) or {}
+        if m.get("tipo_tasa_interes") == "VARIABLE" and str(m.get("index") or "").upper() in ("TAMAR", "BADLAR") \
+                and not pricing.compute_metrics(code, "tir", 0.3).get("error"):
+            return code
+    return None
+
+
+@pytest.mark.asyncio
+async def test_recompute_error_de_calculo_no_vacia_el_bloque_de_valuacion() -> None:
+    """Precio 0 o negativo en un CER: el cálculo falla pero el índice de la
+    liquidación está. El bloque decía «sin dato para esa liquidación»."""
+    cer = _con_ajuste("CER")
+    async with _client() as ac:
+        ok = _cells((await ac.post("/yas/recompute", data={"code": cer, "u": "pct", "mode": "tir",
+                                                           "value": "12,5", "nominales": "1000"})).text)
+        for malo in ("0", "-5"):
+            j = _cells((await ac.post("/yas/recompute", data={"code": cer, "u": "pct", "mode": "dirty",
+                                                              "value": malo, "nominales": "1000"})).text)
+            assert j["estado"] == "error"
+            assert j["val"]["txt"] == ok["val"]["txt"] != "" and j["val"]["sub"] == ok["val"]["sub"]
+            assert "sin dato" not in j["val"]["sub"]
+
+
+@pytest.mark.asyncio
+async def test_recompute_sin_cantidad_valida_no_inventa_un_millon() -> None:
+    """Celdas: nominales vacíos / 0 / negativos / texto, o un importe que no
+    vale, dejan la simulación vacía (antes se calculaba con 1.000.000, o con
+    los nominales anteriores, mientras la celda decía otra cosa). El contrato
+    de siempre conserva su default."""
+    code = _con_ajuste("A3500")
+    base = {"code": code, "u": "pct", "mode": "tir", "value": "12,5"}
+    vacia = {"nominales": "", "importe": "", "principal": "", "interes": "", "nota": ""}
+    async with _client() as ac:
+        for nom in ("0", "", "-5", "abc"):
+            r = await ac.post("/yas/recompute", data={**base, "nominales": nom})
+            j = _cells(r.text)
+            assert r.status_code == 200 and j["estado"] == "ok" and j["sim"] == vacia, nom
+            assert "nominales" not in j["eco"] and j["c"]["dirty"] != ""          # las tasas y el precio sí
+        for imp in ("0", "", "abc", "-3"):
+            j = _cells((await ac.post("/yas/recompute", data={**base, "nominales": "500", "sim": "importe",
+                                                              "importe": imp})).text)
+            assert j["sim"] == vacia, imp
+        for campo in ("nominales", "importe"):
+            d = {**base, "nominales": "500", campo: "1e30"}
+            if campo == "importe":
+                d["sim"] = "importe"
+            r = await ac.post("/yas/recompute", data=d)
+            j = _cells(r.text)
+            assert r.status_code == 200 and j["sim"] == {**vacia, "nota": "Cantidad fuera de escala."}, campo
+            assert campo not in j["eco"]
+        # contrato de siempre (sin u): sin cantidad, 1.000.000
+        r = await ac.post("/yas/recompute", data={"code": code, "mode": "tir", "value": "0,125"})
+        assert r.status_code == 200 and "1.000.000" in r.text
+
+
+def test_indice_a_mano_avisa_cuando_el_proximo_cupon_ya_tiene_su_indice() -> None:
+    """En las ~10 ruedas antes de un pago el próximo cupón de un CER ya tiene
+    su índice publicado: el valor a mano no lo toca (ni al valor técnico) y el
+    precio se mueve menos que el índice. Tiene que decirlo."""
+    bond_universe.ensure_loaded()
+    vistos = {True: 0, False: 0}
+    for code in bond_universe.all_codes():
+        meta = pricing.bond_meta(code) or {}
+        if str(meta.get("ajuste_sobre_capital") or "").upper() != "CER":
+            continue
+        b = pricing.compute_metrics(code, "tir", 0.08)
+        if b.get("error") or not math.isfinite(b.get("precio_pct", float("nan"))):
+            continue
+        idx = b["index_applied"]["value"]
+        m = pricing.compute_metrics(code, "tir", 0.08, idx_override=idx * 1.01)
+        ia = m["index_applied"]
+        assert ia["custom"] is True and "prox_publicado" in ia, code
+        # lo que dice la marca es lo que pasa con el valor técnico
+        obj = pricing._bond_obj_copy(code)
+        obj.generate_cashflows(None)
+        obj.calcula_intereses_corridos(None, _flujos_generados=True)
+        publicado = rentafija.n_dias_laborales(obj.proximo_cupon, int(obj.dias_lag_ajuste)) in rentafija.inputs["CER"].index
+        assert ia["prox_publicado"] is bool(publicado), code
+        vt = m["valor_tecnico"] / b["valor_tecnico"]
+        if ia["prox_publicado"]:
+            assert vt == pytest.approx(1.0, abs=1e-12), code
+            assert m["precio_pct"] / b["precio_pct"] < 1.01 - 1e-9, code
+        else:
+            assert vt == pytest.approx(1.01, rel=1e-9), code
+            assert m["precio_pct"] / b["precio_pct"] == pytest.approx(1.01, rel=1e-9), code
+        vistos[bool(ia["prox_publicado"])] += 1
+        sub = ryas._val_bloque(ia)["sub"]
+        assert ("ya tiene su CER publicado" in sub) is bool(ia["prox_publicado"]), code
+    assert vistos[False] > 0                      # el caso común está cubierto; el otro depende del día
+    # sin valor a mano no se calcula nada de más
+    assert "prox_publicado" not in pricing.compute_metrics(_con_ajuste("CER"), "tir", 0.08)["index_applied"]
+
+
 @pytest.mark.asyncio
 async def test_formulario_de_celdas_en_node(tmp_path) -> None:
     node = shutil.which("node")
@@ -550,6 +705,12 @@ async def test_formulario_de_celdas_en_node(tmp_path) -> None:
             "ok_importe": _cells((await ac.post("/yas/recompute", data={**base, "mode": "dirty", "value": txt,
                                                                        "sim": "importe", "importe": "1000000"})).text),
             "invalido": _cells((await ac.post("/yas/recompute", data={**base, "mode": "tir", "value": "abc"})).text),
+            "rechazado": _cells((await ac.post("/yas/recompute", data={**base, "mode": "dirty", "value": txt,
+                                                                      "fx_override": "0"})).text),
+            "importe_cero": _cells((await ac.post("/yas/recompute", data={**base, "mode": "dirty", "value": txt,
+                                                                         "sim": "importe", "importe": "0"})).text),
+            "nominales_cero": _cells((await ac.post("/yas/recompute", data={**base, "mode": "dirty", "value": txt,
+                                                                           "nominales": "0"})).text),
         }
     js = tmp_path / "yas_form.js"
     js.write_text(m.group(1), encoding="utf-8")
@@ -603,3 +764,18 @@ async def test_formulario_de_celdas_en_node(tmp_path) -> None:
     assert o["autofill_sin_precio"] == {"drv": "dirty", "valueRaw": "",
                                         "c": {k: "" for k in ("dirty", "clean", "paridad", "tir", "tna", "margen")}}
     assert o["fmt"] == ["70,6333", "100", "0,14", "82500"]
+    # valor de valuación rechazado: queda el texto, sin «a mano», con el motivo, y sigue viajando
+    rch = payloads["rechazado"]["val"]
+    assert rch["rechazado"] is True and rch["custom"] is False and rch["sub"].startswith("No vale")
+    assert o["rechazado"] == {"txt": "0", "custom": True, "rechazado": True, "sub": rch["sub"], "ov": "0"}
+    assert o["rechazado_corregido"] == {"custom": True, "rechazado": False}
+    assert o["rechazado_ajeno"] == {"custom": False, "rechazado": False, "txt": rch["txt"]}
+    # simulación sin cantidad válida: nada de números de una cuenta anterior
+    assert o["sim_importe_cero"]["antes"] == imp["nominales"] != ""
+    assert o["sim_importe_cero"] == {"antes": imp["nominales"], "nominales": "", "importe": "0", "principal": ""}
+    assert o["sim_nominales_cero"] == {"nominales": "0", "importe": "", "principal": ""}
+    # cambio de bono: celdas vacías al instante; lo tipeado mientras llega el precio manda
+    car = o["autofill_carrera"]
+    assert all(v == "" for v in car["alCambiar"]["c"].values()) and car["alCambiar"]["valueRaw"] == ""
+    assert car["drv"] == "tir" and car["c"]["tir"] == "30" and car["c"]["dirty"] == "" and car["valueRaw"] == ""
+    assert car["pedidos"] == 1                               # sólo el cálculo de lo que tipeó

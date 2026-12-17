@@ -29,7 +29,7 @@ function mundo(opts) {
     setTimeout(fn, ms) { esperas.push(ms); fn(); return 1; },
     clearTimeout() {},
     isFinite, Number, String, Object, JSON, encodeURIComponent,
-    fetch: async () => ({ ok: true, json: async () => (opts.snapshot || {}) }),
+    fetch: opts.fetch || (async () => ({ ok: true, json: async () => (opts.snapshot || {}) })),
   };
   vm.createContext(ctx);
   vm.runInContext(src + '\nthis.__f = yasForm;', ctx);
@@ -132,8 +132,57 @@ const out = {};
   out.invalido = { c: copia(f.c), estado: f.info.estado, importe: f.importe, val: f.val.txt };
 }
 
+// 9 · valor de valuación que el server RECHAZA (0, negativo, texto): el texto
+// queda para corregirlo, sin la marca «a mano» y con el motivo
+{
+  const { f } = mundo();
+  f.aplicar(P.ok_dirty);
+  f.val.txt = '0'; f.val.custom = true;
+  const p = f.val.param;
+  f.aplicar(P.rechazado);
+  out.rechazado = { txt: f.val.txt, custom: f.val.custom, rechazado: f.val.rechazado, sub: f.val.sub, ov: f.ov(p) };
+  // corrige el valor: la respuesta siguiente ya no lo rechaza
+  f.val.txt = '1622'; f.val.rechazado = false;
+  const j = copia(P.ok_dirty); j.val = Object.assign({}, j.val, { custom: true });
+  f.aplicar(j);
+  out.rechazado_corregido = { custom: f.val.custom, rechazado: f.val.rechazado };
+  // el valor de la app (sin override) nunca queda marcado como rechazado
+  f.val.custom = false;
+  f.aplicar(P.rechazado);
+  out.rechazado_ajeno = { custom: f.val.custom, rechazado: f.val.rechazado, txt: f.val.txt };
+}
+
+// 10 · simulación sin cantidad válida: la otra punta queda vacía
+{
+  const { f } = mundo();
+  f.simDrv = 'importe'; f.importe = '1000000';
+  f.aplicar(P.ok_importe);                 // nominales que entran
+  const antes = f.nominales;
+  f.importe = '0';
+  f.aplicar(P.importe_cero);               // importe en cero: no quedan los nominales de antes
+  out.sim_importe_cero = { antes, nominales: f.nominales, importe: f.importe, principal: f.sim.principal };
+  f.simDrv = 'nominales'; f.nominales = '0';
+  f.aplicar(P.nominales_cero);
+  out.sim_nominales_cero = { nominales: f.nominales, importe: f.importe, principal: f.sim.principal };
+}
+
 // 8 · autofill: último de mercado en la celda de la convención de la ficha
 (async () => {
+  {
+    // cambio de bono: las celdas del anterior se vacían YA y lo que se tipea
+    // mientras llega el precio NO se pisa (manda eso)
+    let soltar;
+    const espera = new Promise((r) => { soltar = r; });
+    const { f, pedidos } = mundo({ fetch: async () => { await espera;
+      return { ok: true, json: async () => ({ last_native: 96.5, quote: 'DIRTY' }) }; } });
+    f.c.dirty = '50'; f.c.tir = '12'; f.valueRaw = '50';
+    f.cambioDeBono();                                  // dispara el autofill (queda esperando)
+    const alCambiar = { c: copia(f.c), valueRaw: f.valueRaw };
+    f.c.tir = '30'; f.edit('tir');                     // el usuario tipea antes de que vuelva
+    soltar();
+    await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0));
+    out.autofill_carrera = { alCambiar, drv: f.drv, c: copia(f.c), valueRaw: f.valueRaw, pedidos: pedidos.length };
+  }
   {
     const { f, pedidos } = mundo({ snapshot: { last_native: 96.123456, quote: 'CLEAN' } });
     f.c.tir = '30'; f.drv = 'tir';

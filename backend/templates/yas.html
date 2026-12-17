@@ -103,15 +103,15 @@
          pasa a ser «a mano» y viaja como override. #}
       <section class="calc-b calc-val">
         <div class="calc-t">Valores para la valuación</div>
-        <label class="yc" :class="{'is-drv': val.custom, 'is-off': !val.editable}">
+        <label class="yc" :class="{'is-drv': val.custom && !val.rechazado, 'is-bad': val.custom && val.rechazado, 'is-off': !val.editable}">
           <span class="yc-l"><span x-text="val.titulo || 'Índice / tipo de cambio'"></span>
-            <span class="tag tag-in" x-show="val.custom" x-cloak>a mano</span></span>
+            <span class="tag tag-in" x-show="val.custom && !val.rechazado" x-cloak>a mano</span></span>
           <span class="yc-i"><input type="text" inputmode="decimal" autocomplete="off" data-val
                 aria-label="Valor para la valuación" x-model="val.txt" :disabled="!val.editable"
                 :placeholder="val.kind ? '' : 'no aplica'"
-                @input="val.custom = true; calc(150)" @keydown.enter.prevent="calc(0)"></span>
+                @input="val.custom = true; val.rechazado = false; calc(150)" @keydown.enter.prevent="calc(0)"></span>
         </label>
-        <div class="yc-sub" x-text="val.kind ? val.sub : 'Este bono no ajusta por índice, dólar oficial ni tasa variable.'"></div>
+        <div class="yc-sub" :class="{'yc-warn': val.custom && val.rechazado}" x-text="val.kind ? val.sub : 'Este bono no ajusta por índice, dólar oficial ni tasa variable.'"></div>
         <div class="yc-sub"><button type="button" class="yc-link" x-show="val.custom" x-cloak
                 @click="val.custom = false; calc(0)">↺ volver al de la app</button></div>
       </section>
@@ -262,7 +262,7 @@
 
 <script>
   function yasForm() {
-    const VAL0 = { kind: '', param: '', titulo: '', txt: '', sub: '', custom: false, editable: false };
+    const VAL0 = { kind: '', param: '', titulo: '', txt: '', sub: '', custom: false, editable: false, rechazado: false };
     return {
       code: {{ (selected or "") | tojson }},
       plazo: {{ plazo | tojson }},
@@ -285,6 +285,7 @@
       freq: '',
       base_: '',
       _t: null,
+      _ed: 0,          // ediciones de celdas: el autofill no pisa lo que se tipeó mientras esperaba
       init() {
         this.c[this.drv] = {{ default_value | tojson }};
         // Cada cálculo trae el texto de todas las celdas en #yas-cells.
@@ -313,15 +314,20 @@
         for (const k in this.c) if (k !== this.drv) this.c[k] = c[k] || '';
         const s = j.sim || {};
         if (j.estado === 'ok') {
-          if (this.simDrv === 'importe') this.nominales = s.nominales || this.nominales;
+          // Sin cantidad válida el server manda vacío: la otra punta se vacía
+          // (no quedan los nominales de un importe anterior).
+          if (this.simDrv === 'importe') this.nominales = s.nominales || '';
           else this.importe = s.importe || '';
         } else if (this.simDrv === 'nominales') {
           this.importe = '';
         }
         this.sim = { principal: s.principal || '', interes: s.interes || '', nota: s.nota || '' };
         if (j.val) {
+          // `rechazado` (lo tipeado no vale y se valuó con el de la app) viene
+          // del server: el texto queda para corregirlo, sin la marca «a mano».
           const mio = this.val.custom && this.val.param === j.val.param;
-          this.val = Object.assign({}, j.val, { custom: mio, txt: mio ? this.val.txt : j.val.txt });
+          this.val = Object.assign({}, j.val, { custom: mio, txt: mio ? this.val.txt : j.val.txt,
+                                                rechazado: mio && !!j.val.rechazado });
         } else if (j.estado !== 'error') {
           this.val = Object.assign({}, VAL0);
         }
@@ -353,6 +359,7 @@
       edit(k) {
         this.drv = k;
         this.valueRaw = '';
+        this._ed++;
         this.calc(90);
       },
       // Selects y tildes del form. Las celdas piden su cálculo al tipear y el
@@ -371,6 +378,10 @@
         this.val = Object.assign({}, VAL0);
         this.sim = { principal: '', interes: '', nota: '' };
         if (this.simDrv === 'nominales') this.importe = '';
+        // Las celdas del bono anterior se vacían YA (no al volver el precio):
+        // lo que se tipee mientras tanto es del bono nuevo y no se pisa.
+        for (const k in this.c) this.c[k] = '';
+        this.valueRaw = '';
         this.autofillLast();
       },
       // Hasta 4 decimales, sin ceros de más (70.633307 → '70,6333'); el crudo
@@ -382,7 +393,7 @@
       // Último precio de mercado en la celda de la convención de la ficha
       // (dirty, o clean si la ficha cotiza clean), y esa pasa a mandar.
       async autofillLast() {
-        const code = this.code;
+        const code = this.code, ed = this._ed;
         if (!code) return;
         let last = null, quote = '';
         try {
@@ -398,6 +409,7 @@
         } catch (e) { /* sin data → el usuario tipea */ }
         if (code !== this.code) return;                 // cambió de bono mientras tanto
         if (quote) this.info.quote = quote;
+        if (ed !== this._ed) return;                    // tipeó en una celda mientras tanto: manda eso
         this.drv = this.celdaDeMercado();
         for (const k in this.c) this.c[k] = '';
         if (last === null || last === undefined || !isFinite(Number(last))) this.valueRaw = '';
