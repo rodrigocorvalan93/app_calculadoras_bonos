@@ -196,6 +196,20 @@ const out = {};
     out.autofill_sin_precio = { drv: f.drv, c: copia(f.c), valueRaw: f.valueRaw };
   }
   {
+    // especie en pesos de un bono en dólares SIN tipo de cambio: el server
+    // manda last_native vacío y el último crudo (en pesos) NO va a la celda
+    const { f } = mundo({ snapshot: { last_native: null, quote: 'DIRTY', snapshot: { last: 95300 } } });
+    f.c.dirty = '50'; f.valueRaw = '50';
+    await f.autofillLast();
+    out.autofill_sin_fx = { drv: f.drv, c: copia(f.c), valueRaw: f.valueRaw };
+  }
+  {
+    // respuesta sin el campo (server anterior): vale el último crudo
+    const { f } = mundo({ snapshot: { quote: 'DIRTY', snapshot: { last: 96.5 } } });
+    await f.autofillLast();
+    out.autofill_sin_campo = { c: copia(f.c), valueRaw: f.valueRaw };
+  }
+  {
     const { f } = mundo();
     out.fmt = [f.fmtInput(70.633307), f.fmtInput(100), f.fmtInput(0.14), f.fmtInput(82500)];
   }

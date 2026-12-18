@@ -72,6 +72,15 @@ def _swap_sep(s: str) -> str:
     return s.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
 
 
+def _miles_ok(ent: str) -> bool:
+    """¿`ent` es un entero es-AR con puntos de miles bien formado? Primer grupo
+    de 1 a 3 dígitos que no arranca en 0, los demás de exactamente 3."""
+    g = ent.split(".")
+    if not (1 <= len(g[0]) <= 3 and g[0].isdigit()) or g[0].startswith("0"):
+        return False
+    return all(len(x) == 3 and x.isdigit() for x in g[1:])
+
+
 def parse_ar_num(s: Any, *, allow_negative: bool = True) -> "float | None":
     """Parsea un número es-AR a float (o None). Único parser de entrada de la app
     — reemplaza los ~5 `_num`/`_num_px` divergentes que parseaban distinto.
@@ -79,27 +88,40 @@ def parse_ar_num(s: Any, *, allow_negative: bool = True) -> "float | None":
     Reglas es-AR (punto = miles, coma = decimal) con heurística para el caso
     ambiguo de sólo-puntos (decidir por la cantidad de dígitos tras el último):
 
-        "1.234,56"  → 1234.56     "98,50" → 98.5        "20"   → 20.0
-        "204.600"   → 204600.0    "11.75" → 11.75       "1.5"  → 1.5
-        "1.000.000" → 1000000.0   "1.000" → 1000.0
+        "1.234,56"  → 1234.56     "98,50" → 98.5        "20"    → 20.0
+        "204.600"   → 204600.0    "11.75" → 11.75       "1.5"   → 1.5
+        "1.000.000" → 1000000.0   "1.000" → 1000.0      "0.085" → 0.085
 
     Rechaza vacío, inf y nan. NO usar para fechas. El caso crítico es el precio
     OMS "204.600": antes `float("204.600")`=204,6 (sub-precio 1000×); acá → 204600.
+
+    Lo mal formado se RECHAZA en vez de adivinarse (18/12): "1,234.5" (punto
+    después de la coma: formato de EE.UU.) daba 1,2345; "1.234.56" (grupos que
+    no son de 3) daba 123456; "+-5" daba 5. Y un entero que arranca en 0 no
+    lleva puntos de miles: "0.085" es 0,085 (daba 85) y "0.500" es 0,5.
     """
     if _is_missing(s):
         return None
-    s = str(s).strip().replace(" ", "").replace(" ", "")
+    s = str(s).strip().replace(" ", "").replace("\u00a0", "")
     neg = s.startswith("-")
-    s = s.lstrip("+-")
-    if not s:
+    if s[:1] in ("+", "-"):
+        s = s[1:]                                  # UN signo: "+-5" / "--5" no valen
+    if not s or s[0] in "+-":
         return None
     if "," in s:                                   # coma decimal → puntos son miles
-        s = s.replace(".", "").replace(",", ".")
+        ent, _, dec = s.partition(",")
+        if "." in dec or ("." in ent and not _miles_ok(ent)):
+            return None
+        s = ent.replace(".", "") + "." + dec
     elif "." in s:                                 # sólo puntos: ¿miles o decimal?
         head, _, tail = s.rpartition(".")
-        if s.count(".") > 1 or (len(tail) == 3 and head.isdigit()):
+        if s.count(".") > 1:
+            if not _miles_ok(s):
+                return None
+            s = s.replace(".", "")                 # 1.000.000
+        elif len(tail) == 3 and head.isdigit() and not head.startswith("0"):
             s = s.replace(".", "")                 # grupos de 3 → miles (204.600, 1.000)
-        # si no, el punto queda como decimal (11.75, 1.5, 98.50)
+        # si no, el punto queda como decimal (11.75, 1.5, 98.50, 0.085)
     try:
         v = float(s)
     except ValueError:

@@ -8,7 +8,7 @@
 {% else %}
   <div class="metrics-grid metrics-ctx" style="margin-bottom:10px">
     <div class="metric">
-      <span class="metric-label">TR período · {{ tr.dias | ar_int }} días</span>
+      <span class="metric-label">TR {% if tr.sin_ajuste %}{{ "en dólar oficial" if tr.sin_ajuste == "A3500" else "real" }} {% endif %}período · {{ tr.dias | ar_int }} días</span>
       <span class="metric-value" style="color:{{ 'var(--green,#22c55e)' if tr.tr >= 0 else 'var(--red,#ef4444)' }}">{{ tr.tr | ar_pct(4) }}</span>
     </div>
     <div class="metric">
@@ -67,6 +67,8 @@
   <p class="muted u-note u-mt8">
     Metodología <code>calcula_total_return</code>: cupones sumados sin reinversión;
     px final = PV de los flujos remanentes a la TIR de salida.
-    {% if tr.a_vencimiento %}Salida ≥ vencimiento: se cobran todos los flujos y la tasa de salida no juega.{% endif %}
+    {% if tr.sin_ajuste == "A3500" %}Bono dólar linked: el resultado está medido en dólar oficial (precio de salida y cobros al A3500 de hoy), sin la variación del tipo de cambio durante el período.
+    {% elif tr.sin_ajuste %}Bono ajustado por {{ tr.sin_ajuste }}: el resultado es REAL (precio de salida y cobros al índice de hoy), sin el {{ tr.sin_ajuste }} que se devengue en el período. El retorno con el índice proyectado está en la pestaña Total Return.{% endif %}
+    {% if tr.a_vencimiento %}Salida ≥ vencimiento: se cobran todos los flujos y la tasa de salida no juega.{% if tr.ultimo_pago and tr.dias != tr.dias_salida %} El período termina con el último pago ({{ tr.ultimo_pago }}): la TEA y la TNA se anualizan sobre esos {{ tr.dias | ar_int }} días, no sobre los {{ tr.dias_salida | ar_int }} hasta la salida.{% endif %}{% endif %}
   </p>
 {% endif %}
