@@ -1443,7 +1443,7 @@ def compute_metrics(
 from backend.cache import LockedTTLCache  # noqa: E402  (avoid top circular)
 
 # Curve rows poll ~1×/s (md-update). La key ya identifica TODO lo que mueve la
-# TIR a un precio dado: el bono, el bucket de precio (2 decimales), el settle y
+# TIR a un precio dado: el bono, el precio (a 4 decimales, ver `_market_key`), el settle y
 # el fingerprint del índice (A3500/CER/UVA) — más el día (ordinal), que captura
 # el rollover de fecha (cambia días_corridos / settlement cuando el proceso cruza
 # medianoche). Como la key es exacta, el TTL puede ser LARGO sin servir números
@@ -1532,7 +1532,14 @@ def _market_key(code: str, last_price_pct: Any, settle: Optional[str]):
     # tiene que ser alto. Solo filtramos no-positivos y valores absurdos.
     if not (v > 0 and v < 10_000_000):
         return None
-    bucket = round(v, 2)
+    # El precio entra a 4 decimales (18/12): con 2, una LECAP a 118,945 se
+    # valuaba a 118,94 / 118,95 y la TIR de Curvas / Mercado / histórico quedaba
+    # hasta ±6 bps corrida en una letra a un mes (±65 en una ON por vencer),
+    # distinta de la de YAS para el mismo precio. Un precio del feed viene en su
+    # tick, así que no hay más claves que antes; un precio CONVERTIDO por FX lo
+    # redondea a 2 quien lo convierte (`curves._px_convertido`) para que un
+    # movimiento del CCL / MEP en el cuarto decimal no recalcule toda la curva.
+    bucket = round(v, 4)
     # La key incluye el valor del índice (DLK/CER/UVA/floater → un cambio del
     # A3500/CER/UVA/benchmark la invalida) y el día ordinal BA (rollover de fecha
     # con settle=None → recomputa con el settlement del día nuevo, no el de ayer).
