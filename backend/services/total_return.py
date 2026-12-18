@@ -62,8 +62,8 @@ def settle_str(plazo: str) -> str:
         return s
     # Fallback (plazo desconocido): t+1 hábil desde la fecha BA.
     try:
-        import rentafija
-        return rentafija.n_dias_laborales(hoy_ba(), 1).strftime("%d/%m/%Y")
+        import dias_habiles
+        return dias_habiles.liquidacion(hoy_ba(), 1).strftime("%d/%m/%Y")
     except Exception:  # noqa: BLE001
         return hoy_ba().strftime("%d/%m/%Y")
 
@@ -192,6 +192,70 @@ def scenario_nss(durations: np.ndarray, popt: List[float]) -> np.ndarray:
 
 
 # ── total return por bono ────────────────────────────────────────────────────
+def _tr_desde_memo(obj: Any, code: str, y0: float, y1: float, terminal_str: str,
+                   settle_str: str) -> Optional[tuple]:
+    """(carry, tr_real, px_target) con los flujos del MEMO de pricing, o None
+    si para este bono no hay memo (el caller sigue por `calcula_total_return`).
+
+    Es la cuenta de `Bono.calcula_total_return` hecha una sola vez: los mismos
+    flujos, los mismos tiempos (ACT/365 a la fecha hábil de pago) y el mismo
+    redondeo a 6 decimales del porcentaje, así que da los MISMOS números. La
+    diferencia es el costo: el camino de siempre genera los cashflows dos veces
+    por bono (~4,4 ms) y éste los lee del memo que ya llenó la TIR de la fila
+    (~0,7 ms): un click de Escenario con el mercado movido rehacía todo (cache
+    vencido 319 ms; con memo 53) y Total Return de una curva ancha, 896 → 224
+    (medido 18/12). Los frames del memo son COMPARTIDOS: acá sólo se leen."""
+    import rentafija
+    from backend.services import pricing
+
+    if not pricing._flujos_de(obj, code, settle_str, True):
+        return None
+    terminal_dt = datetime.strptime(terminal_str, "%d/%m/%Y").date()
+    fs = obj.fecha_settlement
+    full = obj.cashflow_cpn_full
+    cobrados = (full["Fechas"] > fs) & (full["Fechas"] <= terminal_dt)
+    cupones = full.loc[cobrados, "Total"].sum()
+    cpn = obj.cashflow_cpn
+    cf_f = cpn[cpn["Fechas"] > terminal_dt]
+    tot_f = cf_f["Total"].to_numpy(dtype=np.float64)
+    t_f = rentafija._cf_yearfracs(cf_f["FechaPago"], terminal_dt)
+    cf_i = cpn[cpn["Fechas"] > fs]
+    tot_i = cf_i["Total"].to_numpy(dtype=np.float64)
+    t_i = rentafija._cf_yearfracs(cf_i["FechaPago"], fs)
+    p_ini = rentafija._pv_vec(tot_i, t_i, y0)
+    pf_carry = rentafija._pv_vec(tot_f, t_f, y0)
+    pf_real = rentafija._pv_vec(tot_f, t_f, y1)
+    # mismo redondeo que el camino de siempre: "{:.6%}" y de vuelta por _pct
+    carry = _pct("{:.6%}".format((pf_carry - p_ini + cupones) / p_ini))
+    tr_real = _pct("{:.6%}".format((pf_real - p_ini + cupones) / p_ini))
+    return carry, tr_real, float(pf_real)
+
+
+_SIN_MEMO = object()
+
+
+def _dur_a_fecha(code: str, y1: float, terminal_str: str) -> Any:
+    """Duration de Macaulay del bono con liquidación en la fecha objetivo y a
+    la tasa de salida: la MISMA de `compute_metrics(code, "tir", y1,
+    settle=terminal)` (mismos flujos del memo, misma función de duration) sin
+    armar el resto de las métricas, que acá no se usan. Era lo que quedaba de
+    costo en Total Return de una curva ancha (~1,8 ms por bono). `_SIN_MEMO` si
+    no hay memo o el bono no valúa a esa fecha: el caller hace el cálculo
+    completo (que dirá el motivo o dará lo mismo)."""
+    from backend.services import pricing
+
+    try:
+        obj = pricing._bond_obj_copy(code)
+        if obj is None:
+            return _SIN_MEMO
+        pricing.aplicar_fx_dlk(obj, code)
+        if not pricing._flujos_de(obj, code, terminal_str, True):
+            return _SIN_MEMO
+        return pricing._duration_desde_cashflows(obj, float(y1))
+    except Exception:  # noqa: BLE001
+        return _SIN_MEMO
+
+
 def _bond_tr_base(code: str, y0: float, y1: float, terminal_str: str, settle_str: str,
                   dur0: Optional[float], want_duration: bool = True,
                   tamar_path: Optional[tuple] = None, price: Optional[float] = None
@@ -224,12 +288,16 @@ def _bond_tr_base(code: str, y0: float, y1: float, terminal_str: str, settle_str
         except Exception:  # noqa: BLE001 — si el override falla, vale más la base normal
             y0_eff = float(y0)
     try:
-        # generate_cashflows se rearma en cada llamada → las dos son independientes.
-        carry_df = obj.calcula_total_return(y0_eff, y0_eff, terminal_str, settle_str)
-        real_df = obj.calcula_total_return(y0_eff, float(y1), terminal_str, settle_str)
-        carry = _pct(carry_df.loc["Total Return", "Total Return Valores"])
-        tr_real = _pct(real_df.loc["Total Return", "Total Return Valores"])
-        px_target = float(real_df.loc["Px final", "Total Return Valores"])
+        rapido = None if tamar_path else _tr_desde_memo(obj, code, y0_eff, float(y1), terminal_str, settle_str)
+        if rapido is not None:
+            carry, tr_real, px_target = rapido
+        else:
+            # generate_cashflows se rearma en cada llamada → las dos son independientes.
+            carry_df = obj.calcula_total_return(y0_eff, y0_eff, terminal_str, settle_str)
+            real_df = obj.calcula_total_return(y0_eff, float(y1), terminal_str, settle_str)
+            carry = _pct(carry_df.loc["Total Return", "Total Return Valores"])
+            tr_real = _pct(real_df.loc["Total Return", "Total Return Valores"])
+            px_target = float(real_df.loc["Px final", "Total Return Valores"])
     except Exception:  # noqa: BLE001
         return None
     # Finitud, no sólo NaN: si precio_inicial≈0 el TR sale ±inf y `inf != inf` es
@@ -244,8 +312,10 @@ def _bond_tr_base(code: str, y0: float, y1: float, terminal_str: str, settle_str
         try:
             from backend.services import bond_universe, pricing as pr
             dcode = code + "j" if bond_universe.get(code + "j") is not None else code
-            m = pr.compute_metrics(dcode, mode="tir", value=float(y1), settle=terminal_str, include_cashflows=False)
-            d = (m or {}).get("duration") if (m and not m.get("error")) else None
+            d = _dur_a_fecha(dcode, float(y1), terminal_str)
+            if d is _SIN_MEMO:                      # sin memo de flujos: el cálculo completo de siempre
+                m = pr.compute_metrics(dcode, mode="tir", value=float(y1), settle=terminal_str, include_cashflows=False)
+                d = (m or {}).get("duration") if (m and not m.get("error")) else None
             if d is not None and d == d:
                 dur_f = float(d)
         except Exception:  # noqa: BLE001

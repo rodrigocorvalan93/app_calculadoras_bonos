@@ -428,8 +428,10 @@ async def lifespan(app: FastAPI):
     # "permanente" que el GC NO re-escanea, así las colecciones gen-2 disparadas
     # por la basura por-request (miles de dicts al armar una tabla ancha) dejan
     # de pausar ~100 ms. GC sigue activo para los ciclos por-request. El cache de
-    # métricas todavía está vacío acá (el warmup corre después del yield), así
-    # que no congelamos entradas con TTL. Medido: p99 de Mercado 98 → 26 ms.
+    # métricas todavía está vacío acá (el warmup corre después del yield); las
+    # entradas con TTL se congelan después, en cada vuelta de `gc_fondo` (una
+    # entrada congelada que vence se libera igual, por conteo de referencias).
+    # Medido: p99 de Mercado 98 → 26 ms.
     try:
         gc.collect()
         gc.freeze()
@@ -438,8 +440,11 @@ async def lifespan(app: FastAPI):
         # gen-2 cada tanto que re-escaneaba el cache de métricas/snapshots
         # (alocados DESPUÉS del freeze) → p99 de 120-200 ms en los misses.
         # Medido en curves/table corp_hdmep: p99 130 → 31 ms, max 136 → 32.
-        # La basura cíclica que no se libera por refcount se junta en el
-        # gc.collect() periódico del saver de abajo (cada 5 min, en el pool).
+        # La basura cíclica que no se libera por refcount se junta en la
+        # colección periódica del saver de abajo (cada 5 min, en el pool), que
+        # vuelve a congelar después de recolectar (`gc_fondo`, 18/12): sin eso
+        # cada vuelta recorría todo lo alocado después de ESTE freeze (store,
+        # métricas, memo de flujos) con el GIL tomado: 46-142 ms sin atender.
         # Gen-0 en 10k (no 50k): A/B con el benchmark de septiembre 2026 —
         # 50k hacía cada colección gen-0 más pesada y les sumaba 1-3 ms de p95 a
         # las páginas (yas 6,2 → 4,7 · curves 8,5 → 7,1 · mercado 8,8 → 7,5 ·
@@ -455,14 +460,17 @@ async def lifespan(app: FastAPI):
 
     # Saver periódico del snapshot (crash-safe): cada 5 min vuelca el store a
     # disco en el threadpool (JSON ~1 MB, fuera del event loop). De paso, la
-    # colección completa del GC (válvula de los umbrales altos de arriba).
+    # colección del GC (válvula de los umbrales altos de arriba): recolecta y
+    # vuelve a congelar, con una completa por día fuera de rueda (`gc_fondo`).
+    from backend.services import gc_fondo
+
     async def _snapshot_saver() -> None:
         loop = asyncio.get_running_loop()
         while True:
             latido.marcar("store", store_persist.SAVE_EVERY_SECONDS)
             await asyncio.sleep(store_persist.SAVE_EVERY_SECONDS)
             try:
-                await loop.run_in_executor(None, gc.collect)
+                await loop.run_in_executor(None, gc_fondo.recolectar)
             except Exception:  # noqa: BLE001
                 pass
             try:

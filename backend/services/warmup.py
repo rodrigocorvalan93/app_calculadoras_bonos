@@ -182,7 +182,14 @@ def _warm_code(code: str, plazo: str, settle: Optional[str] = None) -> bool:
     if snap is None:
         return False
     if snap.last is not None:
+        # También el CIERRE: cada fila pide la TIR al cierre para el Δ yield
+        # (`_row_for_code`). Sin calentarla, la primera vista de una curva
+        # calculaba una TIR por bono adentro del pedido (corp. MEP: 169 TIR,
+        # 215 ms; Inicio: 70 TIR, 94 ms; medido 18/12) y, con el TTL de 1 h,
+        # volvían a vencer todas juntas. Cuesta un touch más por bono y barrido.
         prices = [snap.last, snap.bid, snap.offer]
+        if snap.close is not None and snap.close != snap.last:
+            prices.append(snap.close)
     elif snap.close is not None:
         prices = [snap.close]                 # fallback que usa la tabla (CL)
     else:

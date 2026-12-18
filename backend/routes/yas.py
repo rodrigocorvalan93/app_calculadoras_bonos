@@ -310,6 +310,8 @@ def _error_legible(metrics: dict, meta: dict) -> dict:
         return {**metrics, "error": (f"Falta el {aj}{cuando}: la serie del BCRA no llega hasta ahí. "
                                      f"Escribí el {aj} de la liquidación en «Valores para la valuación» "
                                      "para valuar igual.")}
+    if err.startswith("ValueError: La TNA no puede"):
+        return {**metrics, "error": err[len("ValueError: "):]}   # ya está en palabras
     return metrics
 
 

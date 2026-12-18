@@ -401,9 +401,12 @@
           if (r.ok) {
             const j = await r.json();
             // last_native = el último convertido al basis de la ficha (AL30 /
-            // GD30 en pesos ÷ FX); el last crudo queda de fallback.
-            last = (j && j.last_native !== undefined && j.last_native !== null) ? j.last_native
-                 : ((j && j.snapshot) ? j.snapshot.last : null);
+            // GD30 en pesos ÷ FX). Si el server lo manda vacío (especie en
+            // pesos sin tipo de cambio vivo) la celda queda VACÍA: el último
+            // crudo en pesos sobre una ficha en dólares daba TIR -100 % (18/12).
+            // El crudo sólo vale si la respuesta no trae el campo.
+            if (j && j.last_native !== undefined) last = j.last_native;
+            else last = (j && j.snapshot) ? j.snapshot.last : null;
             quote = (j && j.quote) || '';
           }
         } catch (e) { /* sin data → el usuario tipea */ }

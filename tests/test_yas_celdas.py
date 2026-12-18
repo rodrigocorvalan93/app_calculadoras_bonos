@@ -763,6 +763,11 @@ async def test_formulario_de_celdas_en_node(tmp_path) -> None:
     assert o["autofill_clean"]["pedidos"] == 1
     assert o["autofill_sin_precio"] == {"drv": "dirty", "valueRaw": "",
                                         "c": {k: "" for k in ("dirty", "clean", "paridad", "tir", "tna", "margen")}}
+    # sin tipo de cambio el server manda last_native vacío: el último crudo en
+    # pesos NO entra a la ficha en dólares (18/12); sin el campo, vale el crudo
+    assert o["autofill_sin_fx"] == {"drv": "dirty", "valueRaw": "",
+                                    "c": {k: "" for k in ("dirty", "clean", "paridad", "tir", "tna", "margen")}}
+    assert o["autofill_sin_campo"]["c"]["dirty"] == "96,5" and o["autofill_sin_campo"]["valueRaw"] == "96.5"
     assert o["fmt"] == ["70,6333", "100", "0,14", "82500"]
     # valor de valuación rechazado: queda el texto, sin «a mano», con el motivo, y sigue viajando
     rch = payloads["rechazado"]["val"]

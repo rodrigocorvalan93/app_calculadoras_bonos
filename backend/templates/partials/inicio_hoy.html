@@ -9,6 +9,7 @@
   </span>
   {% if hoy.feriado_hoy %}<span class="ih-item ih-warn">{{ icon("warning", 14) }} Feriado: {{ hoy.feriado_hoy }}</span>{% endif %}
   <span class="ih-item" title="A qué fecha liquida una operación de hoy">Liquida CI {{ hoy.liq_ci }} · 24 hs {{ hoy.liq_24 }}</span>
+  {% if hoy.sin_liquidacion %}<span class="ih-item ih-warn" title="Rueda sin liquidación del calendario de BYMA: las tasas de la app ya descuentan a la fecha en que de verdad se liquida">{{ icon("warning", 14) }} {{ hoy.sin_liquidacion }}</span>{% endif %}
   {% if hoy.prox_feriado %}
   <span class="ih-item" title="Próximo feriado entre semana del calendario argentino (el de rentafija)">
     Próximo feriado: {{ hoy.prox_feriado.dia }} {{ hoy.prox_feriado.fecha_fmt }} · {{ hoy.prox_feriado.nombre }}

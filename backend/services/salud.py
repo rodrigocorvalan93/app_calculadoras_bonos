@@ -176,14 +176,14 @@ def _cer_margen(hoy: Any = None) -> Optional[Dict[str, Any]]:
     cer = dict.get(inp, "CER")                 # sin `_ensure_loaded`
     if cer is None or not len(cer):
         return None
-    from dias_habiles import n_dias_laborales, siguiente_dia_habil_ar
+    from dias_habiles import liquidacion, n_dias_laborales, siguiente_dia_habil_ar
     from backend.locale_ar import hoy_ba
     ultimo = cer.index[-1]
     rueda = siguiente_dia_habil_ar(hoy or hoy_ba())      # hoy, o la próxima rueda
     tope = _CER_LAG_RUEDAS + 2
     for k in range(tope):
         dia = n_dias_laborales(rueda, k) if k else rueda
-        liq = n_dias_laborales(dia, 1)                    # liquidación 24 hs de esa rueda
+        liq = liquidacion(dia, 1)                         # liquidación 24 hs de esa rueda
         if n_dias_laborales(liq, -_CER_LAG_RUEDAS) > ultimo:
             return {"ultimo": ultimo, "margen": k, "corta": dia}
     return {"ultimo": ultimo, "margen": tope, "corta": None}

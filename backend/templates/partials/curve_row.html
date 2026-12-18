@@ -9,13 +9,13 @@
             </td>
             <td>{{ r.vencimiento | ar_date }}</td>
             <td>{{ r.moneda or "—" }}</td>
-            <td>{{ r.close | ar_num(2) }}</td>
-            <td class="c-last {{ r.last_cls }}">{{ r.last | ar_num(2) }}</td>
+            <td>{{ r.close | ar_px }}</td>
+            <td class="c-last {{ r.last_cls }}">{{ r.last | ar_px }}</td>
             <td>{% if r.range_pos is not none %}<div class="rango" title="Last en el {{ (r.range_pos*100)|round(0)|int }}% del rango del día"><i style="left:{{ (r.range_pos*100)|round(1) }}%"></i></div>{% else %}<span class="muted">·</span>{% endif %}</td>
             <td class="var-cell {{ r.var_pct | var_cls }}" style="--vw:{{ r.var_pct | var_w(2) }}%">{{ r.var_pct | ar_pct_pp(2) }}</td>
             <td class="c-dy">{{ r.delta_yield_bps | ar_num(1) }}</td>
-            <td class="{{ r.bid_cls }}">{{ r.bid | ar_num(2) }}</td>
-            <td class="{{ r.offer_cls }}">{{ r.offer | ar_num(2) }}</td>
+            <td class="{{ r.bid_cls }}">{{ r.bid | ar_px }}</td>
+            <td class="{{ r.offer_cls }}">{{ r.offer | ar_px }}</td>
             <td class="c-dur">{{ r.duration | ar_num(2) }}</td>
             <td class="c-tir{% if r.tir_directa %} tir-dir{% endif %}"{% if r.tir_directa %} title="TIR al precio de la pata, sin reconvertir por el canje"{% endif %}>{{ r.tirea | ar_pct(2) }}</td>
             <td class="c-tna">

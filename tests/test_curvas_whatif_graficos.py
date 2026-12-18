@@ -246,10 +246,12 @@ def test_tendencia_del_cuadro_es_barata_robusta_y_nunca_tira() -> None:
     for _ in range(200):
         cr._multi_tendencia(xs, ys)
     assert (time.perf_counter() - t0) / 200 < 0.005            # < 5 ms cada una (medido: ~0,1 ms)
-    # el endpoint no ajusta NSS: scipy no participa del camino por tick
+    # el endpoint no ajusta NSS: scipy no participa del camino por tick. El
+    # armado (puntos + tendencias + JSON de todas las curvas, 8-12 ms) va al
+    # pool de filas desde el 18/12: en el event loop frenaba a los demás pedidos.
     import inspect
     src = inspect.getsource(cr._graficos_multi.__wrapped__) + inspect.getsource(cr._multi_cerrar)
-    assert "nss_svc" not in src and "run_in_executor" not in src
+    assert "nss_svc" not in src and "run_in_executor(_row_pool, _armar)" in src
 
 
 @pytest.fixture()

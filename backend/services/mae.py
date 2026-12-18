@@ -161,17 +161,23 @@ def refresh() -> bool:
             parcial[clave] = filas           # las páginas que sí llegaron (o nada)
     ahora = time.time()
     with _lock:
+        # `cambio` = cambió la RENTA FIJA, que es lo único que usa el match por
+        # ticker y por lo tanto la versión `ts`. Hasta el 18/12 subía en cada
+        # refresh que respondía (cada 20 s, día y noche, con el mismo contenido)
+        # y con cauciones / repo: todas las filas de Mercado e Inicio se
+        # re-armaban y se re-renderizaban (tabla de Mercado 6 → 31 ms).
         cambio = False
         for clave, _ in _ENDPOINTS:
             if clave in nuevo:
+                if clave == "rentafija" and _snap[clave] != nuevo[clave]:
+                    cambio = True
                 _snap[clave] = nuevo[clave]
                 _ok_ts[clave] = ahora
-                cambio = True
             elif (ahora - _ok_ts.get(clave, 0.0)) >= _GRACIA_S and _snap[clave] != parcial[clave]:
                 # Pasó la gracia: el lote viejo no se muestra como vivo. Queda lo
                 # que haya llegado en este intento (las primeras páginas, o nada).
                 _snap[clave] = parcial[clave]
-                cambio = True
+                cambio = cambio or clave == "rentafija"
         if cambio:
             # Índice por ticker para el match cross-venue (renta fija).
             by_ticker: Dict[str, List[Dict[str, Any]]] = {}

@@ -6,6 +6,7 @@ import indices
 from dias_habiles import (
     convertir_a_date,
     days360,
+    liquidacion,
     n_dias_laborales,
     siguiente_dia_habil_ar,
     siguiente_dia_habil_us,
@@ -216,6 +217,41 @@ def uva_sin_publicar(fecha):
         return float(proy.loc[fecha, 'UVA'])
     return uva.loc[fecha]['UVA']
 
+
+
+def _raiz_por_biseccion(vp, iteraciones=200):
+    """Raíz de `vp(r)` en (-1, ∞) por bisección sobre log(1+r), o None si no
+    hay cambio de signo. `vp` es el valor presente neto de los flujos menos el
+    precio: +∞ cuando r → -1 y decreciente en r con flujos positivos. Sólo la
+    usa `calcula_tirea` cuando Newton no llegó a una raíz."""
+    import math as _m
+
+    def f(x):
+        v = vp(_m.expm1(x))
+        return v if v == v else None          # NaN → None; +inf cuenta como positivo
+
+    lo, hi = _m.log(1e-12), _m.log(2.0)
+    f_lo = f(lo)
+    if f_lo is None or f_lo <= 0.0:
+        return None
+    f_hi = f(hi)
+    while f_hi is not None and f_hi > 0.0 and hi < 40.0:
+        hi += 2.0
+        f_hi = f(hi)
+    if f_hi is None or f_hi > 0.0:
+        return None
+    for _ in range(iteraciones):
+        mid = 0.5 * (lo + hi)
+        f_mid = f(mid)
+        if f_mid is None:
+            return None
+        if f_mid > 0.0:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < 1e-14:
+            break
+    return _m.expm1(0.5 * (lo + hi))
 
 class Bono:
     def __init__(self, data):
@@ -551,7 +587,9 @@ class Bono:
         los flujos de caja filtrados desde la fecha de liquidación.
         '''
         if settlement_date is None:
-            settlement_date = n_dias_laborales(hoy_ar(), self.plazo_habitual_liquidacion)
+            # `liquidacion` = n_dias_laborales salvo alrededor de una rueda sin
+            # liquidación (24/12: lo del 23 liquida el 28), ver dias_habiles.
+            settlement_date = liquidacion(hoy_ar(), self.plazo_habitual_liquidacion)
         else:
             settlement_date = datetime.strptime(settlement_date, '%d/%m/%Y').date()
 
@@ -795,7 +833,12 @@ class Bono:
         ajuste_aplicable_corrido = self.numero_ajuste_sobre_capital[_idx_sig]
 
         # Calcular los intereses corridos
-        intereses_corridos = interes_aplicable_corrido * (dias_transcurridos / dias_entre_cpn_total) * ajuste_aplicable_corrido * self.factor_capitalizacion / self.valor_nominal  # dias pasados/dias año
+        # `numero_ajuste_sobre_capital` YA trae el factor de capitalización (ver
+        # generate_cashflows). Hasta el 18/12 se multiplicaba otra vez acá y se
+        # dividía al armar el valor técnico: el valor técnico salía bien pero
+        # los corridos quedaban inflados por el factor (DICP ×1,27, CUAP ×1,39),
+        # y con ellos el precio clean y el interés / principal del ticket.
+        intereses_corridos = interes_aplicable_corrido * (dias_transcurridos / dias_entre_cpn_total) * ajuste_aplicable_corrido / self.valor_nominal  # dias pasados/dias año
 
         self.intereses_corridos = intereses_corridos
         self.dias_corridos = dias_transcurridos
@@ -803,7 +846,7 @@ class Bono:
         self.ultimo_cupon = fecha_ultimo_cpn
         self.proximo_cupon = fecha_siguiente_cpn
         self._ajuste_aplicable_corrido = ajuste_aplicable_corrido
-        self.valor_tecnico = self.valor_residual * (self._ajuste_aplicable_corrido) / self.valor_nominal + self.intereses_corridos / self.factor_capitalizacion
+        self.valor_tecnico = self.valor_residual * (self._ajuste_aplicable_corrido) / self.valor_nominal + self.intereses_corridos
 
 
         return intereses_corridos
@@ -945,6 +988,19 @@ class Bono:
                 break
 
             tasa_actual = tasa_nueva
+
+        # Red de seguridad (18/12). El corte de arriba es por tamaño del PASO, y
+        # cerca de -100 % el paso de Newton es ≈ (1+r)/t: con las semillas de
+        # paridad ≥ 1,8 (-99,9 % o más abajo) el primer paso ya es < 1e-4 y el
+        # loop "convergía" en la semilla. Un bono largo de cupón alto a paridad
+        # 1,9 mostraba -99,99 % con la raíz real en +6,9 %. Si lo que quedó no
+        # es raíz, se busca por bisección; en una convergencia normal el
+        # residuo es ~1e-8 del precio y esto no corre (mismo resultado, bit a bit).
+        vp_fin, _d = vp_y_derivada(tasa_actual)
+        if not np.isfinite(vp_fin) or abs(vp_fin) > 1e-4 * abs(self.precio):
+            raiz = _raiz_por_biseccion(lambda r: vp_y_derivada(r)[0])
+            if raiz is not None:
+                tasa_actual = raiz
 
         # Defensivo: si por cualquier razón tasa_actual fuese complejo, quedarse con la parte real.
         self.tirea = float(np.real(tasa_actual))
@@ -1682,7 +1738,7 @@ class Bono:
         - tabla comparando bonos
         """
         if settlement_date is None:
-            settlement_date_dt = n_dias_laborales(hoy_ar(), bono2.plazo_habitual_liquidacion)
+            settlement_date_dt = liquidacion(hoy_ar(), bono2.plazo_habitual_liquidacion)
         else:
             settlement_date_dt = datetime.strptime(settlement_date, '%d/%m/%Y').date()
 

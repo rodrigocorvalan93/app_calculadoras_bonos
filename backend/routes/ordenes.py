@@ -99,7 +99,8 @@ def _theo_ref(code: str) -> Optional[float]:
         # (× MEP o CCL), con el canje para la otra pata dólar. Sin FX no hay
         # referencia (el ticket pide confirmación), nunca una en otra moneda.
         lg = patas.leg_de(code)
-        m = pricing.compute_metrics(lg.calc if lg else code, "tir", 10.0)
+        m = pricing.compute_metrics(lg.calc if lg else code, "tir", 10.0,
+                                    settle=pricing.settlement_date_str("24hs"))
         vt = (m or {}).get("valor_tecnico")
         if vt is None or not (vt == vt and vt > 0):
             return None

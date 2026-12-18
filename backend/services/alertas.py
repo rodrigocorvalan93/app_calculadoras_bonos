@@ -199,7 +199,9 @@ def current_value(code: str, metric: str) -> Optional[float]:
     calc, px = lg.calc, patas.precio_ficha(lg, px, "24hs")
     if px is None:
         return None
-    m = pricing.metrics_for_market_price(calc, px)
+    # Liquidación 24 hs explícita (la de Curvas): sin fecha, rentafija usa el
+    # plazo habitual de la FICHA y una cargada en t + 2 daba otra TIR (18/12).
+    m = pricing.metrics_for_market_price(calc, px, pricing.settlement_date_str("24hs"))
     t = (m or {}).get("tirea")
     try:
         t = float(t)

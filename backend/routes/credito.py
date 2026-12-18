@@ -64,10 +64,11 @@ async def creditos_detail(request: Request, ticker: str = "") -> HTMLResponse:
     # async bloquearía el event loop por click de emisor; al pool como el resto.
     def _build_bonds() -> List[Dict[str, Any]]:
         out: List[Dict[str, Any]] = []
+        settle = pricing.settlement_date_str("24hs")     # la misma de Curvas (comparte su cache)
         for bc in d.get("bonds", []):
             snap = store.get(syms.md_symbol(bc, "24hs"))
             last = snap.last if snap else None
-            m = pricing.metrics_for_market_price(bc, last) if last is not None else None
+            m = pricing.metrics_for_market_price(bc, last, settle) if last is not None else None
             out.append({
                 "code": bc, "last": last,
                 "tirea": (m or {}).get("tirea"), "tna": (m or {}).get("tna"),

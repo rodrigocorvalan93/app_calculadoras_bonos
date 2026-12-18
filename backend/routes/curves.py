@@ -259,6 +259,16 @@ def _convierte(leg_basis: str, native: str, directo: bool) -> bool:
     return not (directo and leg_basis in _LEG_SUFFIX)
 
 
+def _px_convertido(px, leg_basis, native, fx):
+    """Precio de una pata llevado al dólar de la ficha, a 2 decimales. El
+    resultado hereda el ruido del FX implícito (que cambia cada pocos segundos
+    y no es mejor que 1e-4), así que más decimales no son más precisión: sólo
+    harían recalcular la TIR de toda la curva con cada movimiento del CCL / MEP.
+    Un precio que NO se convierte llega exacto a `metrics_for_market_price`."""
+    p = fx_svc.normalize_price(px, leg_basis, native, fx)
+    return round(p, 2) if p is not None else None
+
+
 def _depth_frac(levels):
     """Fracción del acumulado por nivel (vs el total de la punta) → degradé
     de profundidad estilo DOM en el book. O(niveles)≤5, costo ~ns."""
@@ -373,14 +383,19 @@ def _row_for_code(code: str, plazo: str, leg: str = "native", fx=None, book: boo
     # `calc` es DIRTY y esto no corre.
     a_clean = bool(leg_basis) and str((pricing.bond_meta(calc) or {}).get("quote_price_cnv") or "").upper() == "CLEAN"
 
-    def cp(px):
+    def cp(px, exacto=True):
         if px is None:
             return None
         if convierte:
-            px = fx_svc.normalize_price(px, leg_basis, native, fx)
+            px = (fx_svc.normalize_price if exacto else _px_convertido)(px, leg_basis, native, fx)
         if a_clean and px is not None:
             px = pricing.dirty_a_cotizacion(calc, px, settle)
         return px
+
+    def cm(px):
+        """El precio que entra a la MÉTRICA: el de `cp`, con lo convertido por
+        FX a 2 decimales (ver `_px_convertido`). `px_calc` sigue exacto."""
+        return cp(px, False)
 
     # Precio de referencia: last (LA) si operó hoy; si no, cierre previo (CL).
     if last is not None:
@@ -390,7 +405,7 @@ def _row_for_code(code: str, plazo: str, leg: str = "native", fx=None, book: boo
     else:
         ref_px, price_source, price_date = None, None, None
 
-    m = (pricing.metrics_for_market_price(calc, cp(ref_px), settle) or {}) if ref_px is not None else {}
+    m = (pricing.metrics_for_market_price(calc, cm(ref_px), settle) or {}) if ref_px is not None else {}
 
     # VWAP = efectivo / nominales * 100 (misma escala que el precio cotizado).
     vwap = None
@@ -412,8 +427,8 @@ def _row_for_code(code: str, plazo: str, leg: str = "native", fx=None, book: boo
     # Δ yield (bps) = TIREA(last) − TIREA(close).
     delta_yield_bps = None
     if last is not None and close is not None and last != close:
-        ty_last = m.get("tirea") if price_source == "LA" else _tirea_at(calc, cp(last), settle)
-        ty_close = _tirea_at(calc, cp(close), settle)
+        ty_last = m.get("tirea") if price_source == "LA" else _tirea_at(calc, cm(last), settle)
+        ty_close = _tirea_at(calc, cm(close), settle)
         if ty_last is not None and ty_close is not None and ty_last == ty_last and ty_close == ty_close:
             delta_yield_bps = (ty_last - ty_close) * 10000.0
 
@@ -497,12 +512,12 @@ def _row_for_code(code: str, plazo: str, leg: str = "native", fx=None, book: boo
         }
     )
     if book:
-        row["tirea_bid"], row["margen_bid"] = _tirea_margen_at(calc, cp(bid), settle)
-        row["tirea_offer"], row["margen_offer"] = _tirea_margen_at(calc, cp(offer), settle)
+        row["tirea_bid"], row["margen_bid"] = _tirea_margen_at(calc, cm(bid), settle)
+        row["tirea_offer"], row["margen_offer"] = _tirea_margen_at(calc, cm(offer), settle)
         if price_source == "LA":
             row["tirea_last"], row["margen_last"] = m.get("tirea"), m.get("margen_tna")
         else:
-            row["tirea_last"], row["margen_last"] = _tirea_margen_at(calc, cp(last), settle)
+            row["tirea_last"], row["margen_last"] = _tirea_margen_at(calc, cm(last), settle)
         # tirea_low/high/close son sólo para el panel del libro (un bono), NO
         # para cada fila de la tabla — se calculan en la route /mercado/book.
         # Cross-venue MAE (OTC): último/volumen del mismo bono en MAE (cache).
@@ -532,7 +547,7 @@ def _row_for_code(code: str, plazo: str, leg: str = "native", fx=None, book: boo
                 "price_source": "MAE", "src": "MAE", "last_cls": _px_cls(mlast, mclose),
             })
             if book:
-                row["tirea_last"], row["margen_last"] = _tirea_margen_at(calc, cp(mlast), settle)
+                row["tirea_last"], row["margen_last"] = _tirea_margen_at(calc, cm(mlast), settle)
                 row["tirea_bid"] = row["tirea_offer"] = None
                 row["margen_bid"] = row["margen_offer"] = None
         else:
@@ -779,7 +794,7 @@ def _whatif_uno(code: str, plazo: str, leg: str, px: float, settle: str | None, 
     calc = pricing.native_dollar_code(code) or code
     p = px
     if _convierte(leg_basis, native, _leg_modo(leg)[1]):     # misma regla que la fila
-        p = fx_svc.normalize_price(px, leg_basis, native, fx or fx_svc.get_fx(plazo))
+        p = _px_convertido(px, leg_basis, native, fx or fx_svc.get_fx(plazo))
         if p is None:
             return {"error": "sin FX para convertir el precio"}
     if leg_basis and str((pricing.bond_meta(calc) or {}).get("quote_price_cnv") or "").upper() == "CLEAN":
@@ -1459,16 +1474,19 @@ async def book_context(request: Request, code: str, plazo: str = "24hs", leg: st
     settle = pricing.settlement_date_str(plazo)   # CI = hoy, 24hs = t+1 (fecha BA)
     a_clean = bool(leg_basis) and str((pricing.bond_meta(calc) or {}).get("quote_price_cnv") or "").upper() == "CLEAN"
 
-    def cp(px):
+    def cp(px, exacto=True):
         # Mismo criterio que _row_for_code: convertir SIEMPRE que el basis de la
         # leg difiera del nativo (ARS y también el cruce MEP↔cable, × canje).
         if px is None:
             return None
         if convierte:
-            px = fx_svc.normalize_price(px, leg_basis, native, fx)
+            px = (fx_svc.normalize_price if exacto else _px_convertido)(px, leg_basis, native, fx)
         if a_clean and px is not None:
             px = pricing.dirty_a_cotizacion(calc, px, settle)
         return px
+
+    def cm(px):                      # para la métrica: lo convertido por FX, a 2 decimales
+        return cp(px, False)
 
     def with_yield(levels):
         out = []
@@ -1476,7 +1494,7 @@ async def book_context(request: Request, code: str, plazo: str = "24hs", leg: st
         for lvl in (levels or []):
             px, sz = lvl.get("price"), lvl.get("size")
             cum += (sz or 0.0)
-            pxn = cp(px)
+            pxn = cm(px)
             m = (pricing.metrics_for_market_price(calc, pxn, settle) or {}) if pxn is not None else {}
             out.append({"price": px, "size": sz, "cum": cum, "tirea": m.get("tirea"),
                         "tem": m.get("tem"), "tna": m.get("tna"), "margen": m.get("margen_tna"),
@@ -1496,9 +1514,9 @@ async def book_context(request: Request, code: str, plazo: str = "24hs", leg: st
     def _build_book():
         r = _row_for_code(code, plazo, leg, fx, book=True, fuente=fuente, settle=settle)   # fila (BYMA o MAE)
         if r:  # TIR de mín/máx/cierre — sólo para este bono; sobre la fuente activa
-            r["tirea_low"] = _tirea_at(calc, cp(r.get("low")), settle)
-            r["tirea_high"] = _tirea_at(calc, cp(r.get("high")), settle)
-            r["tirea_close"] = _tirea_at(calc, cp(r.get("close")), settle)
+            r["tirea_low"] = _tirea_at(calc, cm(r.get("low")), settle)
+            r["tirea_high"] = _tirea_at(calc, cm(r.get("high")), settle)
+            r["tirea_close"] = _tirea_at(calc, cm(r.get("close")), settle)
         bids = _depth_frac(with_yield(snap.bids if snap else None))
         offers = _depth_frac(with_yield(snap.offers if snap else None))
         return r, bids, offers
@@ -2695,16 +2713,27 @@ def _multi_cerrar(curvas: list) -> None:
 async def _graficos_multi(request: Request, plazo: str, metric: str, only_quoting: bool,
                           dminv, dmaxv, excl: set) -> JSONResponse:
     table = curves.build_curve_codes()
-    curvas: list = []
+    filas: list = []
     for c in curves.list_curves():
         if not table.get(c.key):
             continue
         rows, _m = await _rows_for(c.key, plazo, only_quoting, "native")
-        cv = _multi_curva(c, rows, metric, dminv, dmaxv, excl)
-        if cv is not None:
-            curvas.append(cv)
-    _multi_cerrar(curvas)                  # ~1 ms para todas: no vale un salto al pool
-    return JSONResponse({"metric": metric, "ylabel": _metric_label(metric), "curvas": curvas})
+        filas.append((c, rows))
+
+    def _armar() -> JSONResponse:
+        # Puntos, tendencia y JSON de las ~19 curvas: 8-12 ms seguidos. En el
+        # event loop frenaban a todos los demás pedidos (medido 18/12: el "~1
+        # ms" del comentario anterior eran 4-5,5 sólo de tendencias); en el
+        # pool la respuesta tarda lo mismo y el loop queda libre.
+        curvas: list = []
+        for c, rows in filas:
+            cv = _multi_curva(c, rows, metric, dminv, dmaxv, excl)
+            if cv is not None:
+                curvas.append(cv)
+        _multi_cerrar(curvas)
+        return JSONResponse({"metric": metric, "ylabel": _metric_label(metric), "curvas": curvas})
+
+    return await asyncio.get_running_loop().run_in_executor(_row_pool, _armar)
 
 
 @graficos_router.get("/graficos/multi")

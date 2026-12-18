@@ -2149,10 +2149,11 @@ def _habil_anterior(d: date, excluir: Optional[set] = None) -> date:
 
 
 def _settle_24hs(dia: date) -> str:
-    """Liquidación 24hs de la rueda `dia`: el hábil siguiente (DD/MM/AAAA),
-    igual que `pricing.settlement_date_str("24hs")` evaluada ese día."""
-    import rentafija
-    return rentafija.n_dias_laborales(dia, 1).strftime("%d/%m/%Y")
+    """Liquidación 24hs de la rueda `dia`: el hábil siguiente en que se
+    liquida (DD/MM/AAAA), igual que `pricing.settlement_date_str("24hs")`
+    evaluada ese día."""
+    import dias_habiles
+    return dias_habiles.liquidacion(dia, 1).strftime("%d/%m/%Y")
 
 
 def huecos_base(fechas: Optional[set] = None, sin_rueda: Optional[set] = None,

@@ -166,7 +166,7 @@ def test_warm_market_price_toca_el_hit_y_computa_el_miss() -> None:
     k = pricing._market_key(code, 97.123, settle)
     assert k is not None
     key, kind, bucket = k
-    assert bucket == 97.12
+    assert bucket == 97.123            # el precio entra exacto (4 decimales), no a 2
     cache = pricing._curve_metrics_cache_idx if kind else pricing._curve_metrics_cache
     cache.invalidate(key)
     assert pricing.warm_market_price(code, 97.123, settle) is True      # miss → computó

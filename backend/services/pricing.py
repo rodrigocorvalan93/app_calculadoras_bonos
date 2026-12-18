@@ -42,7 +42,7 @@ import math
 import threading
 from collections import defaultdict
 from datetime import date, datetime
-from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -225,13 +225,15 @@ def settlement_date_str(plazo: str) -> Optional[str]:
     fechas de liquidación DISTINTAS → descomposición carry/compresión
     internamente inconsistente. Ahora 24hs es t+1 para todos, igual que opera
     BYMA. Plazos desconocidos siguen devolviendo None (default de la ficha)."""
-    import rentafija
+    import dias_habiles
 
+    # `liquidacion` y no `n_dias_laborales`: en una rueda sin liquidación (24/12)
+    # nada liquida ese día, y el 24 hs de la rueda anterior tampoco (18/12).
     p = str(plazo).upper()
     if p == "CI":
-        return rentafija.n_dias_laborales(hoy_ba(), 0).strftime("%d/%m/%Y")
+        return dias_habiles.liquidacion(hoy_ba(), 0).strftime("%d/%m/%Y")
     if p == "24HS":
-        return rentafija.n_dias_laborales(hoy_ba(), 1).strftime("%d/%m/%Y")
+        return dias_habiles.liquidacion(hoy_ba(), 1).strftime("%d/%m/%Y")
     return None
 
 
@@ -724,6 +726,12 @@ def tna_bajo_conv_1816(obj, tirea: float, conv: Optional[str]) -> float:
     return ((1.0 + tirea) ** (freq / base) - 1.0) * (base / freq)
 
 
+def _tna_fuera_de_rango(periodos: float) -> str:
+    from backend.locale_ar import fmt_num
+    return ("La TNA no puede ser menor o igual a -" + fmt_num(periodos * 100.0, 2)
+            + " % con esta convención: no hay TIREA que la represente.")
+
+
 def tirea_from_tna(
     obj,
     tna: float,
@@ -734,11 +742,22 @@ def tirea_from_tna(
     if not np.isfinite(tna):
         return float("nan")
     _label, freq, base, formula = tna_convention(obj, freq_override, base_override)
+    # Una TNA por debajo de −(períodos por año) × 100 % deja el factor por
+    # período en cero o negativo: no existe TIREA para eso. Antes el cuadrado de
+    # un factor negativo daba una TIREA POSITIVA (180/360 con TNA −500 %:
+    # (1 − 2,5)² − 1 = +125 %) y la pantalla mostraba un precio (18/12).
     if formula == "cap32":
+        if tna * (32.0 / 365.0) + 1.0 <= 0:
+            raise ValueError(_tna_fuera_de_rango(365.0 / 32.0))
         return (tna * (32.0 / 365.0) + 1.0) ** (365.0 / 32.0) - 1.0
     if freq and base:
         try:
-            return (1.0 + tna / (base / freq)) ** (base / freq) - 1.0
+            m = base / freq
+            if 1.0 + tna / m <= 0:
+                raise ValueError(_tna_fuera_de_rango(m))
+            return (1.0 + tna / m) ** m - 1.0
+        except ValueError:
+            raise
         except Exception:  # noqa: BLE001
             return float("nan")
     # Fall back to rentafija convention if we can't pin freq/base.
@@ -1441,7 +1460,7 @@ def compute_metrics(
 from backend.cache import LockedTTLCache  # noqa: E402  (avoid top circular)
 
 # Curve rows poll ~1×/s (md-update). La key ya identifica TODO lo que mueve la
-# TIR a un precio dado: el bono, el bucket de precio (2 decimales), el settle y
+# TIR a un precio dado: el bono, el precio (a 4 decimales, ver `_market_key`), el settle y
 # el fingerprint del índice (A3500/CER/UVA) — más el día (ordinal), que captura
 # el rollover de fecha (cambia días_corridos / settlement cuando el proceso cruza
 # medianoche). Como la key es exacta, el TTL puede ser LARGO sin servir números
@@ -1530,7 +1549,14 @@ def _market_key(code: str, last_price_pct: Any, settle: Optional[str]):
     # tiene que ser alto. Solo filtramos no-positivos y valores absurdos.
     if not (v > 0 and v < 10_000_000):
         return None
-    bucket = round(v, 2)
+    # El precio entra a 4 decimales (18/12): con 2, una LECAP a 118,945 se
+    # valuaba a 118,94 / 118,95 y la TIR de Curvas / Mercado / histórico quedaba
+    # hasta ±6 bps corrida en una letra a un mes (±65 en una ON por vencer),
+    # distinta de la de YAS para el mismo precio. Un precio del feed viene en su
+    # tick, así que no hay más claves que antes; un precio CONVERTIDO por FX lo
+    # redondea a 2 quien lo convierte (`curves._px_convertido`) para que un
+    # movimiento del CCL / MEP en el cuarto decimal no recalcule toda la curva.
+    bucket = round(v, 4)
     # La key incluye el valor del índice (DLK/CER/UVA/floater → un cambio del
     # A3500/CER/UVA/benchmark la invalida) y el día ordinal BA (rollover de fecha
     # con settle=None → recomputa con el settlement del día nuevo, no el de ayer).
@@ -1705,6 +1731,7 @@ def metrics_for_market_price(
 
 
 _CENTAVO = Decimal("0.01")
+_MEDIO_CENTAVO = Decimal("0.005")
 
 
 def _dec(x: Any, nd: int = 12) -> Optional[Decimal]:
@@ -1742,8 +1769,9 @@ def ticket_rows(metrics: Dict[str, Any], nominales: float = 1_000_000.0,
     arriba): con floats, 50 VN a 70,63 daban 35,31 y son 35,32.
 
     `importe` (monto a gastar): el VN pasa a ser el mayor ENTERO de nominales
-    que entra en ese importe; `importe_objetivo` y `resto` (lo que sobra)
-    acompañan el resultado. Sin precio válido, todo NaN como siempre."""
+    cuyo monto AL CENTAVO entra en ese importe; `importe_objetivo` y `resto`
+    (lo que sobra, nunca negativo) acompañan el resultado. Sin precio válido,
+    todo NaN como siempre."""
     nan = float("nan")
     precio = _dec(metrics.get("precio", nan))
     ic = _dec(metrics.get("intereses_corridos", nan))
@@ -1753,13 +1781,22 @@ def ticket_rows(metrics: Dict[str, Any], nominales: float = 1_000_000.0,
     if importe is not None:
         obj_imp = _dec(importe, 2)
         if obj_imp is not None and precio is not None and precio > 0:
+            # El mayor entero cuyo monto REDONDEADO al centavo entra en el
+            # importe: VN × precio < importe + medio centavo. Con el piso de
+            # importe ÷ precio (hasta el 18/12), tipear como importe el monto que
+            # la pantalla acababa de mostrar para N nominales (N × precio =
+            # X,004 se muestra X,00) devolvía N − 1.
             try:
-                vn = (obj_imp / precio).to_integral_value(rounding=ROUND_FLOOR)
+                tope = (obj_imp + _MEDIO_CENTAVO) / precio
+                vn = tope.to_integral_value(rounding=ROUND_CEILING) - 1
+                if vn < 0:
+                    vn = Decimal(0)
+                m_vn = _centavos(vn * precio)
+                if m_vn is not None and m_vn > obj_imp and vn > 0:
+                    vn = vn - 1                # por si el cociente se redondeó
             except ArithmeticError:            # importe fuera de escala
                 out["vn_ticket"] = nan
                 return out
-            if vn < 0:
-                vn = Decimal(0)
             out["vn_ticket"] = float(vn)
             out["importe_objetivo"] = float(obj_imp)
         else:
@@ -1887,19 +1924,42 @@ def tr_puntual(
     } for f, i, am, a, t in zip(rows["Fechas"], rows["Intereses"], rows["Amortización"],
                                 rows["Ajuste"], rows["Total"])]
 
-    dias = (terminal_dt - obj.fecha_settlement).days
-    tr = (pnl_cap + cobrado) / px_ini
-    tea = (1.0 + tr) ** (365.0 / dias) - 1.0 if dias > 0 and tr > -1.0 else float("nan")
-    tna = tr * 365.0 / dias if dias > 0 else float("nan")
+    dias_salida = (terminal_dt - obj.fecha_settlement).days
     venc = getattr(obj, "vencimiento", None)
     if isinstance(venc, datetime):                  # Timestamp/datetime → date
         venc = venc.date()
     a_vencimiento = bool(isinstance(venc, date) and terminal_dt >= venc)
+    # A vencimiento el período termina cuando ENTRA el último pago (su fecha
+    # hábil, la misma a la que descuenta la TIR), no en la fecha de salida que
+    # se eligió: con la salida a 90 días y una letra que vence en 60, la TEA se
+    # anualizaba sobre 90 (S16F7: 20,93 % contra el 35 % de su TIR; 18/12).
+    dias = dias_salida
+    ultimo_pago = None
+    if a_vencimiento and len(rows):
+        col = "FechaPago" if "FechaPago" in rows.columns else "Fechas"
+        ultimo_pago = max(rows[col])
+        if isinstance(ultimo_pago, datetime):
+            ultimo_pago = ultimo_pago.date()
+        d_pago = (ultimo_pago - obj.fecha_settlement).days
+        if d_pago > 0:
+            dias = d_pago
+    tr = (pnl_cap + cobrado) / px_ini
+    tea = (1.0 + tr) ** (365.0 / dias) - 1.0 if dias > 0 and tr > -1.0 else float("nan")
+    tna = tr * 365.0 / dias if dias > 0 else float("nan")
+    # CER / UVA / dólar linked a secas: precio de salida y cobros van al índice
+    # de HOY, así que el resultado es en términos del índice (real / en dólar
+    # oficial), sin lo que ajuste durante el período. Las patas PROYECTADO sí lo
+    # llevan (sus flujos ya vienen con el índice proyectado). La pantalla lo dice.
+    aj = str(getattr(obj, "ajuste_sobre_capital", "") or "").upper()
+    sin_ajuste = next((k for k in ("CER", "UVA", "A3500") if k in aj), None) if "PROY" not in aj else None
 
     out.update({
+        "sin_ajuste": sin_ajuste,
         "fecha_entrada": obj.fecha_settlement.strftime("%d/%m/%Y"),
         "fecha_salida": canonical_salida,
         "dias": dias,
+        "dias_salida": dias_salida,
+        "ultimo_pago": ultimo_pago.strftime("%d/%m/%Y") if ultimo_pago is not None else None,
         "tir_entrada": float(tir_ini),
         "tir_salida": tir_fin,
         "salida_flat": salida_flat,
