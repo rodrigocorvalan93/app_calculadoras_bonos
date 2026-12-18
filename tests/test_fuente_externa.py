@@ -387,3 +387,33 @@ def test_la_version_del_snapshot_sube_aunque_el_reloj_no_avance(limpio, monkeypa
     assert mae.refresh() is True
     v2 = mae.snapshot_ts()
     assert v2 > v1 and mae.tickers() == ["GD30"]
+
+
+def test_la_version_del_snapshot_no_sube_si_la_renta_fija_no_cambio(limpio, monkeypatch) -> None:
+    """La versión keyea las filas de Mercado / Inicio (match por ticker). Subía
+    en CADA refresh que respondía, con el mismo contenido (cada 20 s, día y
+    noche) y también por cauciones / repo: todas las filas se re-armaban."""
+    rf = [{"ticker": "AL30", "precioUltimo": 80.0}]
+    ca = [{"plazo": "001", "moneda": "$", "ultimaTasa": 30.0}]
+    _mae_responde(monkeypatch, {"rentafija": rf, "cauciones": ca, "repo": []})
+    assert mae.refresh() is True
+    v1 = mae.snapshot_ts()
+    assert v1 > 0
+    for _ in range(4):                                      # mismo contenido: misma versión
+        _mae_responde(monkeypatch, {"rentafija": [dict(r) for r in rf], "cauciones": [dict(c) for c in ca], "repo": []})
+        assert mae.refresh() is True
+        assert mae.snapshot_ts() == v1
+    # cambia sólo la caución: el dato nuevo está, la versión de renta fija no se mueve
+    ca2 = [{"plazo": "001", "moneda": "$", "ultimaTasa": 31.5}]
+    _mae_responde(monkeypatch, {"rentafija": rf, "cauciones": ca2, "repo": [{"plazo": "001"}]})
+    assert mae.refresh() is True
+    assert mae.snapshot_ts() == v1 and mae.status()["n_cauciones"] == 1 and mae.status()["n_repo"] == 1
+    with mae._lock:
+        assert mae._snap["cauciones"] == ca2
+    assert mae.status()["fresh"] is True
+    # cambia un precio de renta fija: sube y el índice por ticker es el nuevo
+    _mae_responde(monkeypatch, {"rentafija": [{"ticker": "AL30", "precioUltimo": 80.5}], "cauciones": ca2, "repo": []})
+    assert mae.refresh() is True
+    assert mae.snapshot_ts() > v1
+    with mae._lock:
+        assert mae._snap["by_ticker"]["AL30"][0]["precioUltimo"] == 80.5

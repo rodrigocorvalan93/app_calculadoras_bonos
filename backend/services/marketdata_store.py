@@ -227,11 +227,13 @@ class MarketDataStore:
                         snap.close_ts = str(ts)
 
             snap.updated_at = now
-            self._data[symbol] = snap
             self._updates += 1
             # seq por símbolo: los paneles por filas piden "lo que cambió desde
-            # la seq S" y esto responde en O(filas) sin diffear nada.
+            # la seq S" y esto responde en O(filas) sin diffear nada. Se pone
+            # ANTES de publicar: un snapshot publicado no se vuelve a tocar
+            # (get() lo entrega sin lock y to_persist lo lee fuera del lock).
             snap.seq = self._updates
+            self._data[symbol] = snap
             self._last_update_at = now
             return snap
 
@@ -274,12 +276,14 @@ class MarketDataStore:
         """Estado serializable de todos los snapshots (sin vwap, que es
         derivado). Para volcar a disco y reponer al próximo boot.
 
-        El lock se sostiene sólo para la copia SHALLOW (~µs): el asdict
-        recursivo de ~1000 dataclasses corre fuera — antes retenía el lock
-        global del store varios ms cada 5 min, frenando los ticks del WS y
-        los store.get()/seq() del hot path en esa ventana."""
+        El lock se sostiene sólo para listar las referencias (~0,1 ms con
+        2.000 símbolos): los snapshots son copy-on-write (`update_from_md`
+        publica uno NUEVO y no vuelve a tocar el publicado), así que se leen
+        fuera del lock sin copiarlos. Con un `copy.copy` por símbolo el lock
+        global del store quedaba tomado ~3 ms cada 5 min (medido 18/12),
+        frenando los ticks del WS y los store.get()/seq() del camino en vivo."""
         with self._lock:
-            items = [(sym, copy.copy(snap)) for sym, snap in self._data.items()]
+            items = list(self._data.items())
         # `vars()` plano, no `asdict`: los campos son escalares salvo las
         # listas de niveles del libro, que `update_from_md` reemplaza enteras
         # (nunca muta en el lugar) — el JSON que sale es el mismo y el

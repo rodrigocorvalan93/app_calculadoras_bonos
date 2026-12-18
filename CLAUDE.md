@@ -3104,6 +3104,190 @@ conoce CER / UVA hasta el 6 del mes siguiente), lo exacto es pedirlas en
 a api.bcra.gob.ar. Medido `/yas/recompute` NZC3O (avg · p50 · p95 · p99 ms): warm 4,8
 · 4,6 · 5,8 · 6,6; valor nuevo por llamada 4,7 · 4,6 · 5,7 · 6,9. Regresión: `tests/test_indice_inicial_y_lag.py`.
 
+## Revisión 18/12 — precisión y eficiencia
+
+Pedido del desk: una revisión de eficiencia y de precisión. Método: dos
+revisiones independientes (precisión del cálculo y camino en vivo), cada
+hallazgo reproducido con números antes de tocar el código, más la suite y el
+`bench_tick` antes / después. Lo que quedó como invariante:
+
+**Liquidación: una rueda sin liquidación** (`dias_habiles.liquidacion`).
+El 24/12/2026 BYMA opera pero no liquida (y el 31/12 no hay rueda): lo del
+miércoles 23/12 a 24 hs liquida el lunes 28/12, no el 24. `_sin_liquidacion`
+= {fecha ISO: motivo}; `liquidacion(fecha, n)` = n ruedas hábiles y, si cae en
+una de esas fechas, la siguiente; `sin_liquidacion(fecha)` da el motivo. El
+24/12 SIGUE siendo día hábil (hay rueda, se guarda el cierre, cuenta para los
+lags de índices y para las fechas de pago). **Toda fecha de liquidación sale
+de `dias_habiles.liquidacion`** (`pricing.settlement_date_str`, el default de
+`rentafija` sin fecha, `total_return.settle_str`, `historico_writer._settle_24hs`,
+`salud._cer_margen`, `hoy.linea_hoy`, el overnight de `cauciones`): nunca
+`n_dias_laborales(hoy, 1)` a secas para liquidar. Con la liquidación un día
+hábil antes, el 23/12 las curvas cortas se corrían: LECAP mediana −115 bps
+(T15E7 32,00 % contra 25,50 %), TAMAR −63, corporativos tasa fija −153, CER
+−17, bonares −4, globales −2. La línea «hoy» de Inicio avisa «El DD/MM no se
+liquida». Un año nuevo se carga en `_sin_liquidacion` cuando BYMA publica el
+calendario (el dato de 2026 salió de dos búsquedas web: el sitio de BYMA no se
+alcanza desde el sandbox; si el desk lo desmiente, es borrar UNA línea).
+Regresión: `tests/test_liquidacion_sin_rueda.py`.
+
+**El precio de mercado entra exacto** (`pricing._market_key`, 4 decimales).
+Curvas / Mercado / Inicio / el histórico valuaban con el precio redondeado a 2
+decimales (la key del cache hacía de valor). Peor caso medido sobre 436 bonos
+(medio centavo de precio): TIREA mediana ±0,3 bps, p90 1,8, p99 10,6 y máximo
+64,6 (un bono a una semana del vencimiento); LECAP corta ±6 bps; 92 bonos con
+más de 1 bp. Ahora la key redondea a 4 decimales. Un precio
+CONVERTIDO por tipo de cambio (pata en pesos ÷ CCL) tiene decimales sin fin y
+cambiaría la key en cada tick del FX: `curves._px_convertido` lo redondea a 2
+SÓLO al entrar a la métrica (`cm()`); `px_calc` de la fila queda exacto. **No
+volver a redondear el precio antes de valuar**; si hace falta acotar el cache,
+se acota la key con más decimales que los que trae el dato.
+Regresión: `tests/test_precio_exacto_curvas.py`.
+
+**Precios en pantalla con sus decimales** (`locale_ar.fmt_px`, filtro
+`ar_px`: mínimo 2, hasta 4). Las celdas de precio (último, puntas, cierre,
+OCLH, libro, confirmación y blotter de Órdenes) mostraban 2 decimales fijos y
+en Órdenes el click en un nivel del libro carga el TEXTO de la celda en el
+ticket: un nivel a 70,125 entraba como 70,13. VWAP, variaciones y montos
+siguen con `ar_num(2)`. **Una celda de precio operable usa `ar_px`.**
+
+**Intereses corridos con factor de capitalización** (`rentafija.py`,
+arreglado en el lugar). `numero_ajuste_sobre_capital` ya trae el factor; los
+corridos lo multiplicaban otra vez y el valor técnico lo compensaba dividiendo.
+Precio sucio, TIR, paridad y valor técnico NO cambian; cambian los corridos, el
+precio clean y el interés / principal del ticket. A liq. 21/12/2026, por 100
+VN: DICP (factor 1,27, TIR 7,5 %) corridos 2.049,37 → 1.613,75 y clean
+72.967,52 → 73.548,34; CUAP (1,39, TIR 8 %) 1.854,83 → 1.335,76 y clean
+51.580,51 → 52.099,58; TMVE8v (factor 1.497) 25.904.101 → 17.304,01 (el clean
+daba negativo). Las LECAP / BONCAP no cambian (su interés es cero: todo va en
+el factor). Invariante del test: corridos = interés del cupón en curso ×
+fracción devengada, nunca más que el cupón.
+
+**TIR de un precio muy sobre la par** (`rentafija.calcula_tirea`). Newton
+corta por tamaño de PASO (< 1e-4) y cerca de −100 % el paso es ≈ (1 + r) / t:
+con las semillas de paridad ≥ 1,8 (−99,9 % o menos) el primer paso ya es
+chico y "convergía" en la semilla. TXMJ0v a paridad 1,90 mostraba −99,99 % con
+la raíz en +6,88 %; TY30P a 1,95, +0,92 %. Red de seguridad: si el valor
+presente a la tasa final no reproduce el precio (residuo > 1e-4 del precio) se
+busca la raíz por bisección sobre log(1 + r) (`_raiz_por_biseccion`). En una
+convergencia normal no corre: mismo resultado bit a bit y mismo costo (un
+valor presente más, µs).
+
+**Chico, cada uno con su test** (`tests/test_revision_1812.py`):
+- **Autofill de YAS**: con `last_native` vacío (especie en pesos de un bono
+  en dólares sin tipo de cambio vivo) la celda queda vacía. Antes caía al
+  último crudo: un precio en pesos sobre la ficha en dólares.
+- **`parse_ar_num` rechaza lo mal formado** en vez de adivinar: "1,234.5"
+  (formato de EE.UU.) daba 1,2345; "1.234.56" daba 123456; "+-5" daba 5. Y un
+  entero que arranca en 0 no lleva puntos de miles: "0.085" es 0,085 (daba
+  85). Sigue igual, a propósito: "8.125" son ocho mil ciento veinticinco (el
+  punto con tres dígitos es de miles, también en una celda de tasa).
+- **Total return de YAS a vencimiento**: el período termina cuando entra el
+  último pago (su fecha hábil), no en la fecha de salida elegida. Una letra a
+  57 días con la salida default a 90 mostraba TEA 20,9 % con TIR 35 %; ahora
+  la TEA de comprar y esperar es la TIR. `tr_puntual` devuelve `dias` (el
+  período real), `dias_salida` y `ultimo_pago`; el add-in recibe los mismos.
+- **Total return de YAS en CER / UVA / dólar linked**: el precio de salida y
+  los cobros van al índice de hoy, así que el resultado es real (o en dólar
+  oficial). La tarjeta dice «TR real» y la nota lo explica (`sin_ajuste`); las
+  patas PROYECTADO no llevan la aclaración.
+- **Ticket por importe**: nominales = el mayor entero cuyo monto AL CENTAVO
+  entra en el importe (VN × precio < importe + medio centavo). Con el piso de
+  importe ÷ precio, tipear el monto que la pantalla mostraba para N nominales
+  devolvía N − 1 en la mitad de los casos.
+- **Modo TNA fuera de rango**: una TNA ≤ −(períodos por año) × 100 % es un
+  error en palabras. 180/360 con −500 % daba TIREA +125 % (el cuadrado de un
+  factor negativo) y un precio.
+- **Liquidación explícita** en lo que valúa «al mercado» sin pasar por
+  Curvas: `alertas.current_value`, `/credito` y la referencia teórica de
+  Órdenes pasan `settlement_date_str("24hs")`. Sin fecha, rentafija usa el
+  plazo habitual de la FICHA y una cargada en t + 2 daba otra TIR (y otra
+  entrada de cache). **Un llamador nuevo de `metrics_for_market_price` /
+  `compute_metrics` pasa la liquidación.**
+
+**Avisado al desk, sin tocar** (son de fichas o de convención):
+- BDC28 tiene `Plazo habitual de liquidación: 2` (todas las demás 1).
+- TY30P (tasa fija en pesos con cupones) muestra la TNA con la convención
+  default «días al próximo pago / 365»; 1816 usa otra para esa curva.
+- PBJ27 tiene un cupón con fecha 24/12/2026 (las fechas de PAGO no cambiaron
+  con lo del 24/12).
+- `ust_backup.json` (respaldo sin red de la curva UST) es del 02/01/2026.
+
+**Eficiencia** — lo que encontró la revisión del camino en vivo. Con un solo
+cliente ningún panel pasaba los 50 ms p95; lo que los pasaba eran una pausa
+periódica, Escenario / Total Return y las primeras vistas.
+
+- **La colección del GC de cada 5 minutos frenaba TODO el proceso**
+  (`services/gc_fondo.py`). El lifespan congela al arrancar y el saver del
+  store hacía un `gc.collect()` completo cada 5 minutos: una sola llamada C
+  con el GIL tomado que recorre todo lo alocado después del arranque (store,
+  métricas y sobre todo el memo de flujos: ~540 objetos por bono). Medido: 46
+  ms con los caches recién calentados, 116-142 ms con uso; `/market/seq`
+  pasaba de 4 a 135 ms en esa ventana. `bench_tick` no lo veía (congela
+  DESPUÉS de sembrar y calentar). Ahora `gc_fondo.recolectar()` recolecta y
+  **vuelve a congelar**: la vuelta siguiente recorre sólo lo nuevo (4-7 ms).
+  Lo congelado que muere por conteo de referencias se libera igual; la basura
+  cíclica entre congelados la junta una colección completa (descongelar →
+  recolectar → congelar) una vez por día fuera de 8-20 h (`toca_completa`).
+  Con 8 "horas" simuladas de precios nuevos y caches que vencen: 0 objetos
+  atrapados y la misma memoria (302 → 314 MB contra 302 → 317). La última
+  vuelta queda en `/market/diag` (`gc`) y una de más de 60 ms deja una línea.
+  **No volver a un `gc.collect()` a secas en un loop de fondo.**
+- **Escenario y Total Return leen los flujos del memo**
+  (`total_return._tr_desde_memo`, `_dur_a_fecha`). `_bond_tr_base` llamaba dos
+  veces a `Bono.calcula_total_return` (cada una genera los cashflows) y a un
+  `compute_metrics` entero para la duration a la fecha objetivo. Ahora los
+  tres valores presentes y la duration salen de los flujos que el memo de
+  pricing ya tiene: **mismos números bit a bit** (2.616 comparaciones sobre
+  436 bonos, tres plazos, con y sin duration: 0 diferencias). Con sendero de
+  TAMAR sigue el camino de siempre (recomputa el cupón sobre la copia). Los
+  frames del memo son compartidos: sólo se leen. Medido (ms avg · p50 · p95 ·
+  p99): `/escenario/table` con un precio cambiado por pedido 19,0 · 7,8 · 57,8
+  · 74,6 → 9,0 · 6,1 · 19,6 · 21,4; con el cache de 20 s vencido 396 · 385 ·
+  490 · 517 → 60 · 59 · 64 · 79. `/total-return/table` en frío (8 llamadas: avg
+  · p50 · máx): corp. MEP 1.022 · 963 · 1.644 → 207 · 185 · 378; CER 136 · 146 ·
+  188 → 34 · 32 · 44; LECAP 69 · 66 · 88 → 26 · 28 · 29. Lo que queda en corp.
+  MEP es ~1,1 ms por bono de copias y máscaras de pandas.
+- **El warmup calienta también la TIR al cierre** (`warmup._warm_code`): cada
+  fila la pide para el Δ yield y no estaba en el barrido, así que la primera
+  vista de una curva calculaba una TIR por bono adentro del pedido (y con el
+  TTL de 1 h volvían a vencer todas juntas). Primera vista después del warmup:
+  Curvas corp. MEP 219 → 33-37 ms, Inicio 119 → 43-49. El plazo CI sigue sin
+  calentarse (el daemon barre 24 hs).
+- **La versión del snapshot de MAE sube sólo si cambió la renta fija**
+  (`mae.refresh`). Subía en cada refresh que respondía (cada 20 s, día y
+  noche, con el mismo contenido) y por cauciones / repo; como keyea las filas
+  de Mercado e Inicio, todas se re-armaban y re-renderizaban. Mercado «todas»
+  en el tick que sigue a un refresh: 27,2 · 25,3 · 36,1 · 42,0 → 6,6 · 6,2 ·
+  8,6 · 12,4 (igual que un tick común).
+- **Guardado del store** (`MarketDataStore.to_persist`, `store_persist.save`):
+  el lock global se toma sólo para listar las referencias (los snapshots son
+  copy-on-write; ~0,1 ms contra ~3 de una copia por símbolo) y el JSON se
+  escribe por tramos de 100 símbolos (un `json.dumps` de 1,3 MB era una
+  llamada C de 12 ms). Mismo contenido. De paso `update_from_md` pone la seq
+  ANTES de publicar el snapshot (se lee sin lock).
+- **`/graficos/multi` arma en el pool**: puntos, tendencias y JSON de las ~19
+  curvas eran 8-12 ms seguidos de event loop por pedido (el comentario decía
+  "~1 ms"). La respuesta tarda lo mismo; el loop queda libre.
+- **Los arreglos de precisión no cuestan**: seis corridas alternadas de
+  `bench_tick --solo tick --n 200` (antes / después), p50 en ms: Curvas 4,6 ·
+  4,3 · 4,3 contra 4,4 · 4,4 · 4,2; Mercado todas 4,9 · 5,2 · 4,8 contra 5,2 ·
+  5,2 · 5,1; libro 1,05 · 1,26 · 1,10 contra 1,23 · 1,21 · 1,21. Dos corridas
+  iguales difieren hasta 15-35 % en esta máquina: un A/B de `bench_tick` se
+  lee con varias rondas alternadas, nunca con una.
+
+Anotado sin hacer (con la medición del revisor): los spreads UST se calculan
+para cada fila y sólo YAS los muestra (−0,16 ms por valuación si fueran
+opt-in como `sens`); `update_from_md` sube la secuencia aunque el mensaje no
+cambie nada (falta ver si el broker reenvía datos iguales: `/market/diag?md=`);
+`/graficos/data` arma `_graf_pts_for` en el event loop (4-7 ms en corp. MEP);
+`/excel/v1/calc` con 40 valores nuevos queda en p95 51-60 ms (1,2 ms por
+celda). `backend/tools/profile_tick.py`, que citan notas anteriores, no existe
+en el repo: el método vigente es `bench_tick` + scripts sueltos.
+
+Regresión: `tests/test_liquidacion_sin_rueda.py`, `tests/test_precio_exacto_curvas.py`,
+`tests/test_revision_1812.py`, `tests/test_revision_1812_eficiencia.py`, casos
+nuevos en `tests/test_yas_celdas.py` + harness y en `tests/test_fuente_externa.py`.
+
 ## Revisión de eficiencia 22-23/10 — memo de flujos y warmup que cede el GIL
 
 Análisis sobre `4799ad6` (bench in-process, barrido HTTP contra `dev_ticks`,
@@ -3399,7 +3583,8 @@ Qué quedó:
   sólo filas). `refresh()` por endpoint: el que responde se actualiza; el que
   falla conserva su último lote `_GRACIA_S` (90 s) y después se vacía (queda
   lo que haya llegado en ese intento). `_snap["ts"]` (la versión que usan los
-  memos del match) sube sólo cuando el contenido cambia. `status()` suma
+  memos del match) sube sólo cuando cambia la renta fija (18/12; hasta
+  entonces subía en cada refresh que respondía). `status()` suma
   `error` / `sin_responder` / `fallos` / `ultimo_ok` y `fresh` = sin error y
   con el último refresh completo hace menos de `_FRESCO_S` (75 s). El renglón
   `snapshot: N rentafija…` de cada 20 s pasó a DEBUG.

@@ -2713,16 +2713,27 @@ def _multi_cerrar(curvas: list) -> None:
 async def _graficos_multi(request: Request, plazo: str, metric: str, only_quoting: bool,
                           dminv, dmaxv, excl: set) -> JSONResponse:
     table = curves.build_curve_codes()
-    curvas: list = []
+    filas: list = []
     for c in curves.list_curves():
         if not table.get(c.key):
             continue
         rows, _m = await _rows_for(c.key, plazo, only_quoting, "native")
-        cv = _multi_curva(c, rows, metric, dminv, dmaxv, excl)
-        if cv is not None:
-            curvas.append(cv)
-    _multi_cerrar(curvas)                  # ~1 ms para todas: no vale un salto al pool
-    return JSONResponse({"metric": metric, "ylabel": _metric_label(metric), "curvas": curvas})
+        filas.append((c, rows))
+
+    def _armar() -> JSONResponse:
+        # Puntos, tendencia y JSON de las ~19 curvas: 8-12 ms seguidos. En el
+        # event loop frenaban a todos los demás pedidos (medido 18/12: el "~1
+        # ms" del comentario anterior eran 4-5,5 sólo de tendencias); en el
+        # pool la respuesta tarda lo mismo y el loop queda libre.
+        curvas: list = []
+        for c, rows in filas:
+            cv = _multi_curva(c, rows, metric, dminv, dmaxv, excl)
+            if cv is not None:
+                curvas.append(cv)
+        _multi_cerrar(curvas)
+        return JSONResponse({"metric": metric, "ylabel": _metric_label(metric), "curvas": curvas})
+
+    return await asyncio.get_running_loop().run_in_executor(_row_pool, _armar)
 
 
 @graficos_router.get("/graficos/multi")

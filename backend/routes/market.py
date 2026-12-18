@@ -137,6 +137,11 @@ async def diag(md: str = Query(""), plazo: str = Query("24hs")) -> Dict[str, Any
         out["latido"] = latido.estado()
     except Exception as exc:  # noqa: BLE001 — el diag nunca se cae por esto
         out["latido"] = {"error": str(exc)}
+    try:
+        from backend.services import gc_fondo
+        out["gc"] = gc_fondo.estado()               # última colección periódica (ms, completa)
+    except Exception:  # noqa: BLE001
+        pass
     pedido = "".join(ch for ch in (md or "") if ch.isprintable()).strip()[:80]
     if pedido:
         if pedido == "-":

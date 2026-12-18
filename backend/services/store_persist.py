@@ -41,6 +41,9 @@ def path() -> Path:
     return estado_local.ruta(NOMBRE, ENV_PATH)
 
 
+_TRAMO = 100          # símbolos por llamada a json.dumps (ver save)
+
+
 def save() -> bool:
     """Vuelca el store a disco (atómico: tmp + replace). False si el store
     está vacío — nunca pisamos un snapshot bueno con uno vacío."""
@@ -51,8 +54,22 @@ def save() -> bool:
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(json.dumps({"saved_at": time.time(), "symbols": symbols},
-                                  ensure_ascii=False), encoding="utf-8")
+        # JSON por tramos: un `json.dumps` de todo el store (1,3 MB) es UNA
+        # llamada C de ~12 ms con el GIL tomado, y nadie más atiende mientras
+        # dura. Por tramos de `_TRAMO` símbolos el intérprete puede darle el
+        # turno a un pedido entre uno y otro. Mismo contenido (`load` lo lee igual).
+        claves = list(symbols)
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write('{"saved_at": %s, "symbols": {' % json.dumps(time.time()))
+            primero = True
+            for i in range(0, len(claves), _TRAMO):
+                cuerpo = json.dumps({k: symbols[k] for k in claves[i:i + _TRAMO]},
+                                    ensure_ascii=False)[1:-1]
+                if not cuerpo:
+                    continue
+                fh.write(cuerpo if primero else ", " + cuerpo)
+                primero = False
+            fh.write("}}")
         os.replace(tmp, p)
         return True
     except OSError:
