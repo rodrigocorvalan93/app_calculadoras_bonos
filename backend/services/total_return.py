@@ -62,8 +62,8 @@ def settle_str(plazo: str) -> str:
         return s
     # Fallback (plazo desconocido): t+1 hábil desde la fecha BA.
     try:
-        import rentafija
-        return rentafija.n_dias_laborales(hoy_ba(), 1).strftime("%d/%m/%Y")
+        import dias_habiles
+        return dias_habiles.liquidacion(hoy_ba(), 1).strftime("%d/%m/%Y")
     except Exception:  # noqa: BLE001
         return hoy_ba().strftime("%d/%m/%Y")
 

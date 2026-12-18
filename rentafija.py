@@ -6,6 +6,7 @@ import indices
 from dias_habiles import (
     convertir_a_date,
     days360,
+    liquidacion,
     n_dias_laborales,
     siguiente_dia_habil_ar,
     siguiente_dia_habil_us,
@@ -551,7 +552,9 @@ class Bono:
         los flujos de caja filtrados desde la fecha de liquidación.
         '''
         if settlement_date is None:
-            settlement_date = n_dias_laborales(hoy_ar(), self.plazo_habitual_liquidacion)
+            # `liquidacion` = n_dias_laborales salvo alrededor de una rueda sin
+            # liquidación (24/12: lo del 23 liquida el 28), ver dias_habiles.
+            settlement_date = liquidacion(hoy_ar(), self.plazo_habitual_liquidacion)
         else:
             settlement_date = datetime.strptime(settlement_date, '%d/%m/%Y').date()
 
@@ -1682,7 +1685,7 @@ class Bono:
         - tabla comparando bonos
         """
         if settlement_date is None:
-            settlement_date_dt = n_dias_laborales(hoy_ar(), bono2.plazo_habitual_liquidacion)
+            settlement_date_dt = liquidacion(hoy_ar(), bono2.plazo_habitual_liquidacion)
         else:
             settlement_date_dt = datetime.strptime(settlement_date, '%d/%m/%Y').date()
 

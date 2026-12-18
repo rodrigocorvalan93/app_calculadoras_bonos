@@ -22,20 +22,28 @@ class _Inputs(dict):
     _loaded = True
 
 
-def _con_cer(monkeypatch: pytest.MonkeyPatch, ultimo: dt.date, cargado: bool = True) -> None:
+def _con_cer(monkeypatch: pytest.MonkeyPatch, ultimo: dt.date, cargado: bool = True,
+             hoy: dt.date = HOY) -> None:
     import rentafija
     fechas = [ultimo - dt.timedelta(days=i) for i in range(30, -1, -1)]
     falso = _Inputs(CER=pd.DataFrame({"CER": [100.0 + i for i in range(len(fechas))]}, index=fechas))
     falso._loaded = cargado
     monkeypatch.setattr(rentafija, "inputs", falso)
-    monkeypatch.setattr("backend.locale_ar.hoy_ba", lambda: HOY)
+    monkeypatch.setattr("backend.locale_ar.hoy_ba", lambda: hoy)
 
 
 def test_margen_con_el_cer_al_dia_son_diez_ruedas(monkeypatch) -> None:
+    normal = dt.date(2026, 10, 14)                       # sin feriados ni ruedas raras por delante
+    _con_cer(monkeypatch, normal, hoy=normal)
+    m = salud._cer_margen()
+    assert m is not None and m["ultimo"] == normal
+    assert m["margen"] == salud._CER_LAG_RUEDAS
+    # Con hoy = 10/12 es una menos: lo del 23/12 liquida el 28 (el 24 no se
+    # liquida) y pide el CER del 11/12, una rueda más adelante.
     _con_cer(monkeypatch, HOY)
     m = salud._cer_margen()
     assert m is not None and m["ultimo"] == HOY
-    assert m["margen"] == salud._CER_LAG_RUEDAS
+    assert m["margen"] == salud._CER_LAG_RUEDAS - 1 and m["corta"] == dt.date(2026, 12, 23)
     it = salud._macro()
     assert it["estado"] == "ok"
     assert "CER al 10/12" in it["texto"]

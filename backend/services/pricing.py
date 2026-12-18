@@ -225,13 +225,15 @@ def settlement_date_str(plazo: str) -> Optional[str]:
     fechas de liquidación DISTINTAS → descomposición carry/compresión
     internamente inconsistente. Ahora 24hs es t+1 para todos, igual que opera
     BYMA. Plazos desconocidos siguen devolviendo None (default de la ficha)."""
-    import rentafija
+    import dias_habiles
 
+    # `liquidacion` y no `n_dias_laborales`: en una rueda sin liquidación (24/12)
+    # nada liquida ese día, y el 24 hs de la rueda anterior tampoco (18/12).
     p = str(plazo).upper()
     if p == "CI":
-        return rentafija.n_dias_laborales(hoy_ba(), 0).strftime("%d/%m/%Y")
+        return dias_habiles.liquidacion(hoy_ba(), 0).strftime("%d/%m/%Y")
     if p == "24HS":
-        return rentafija.n_dias_laborales(hoy_ba(), 1).strftime("%d/%m/%Y")
+        return dias_habiles.liquidacion(hoy_ba(), 1).strftime("%d/%m/%Y")
     return None
 
 

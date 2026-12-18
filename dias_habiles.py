@@ -28,6 +28,18 @@ _additional_holidays = {
     "2027-11-06": "Día del bancario"
 }
 
+# Ruedas SIN liquidación: BYMA abre (horario reducido) pero no se liquida nada
+# ese día. NO son feriados: hay rueda, se guarda el cierre y cuentan como día
+# hábil para el lag de los índices. Lo único que cambia es la FECHA DE
+# LIQUIDACIÓN de lo que se opera: el 24 hs del 23/12/2026 liquida el lunes
+# 28/12 (el 25 es feriado), no el 24. Sin esto la TIR de ese día descontaba 4
+# días de más: una LECAP a un mes quedaba más de 100 bps abajo (revisión
+# 18/12). Fuente: calendario bursátil de BYMA (el 31/12, sin negociación ni
+# liquidación, va arriba como feriado). Cargar cada año cuando BYMA lo publica.
+_sin_liquidacion = {
+    "2026-12-24": "Nochebuena: rueda sin liquidación (BYMA)",
+}
+
 
 def _ensure_holidays():
     global _ar_holidays, _us_holidays
@@ -107,6 +119,24 @@ def _n_dias_laborales_cached(fecha, n):
             n += 1
 
     return fecha
+
+
+def sin_liquidacion(fecha):
+    """Motivo si `fecha` es una rueda en la que no se liquida (ver
+    `_sin_liquidacion`); None en cualquier otro día."""
+    return _sin_liquidacion.get(convertir_a_date(fecha).isoformat())
+
+
+def liquidacion(fecha, n=1):
+    """Fecha en que liquida lo operado en `fecha` a `n` ruedas (0 = contado
+    inmediato, 1 = 24 hs): `n_dias_laborales(fecha, n)` corrido al próximo día
+    hábil en que SÍ se liquida. En un día común es exactamente
+    `n_dias_laborales`; sólo cambia alrededor de una rueda sin liquidación."""
+    d = n_dias_laborales(fecha, n)
+    while d.isoformat() in _sin_liquidacion:
+        d = n_dias_laborales(d, 1)
+    return d
+
 
 # Implementación de la función days360
 

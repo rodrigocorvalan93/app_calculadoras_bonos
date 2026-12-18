@@ -127,7 +127,11 @@ def _pick_short(rows: List[Dict[str, Any]]) -> Dict[str, Any] | None:
     Antes el fallback era `(short or rows)[0]` → cuando no había 1D–4D vivo caía
     al plazo más corto de TODOS, que podía ser el 14D. Mejor nada que un tenor
     equivocado."""
-    short = [r for r in rows if r["_n"] in _RAIL_PLAZOS]
+    # El overnight del calendario también es candidato cuando cae fuera de
+    # 1D–4D (5D el 23/12/2026: el 24 no se liquida y el 25 es feriado); si no,
+    # ese día la serie diaria quedaba sin caución.
+    on = _overnight_n()
+    short = [r for r in rows if r["_n"] in _RAIL_PLAZOS or r["_n"] == on]
     if not short:
         return None
     with_vol = [r for r in short if r["volumen"] is not None]
@@ -151,7 +155,9 @@ def _overnight_n(hoy=None) -> int:
         rueda = hoy or hoy_ba()
         while dh.siguiente_dia_habil_ar(rueda) != rueda:      # finde / feriado → la rueda anterior
             rueda -= timedelta(days=1)
-        return (dh.siguiente_dia_habil_ar(rueda + timedelta(days=1)) - rueda).days
+        # `liquidacion`: una caución no puede vencer en una rueda sin liquidación
+        # (el 23/12/2026 el overnight es 5D, al 28: el 24 no se liquida).
+        return (dh.liquidacion(rueda, 1) - rueda).days
     except Exception:  # noqa: BLE001
         return 1
 

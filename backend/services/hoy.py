@@ -72,9 +72,18 @@ def linea_hoy(ahora: Optional[datetime] = None, cierre: Optional[Dict[str, Any]]
         rueda_txt, rueda_estado = f"abierta hasta las {_hhmm(c)}", "ok"
     else:
         rueda_txt, rueda_estado = f"cerrada (cerró a las {_hhmm(c)})", "off"
+    sin_liq = None
     try:
-        liq_ci = dh.siguiente_dia_habil_ar(hoy)
-        liq_24 = dh.n_dias_laborales(hoy, 1)
+        # `liquidacion`: en una rueda sin liquidación (24/12) no liquida nada ese
+        # día, y el 24 hs de la rueda anterior pasa al próximo día que sí liquida.
+        liq_ci = dh.liquidacion(dh.siguiente_dia_habil_ar(hoy), 0)
+        liq_24 = dh.liquidacion(hoy, 1)
+        if es_habil and dh.sin_liquidacion(hoy):
+            sin_liq = "Hoy no se liquida"
+        elif es_habil:
+            man = dh.n_dias_laborales(hoy, 1)
+            if dh.sin_liquidacion(man):
+                sin_liq = f"El {man.strftime('%d/%m')} no se liquida"
     except Exception:  # noqa: BLE001 — calendario roto: la línea sale igual
         liq_ci = liq_24 = None
     if cierre is None:
@@ -98,6 +107,7 @@ def linea_hoy(ahora: Optional[datetime] = None, cierre: Optional[Dict[str, Any]]
         "horario": f"{_hhmm(o)}–{_hhmm(c)}",
         "liq_ci": liq_ci.strftime("%d/%m/%Y") if liq_ci else "—",
         "liq_24": liq_24.strftime("%d/%m/%Y") if liq_24 else "—",
+        "sin_liquidacion": sin_liq,
         "prox_feriado": proximo_feriado(hoy, fer),
         "cierre_estado": est,
         "cierre_cls": cierre_cls,
