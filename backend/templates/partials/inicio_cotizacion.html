@@ -13,18 +13,18 @@
     <tbody>
       <tr>
         <td>Último</td>
-        <td class="{{ r.last_cls }}" style="font-size:16px;font-weight:650">{{ r.last | ar_num(2) }}</td>
+        <td class="{{ r.last_cls }}" style="font-size:16px;font-weight:650">{{ r.last | ar_px }}</td>
         <td class="var-cell {{ r.var_pct | var_cls }}" style="--vw:{{ r.var_pct | var_w(2) }}%">{{ r.var_pct | ar_pct_pp(2) }}</td>
       </tr>
-      <tr><td>Compra</td><td class="px-up" style="font-weight:600">{{ r.bid | ar_num(2) }}</td><td class="muted">{{ r.bid_size | ar_int }} VN</td></tr>
-      <tr><td>Venta</td><td class="px-down" style="font-weight:600">{{ r.offer | ar_num(2) }}</td><td class="muted">{{ r.offer_size | ar_int }} VN</td></tr>
+      <tr><td>Compra</td><td class="px-up" style="font-weight:600">{{ r.bid | ar_px }}</td><td class="muted">{{ r.bid_size | ar_int }} VN</td></tr>
+      <tr><td>Venta</td><td class="px-down" style="font-weight:600">{{ r.offer | ar_px }}</td><td class="muted">{{ r.offer_size | ar_int }} VN</td></tr>
       <tr><td>TIR</td><td style="color:var(--accent);font-weight:600">{{ r.tirea_last | ar_pct(2) }}</td><td class="muted">{{ r.tirea_bid | ar_pct(2) }} / {{ r.tirea_offer | ar_pct(2) }}</td></tr>
       <tr><td>TEM · Dur</td><td>{{ r.tem | ar_pct(2) }}</td><td class="muted">{{ r.duration | ar_num(2) }}</td></tr>
       {% if r.margen_last is defined and r.margen_last is not none and r.margen_last == r.margen_last %}
       <tr><td>Margen</td><td>{{ r.margen_last | ar_pct(2) }}</td><td class="muted">s/ benchmark</td></tr>
       {% endif %}
-      <tr><td>Máx · Mín</td><td>{{ r.high | ar_num(2) }}</td><td class="muted">{{ r.low | ar_num(2) }}</td></tr>
-      <tr><td>Apertura · Cierre</td><td>{{ r.open | ar_num(2) }}</td><td class="muted">{{ r.close | ar_num(2) }}</td></tr>
+      <tr><td>Máx · Mín</td><td>{{ r.high | ar_px }}</td><td class="muted">{{ r.low | ar_px }}</td></tr>
+      <tr><td>Apertura · Cierre</td><td>{{ r.open | ar_px }}</td><td class="muted">{{ r.close | ar_px }}</td></tr>
       <tr><td>Volumen</td><td>{{ r.nominal | ar_hum }} <small class="muted">VN</small></td><td class="muted">{{ r.volume | ar_hum }} efvo</td></tr>
     </tbody>
   </table>

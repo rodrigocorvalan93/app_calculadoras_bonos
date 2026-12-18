@@ -39,19 +39,19 @@
        nivel y la tenencia. #}
     {% if row %}
     <div class="book-stats">
-      <div><span>Last</span><b class="{{ row.last_cls }}">{{ row.last | ar_num(2) }}</b></div>
-      <div><span>Last bid</span><b class="{{ row.bid_cls }}">{{ row.bid | ar_num(2) }}</b></div>
-      <div><span>Offer</span><b class="{{ row.offer_cls }}">{{ row.offer | ar_num(2) }}</b></div>
+      <div><span>Last</span><b class="{{ row.last_cls }}">{{ row.last | ar_px }}</b></div>
+      <div><span>Last bid</span><b class="{{ row.bid_cls }}">{{ row.bid | ar_px }}</b></div>
+      <div><span>Offer</span><b class="{{ row.offer_cls }}">{{ row.offer | ar_px }}</b></div>
       <div><span>Var %</span><b class="{{ 'px-up' if (row.var_pct or 0) > 0 else ('px-down' if (row.var_pct or 0) < 0 else '') }}">{% if row.var_pct is not none %}{{ row.var_pct | ar_num(2) }}%{% else %}—{% endif %}</b></div>
       <div><span>TIR @ last</span><b style="color:var(--accent)">{{ row.tirea_last | ar_pct(2) }}</b></div>
       <div><span>Duration</span><b>{{ row.duration | ar_num(2) }}</b></div>
       <div><span>VWAP</span><b>{{ row.vwap | ar_num(2) }}</b></div>
       <div><span>Vol (efvo)</span><b>{{ row.volume | ar_hum }}</b></div>
       <div><span>Vol (VN)</span><b>{{ row.nominal | ar_hum }}</b></div>
-      <div><span>Open</span><b>{{ row.open | ar_num(2) }}</b></div>
-      <div><span>Close</span><b>{{ row.close | ar_num(2) }}</b></div>
-      <div><span>Mín op.</span><b>{{ row.low | ar_num(2) }} <small class="muted">· {{ row.tirea_low | ar_pct(2) }}</small></b></div>
-      <div><span>Máx op.</span><b>{{ row.high | ar_num(2) }} <small class="muted">· {{ row.tirea_high | ar_pct(2) }}</small></b></div>
+      <div><span>Open</span><b>{{ row.open | ar_px }}</b></div>
+      <div><span>Close</span><b>{{ row.close | ar_px }}</b></div>
+      <div><span>Mín op.</span><b>{{ row.low | ar_px }} <small class="muted">· {{ row.tirea_low | ar_pct(2) }}</small></b></div>
+      <div><span>Máx op.</span><b>{{ row.high | ar_px }} <small class="muted">· {{ row.tirea_high | ar_pct(2) }}</small></b></div>
     </div>
     {% endif %}
     {% if row and row.mae %}
@@ -93,7 +93,7 @@
             <td style="color:var(--cyan)">{{ l[y] | ar_pct(2) }}</td>
             <td class="muted" data-noflash>{{ l.cum | ar_int }}</td>
             <td>{{ l.size | ar_int }}</td>
-            <td class="px-up" style="font-weight:600">{{ l.price | ar_num(2) }}</td>
+            <td class="px-up" style="font-weight:600">{{ l.price | ar_px }}</td>
           </tr>
           {% else %}<tr><td colspan="4" class="muted">— sin bids —</td></tr>{% endfor %}
           {% for _ in range(depth - ([bids | length, 1] | max)) %}<tr class="depth-pad"><td>·</td><td>·</td><td>·</td><td>·</td></tr>{% endfor %}
@@ -104,7 +104,7 @@
         <tbody>
           {% for l in offers %}
           <tr class="depth-ask{% if l.own %} own-order own-sell{% endif %}" style="--df:{{ ((l.frac or 0)*100)|round(0)|int }}%"{% if l.own %} title="Orden propia de VENTA: {{ l.own | ar_int }} VN de los {{ l.size | ar_int }} de este nivel"{% endif %}>
-            <td class="px-down" style="font-weight:600">{{ l.price | ar_num(2) }}</td>
+            <td class="px-down" style="font-weight:600">{{ l.price | ar_px }}</td>
             <td>{{ l.size | ar_int }}</td>
             <td class="muted" data-noflash>{{ l.cum | ar_int }}</td>
             <td style="color:var(--cyan)">{{ l[y] | ar_pct(2) }}</td>

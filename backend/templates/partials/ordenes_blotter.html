@@ -21,7 +21,7 @@
             {{ (o.side or '')|upper }}</td>
           <td style="font-weight:600">{{ o.code or '—' }}</td>
           <td>{{ o.qty | ar_int if o.qty is not none else '—' }}</td>
-          <td>{% if o.ordtype == 'market' %}mkt{% elif o.price is not none %}{{ o.price | ar_num(2) }}{% else %}—{% endif %}</td>
+          <td>{% if o.ordtype == 'market' %}mkt{% elif o.price is not none %}{{ o.price | ar_px }}{% else %}—{% endif %}</td>
           <td class="u-left">{{ o.account or '—' }}</td>
           <td class="u-left u-xs muted">{{ o.motivo or o.cid or '' }}</td>
         </tr>

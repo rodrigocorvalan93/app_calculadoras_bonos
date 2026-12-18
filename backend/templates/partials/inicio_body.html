@@ -81,7 +81,7 @@
         {% for r in s.filas %}
         <tr>
           <td><a class="ini-code" href="/yas?code={{ r.code | urlencode }}" title="{{ r.nombre }}">{{ r.code }}</a></td>
-          <td class="{{ r.last_cls }}" style="font-weight:600">{{ r.last | ar_num(2) }}</td>
+          <td class="{{ r.last_cls }}" style="font-weight:600">{{ r.last | ar_px }}</td>
           <td class="{{ fx.vcls(r.var_px) }}">{{ r.var_px | ar_num(2) }}</td>
           <td class="var-cell {{ r.var_pct | var_cls }}" style="--vw:{{ r.var_pct | var_w(2) }}%">{{ r.var_pct | ar_pct_pp(2) }}</td>
           <td>{{ r.tirea | ar_pct(2) }}</td>

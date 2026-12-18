@@ -140,6 +140,27 @@ def fmt_num(x: Any, decimals: int = 4) -> str:
         return DASH
 
 
+def fmt_px(x: Any, min_dec: int = 2, max_dec: int = 4) -> str:
+    """Precio OPERADO (último, puntas, niveles del libro, precio de una orden)
+    con los decimales que trae: `min_dec` como mínimo y hasta `max_dec` si el
+    precio los tiene. 87.3 → '87,30'; 118.945 → '118,945'; 0.1234 → '0,1234'.
+
+    Con 2 decimales fijos un precio en tick de 0,001 se mostraba redondeado
+    (118,945 como 118,94 o 118,95) y el click en una punta del libro cargaba
+    ESE redondeo en el ticket. Sólo para precios que vienen en su tick: un
+    promedio (VWAP) o un precio convertido por FX siguen con `ar_num(2)`."""
+    if _is_nan(x):
+        return DASH
+    try:
+        v = round(float(x), max_dec)
+    except (TypeError, ValueError):
+        return DASH
+    d = min_dec
+    while d < max_dec and round(v, d) != v:
+        d += 1
+    return _swap_sep(f"{v:,.{d}f}")
+
+
 def fmt_int(x: Any) -> str:
     if _is_nan(x):
         return DASH
@@ -265,6 +286,7 @@ JINJA_FILTERS = {
     "var_cls": var_cls,
     "var_w": var_w,
     "ar_num": fmt_num,
+    "ar_px": fmt_px,
     "ar_int": fmt_int,
     "ar_money": fmt_money,
     "ar_date": fmt_date,

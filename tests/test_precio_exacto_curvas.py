@@ -75,3 +75,44 @@ def test_el_precio_convertido_por_fx_sigue_a_dos_decimales() -> None:
     assert cr._px_convertido(91_350.0, "ARS", "USD", fx_svc.FxSnapshot()) is None      # sin FX: None, no revienta
     # La pata propia no se convierte: llega exacta.
     assert fx_svc.normalize_price(61.7235, "USD", "USD", fx1) == 61.7235
+
+
+def test_ar_px_muestra_los_decimales_que_trae_el_precio() -> None:
+    from backend.locale_ar import fmt_num, fmt_px
+    assert fmt_px(87.3) == "87,30" and fmt_px(87.30) == fmt_num(87.3, 2)
+    assert fmt_px(118.945) == "118,945"                 # antes "118,94" / "118,95"
+    assert fmt_px(118.94500000000001) == "118,945"      # ruido de float del feed
+    assert fmt_px(0.1234) == "0,1234" and fmt_px(0.12344) == "0,1234"
+    assert fmt_px(82500) == "82.500,00" and fmt_px(1234.5) == "1.234,50"
+    assert fmt_px(None) == fmt_num(None, 2) and fmt_px("x") == fmt_num(None, 2)
+    # Un precio con 2 decimales se ve EXACTAMENTE como antes (sin cambios de ancho).
+    for v in (0.01, 1.0, 56.77, 101.5, 99999.99, 1622.0):
+        assert fmt_px(v) == fmt_num(v, 2)
+
+
+@pytest.mark.asyncio
+async def test_http_el_libro_y_la_fila_muestran_el_tercer_decimal() -> None:
+    """El click en una punta del libro carga en el ticket el TEXTO de la celda:
+    con 2 decimales fijos una punta a x,xx5 entraba redondeada."""
+    import httpx
+
+    from backend.main import create_app
+
+    code = _lecap()
+    settle = pricing.settlement_date_str("24hs")
+    base = pricing.compute_metrics(code, "tir", 0.30, settle=settle, include_cashflows=False)
+    px = round(base["precio_mercado_pct"], 2) + 0.005
+    store = marketdata_store.get_store()
+    store.update_from_md(syms.md_symbol(code, "24hs"),
+                         {"LA": {"price": px, "size": 1}, "BI": [{"price": px - 0.015, "size": 10}],
+                          "OF": [{"price": px + 0.015, "size": 10}]})
+    from backend.locale_ar import fmt_num, fmt_px
+    assert fmt_px(px) != fmt_num(px, 2)
+    app = create_app()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+        libro = await c.get(f"/mercado/book/{code}", params={"plazo": "24hs"})
+        tabla = await c.get("/curves/table", params={"curve": "lecap", "plazo": "24hs"})
+    assert libro.status_code == 200 and tabla.status_code == 200
+    for txt in (fmt_px(px), fmt_px(px - 0.015), fmt_px(px + 0.015)):
+        assert txt in libro.text, txt
+    assert f">{fmt_px(px)}<" in tabla.text

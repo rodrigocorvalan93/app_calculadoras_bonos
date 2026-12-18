@@ -8,7 +8,7 @@
       <span class="card-title-aux">{{ result.client_order_id }}</span></div>
     <div class="card-body" style="font-size:13px">
       {{ result.side|upper }} {{ result.qty | ar_int }} VN {{ result.code }}
-      {% if result.ordtype == 'market' %}@ mercado{% else %}@ {{ result.price | ar_num(2) }}{% endif %}
+      {% if result.ordtype == 'market' %}@ mercado{% else %}@ {{ result.price | ar_px }}{% endif %}
       · cta {{ result.account }} · {{ result.motivo or '' }}
       {% if result.broker %}<pre class="u-sm" style="overflow:auto">{{ result.broker }}</pre>{% endif %}
     </div>
@@ -25,7 +25,7 @@
           <tr><td style="font-weight:600;color:{{ 'var(--green)' if r.status in ('PAPER','OK','ENVIADA') else ('#d29922' if r.status == 'DESCONOCIDA' else 'var(--red)') }}">{{ r.status }}</td>
               <td class="u-left">{{ r.account }}</td><td>{{ r.side|upper }}</td>
               <td>{{ r.qty | ar_int }}</td>
-              <td>{% if r.ordtype == 'market' %}mkt{% else %}{{ r.price | ar_num(2) }}{% endif %}</td>
+              <td>{% if r.ordtype == 'market' %}mkt{% else %}{{ r.price | ar_px }}{% endif %}</td>
               <td class="muted u-xs">{{ r.client_order_id }}</td>
               <td class="u-left u-note">{{ r.motivo or '' }}</td></tr>
           {% endfor %}
@@ -47,7 +47,7 @@
             <tr><td class="u-left">{{ b.account }}</td>
                 <td style="color:{{ 'var(--green)' if b.side == 'buy' else 'var(--red)' }}">{{ 'COMPRA' if b.side=='buy' else 'VENTA' }}</td>
                 <td>{{ b.code }}</td><td>{{ b.qty | ar_int }}</td>
-                <td>{% if b.ordtype == 'market' %}mercado{% else %}{{ b.price | ar_num(2) }}{% endif %}</td>
+                <td>{% if b.ordtype == 'market' %}mercado{% else %}{{ b.price | ar_px }}{% endif %}</td>
                 <td>{% if b.notional %}{{ b.notional | ar_int }}{% else %}<span class="muted">s/ref</span>{% endif %}</td></tr>
             {% endfor %}
           </tbody>
@@ -76,11 +76,11 @@
       <p style="font-size:15px;margin:0 0 10px">
         <b style="color:{{ 'var(--green)' if p.side == 'buy' else 'var(--red)' }}">{{ 'COMPRA' if p.side == 'buy' else 'VENTA' }}</b>
         de <b>{{ p.qty | ar_int }} VN</b> de <b>{{ p.code }}</b>
-        {% if p.ordtype == 'market' %}<b>a mercado</b>{% else %}@ <b>{{ p.price | ar_num(2) }}</b>{% endif %} ({{ p.plazo }})
+        {% if p.ordtype == 'market' %}<b>a mercado</b>{% else %}@ <b>{{ p.price | ar_px }}</b>{% endif %} ({{ p.plazo }})
         · comitente <b>{{ p.account }}</b>
         {% if p.notional %}· notional ≈ <b>{{ p.notional | ar_int }} {{ 'USD' if (p.moneda or 'ARS')|upper in ('USD','USB') else 'ARS' }}</b>
         {% else %}· <b style="color:var(--red)">sin referencia de precio</b>{% endif %}
-        {% if p.ref %}· ref. mercado {{ p.ref | ar_num(2) }}{% endif %}
+        {% if p.ref %}· ref. mercado {{ p.ref | ar_px }}{% endif %}
       </p>
       {% if confirm_err %}<div class="alert" style="font-size:12px">{{ confirm_err }}</div>{% endif %}
       <form hx-post="/ordenes/confirmar" hx-target="#orden-result" hx-swap="innerHTML" class="u-inline">
