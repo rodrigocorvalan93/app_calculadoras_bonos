@@ -128,6 +128,9 @@ Se lanza con `bymaapi.bat` (Windows) que apunta al path del repo en OneDrive.
 ```
 export_credit_scores.py   Genera/actualiza credit_scores.json desde un Excel.
                           Correr cuando cambian los scores propietarios.
+                          Al terminar dice qué balance tiene cada emisor, cuáles
+                          quedaron atrasados o salteados y qué cambió
+                          (--revisar: sólo el informe, sin escribir).
 cafciapi.py               Helpers para consumir la API de CAFCI (FCIs).
 ```
 

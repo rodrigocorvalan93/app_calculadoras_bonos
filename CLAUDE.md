@@ -2731,6 +2731,39 @@ va al mismo `_MATRIZ_CACHE` por (generación, vista, visibles). Un
 test que pisa `positions._cache` a mano tiene que vaciar ese cache (es
 orden-dependiente si no). Regresión: `test_posiciones_carteras.test_http_matriz_markup_compacto`.
 
+## Score de crédito — de dónde sale y cómo se actualiza (21/12)
+
+El desk preguntó cómo se actualizaba (nadie se acordaba). El puntaje NO se
+calcula en la app: la pestaña Créditos lee `credit_scores.json` (carpeta de la
+app, fuera de git) con el legacy `OMScredit`, una sola vez por proceso
+(`services/credito._ensure`; no hay recarga: cerrar y volver a abrir).
+
+- **Cadena**: descarga de balances (Economatica, en pesos) → libro con
+  fórmulas de research, que los pasa a dólares → se pega EN VALORES en
+  `Corporativos Argentina - USD - Valores.xlsm` (una hoja por empresa; `T7` =
+  fecha del último balance) → su hoja `Resumen` lee direcciones fijas de cada
+  hoja → `Output (2)` arma el puntaje → `python export_credit_scores.py` →
+  `credit_scores.json`. La ruta del libro está en `_find_excel`.
+- **La metodología (cortes y pesos) vive en el libro y es propietaria: no se
+  copia al repo**, que es público. Tampoco números de emisores en los tests.
+- **`export_credit_scores.py` dice qué entró** (`leer` → `informe` →
+  `texto_informe`): emisores por balance y cuántos trimestres le faltan a cada
+  uno (`trimestres_atraso`: un balance cuenta como disponible a los
+  `GRACIA_DIAS` = 75 del cierre; sirve también para ejercicios que no cierran
+  en diciembre), filas salteadas con el motivo (la compañía no está en
+  `Resumen`, sin ticker), emisores sin puntaje, tickers repetidos y los
+  cambios contra el JSON anterior (balance más nuevo o MÁS viejo, puntaje que
+  cambió, altas y bajas; si no cambió nada sugiere mirar si el Excel se
+  guardó). `--revisar` no escribe, `--detalle` no recorta las listas,
+  `--salida` y la ruta del libro como argumento.
+- **Nunca pisa el JSON con una lista vacía** (libro guardado sin valores
+  calculados: código 1 y el JSON anterior queda) y un libro sin la hoja
+  `Output (2)` se dice en palabras (el de tenencias por emisor, «Análisis
+  Corporativos», no es la fuente). Escritura atómica (temporal + `replace`).
+- El formato del JSON no cambió: contra una copia de la hoja real, byte a
+  byte igual al del exportador anterior.
+- Regresión: `tests/test_export_credit_scores.py` (libros sintéticos).
+
 ## Seguridad — invariantes (no regresar sin querer)
 
 La app cursa órdenes reales y se comparte en el equipo, así que estos

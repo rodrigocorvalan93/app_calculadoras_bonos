@@ -110,7 +110,10 @@ def test_proveedor_memo_y_errores(monkeypatch):
     import time as _t
     assert pws.simbolos_en_estreno() == frozenset() and pws.simbolos_en_estreno() == frozenset()
     assert len(vacio) == 1
-    assert 0 < pws._estreno_memo[0] - _t.monotonic() <= pws._ESTRENO_TTL_VACIA_S < pws._ESTRENO_TTL_S
+    # (t + 5,0) − t no da 5,0 exacto en coma flotante: con el reloj grueso de Windows las dos
+    # lecturas caen en el mismo tick y la resta daba 5,000000000000114 (CI, 21/12).
+    assert 0 < pws._estreno_memo[0] - _t.monotonic() <= pws._ESTRENO_TTL_VACIA_S + 1e-6
+    assert pws._ESTRENO_TTL_VACIA_S < pws._ESTRENO_TTL_S
     monkeypatch.setattr(pws, "_estreno_memo", (_t.monotonic() - 1.0, frozenset()))
     assert pws.simbolos_en_estreno() == frozenset() and len(vacio) == 2
 
