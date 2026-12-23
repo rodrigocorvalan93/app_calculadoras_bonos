@@ -40,3 +40,55 @@
   </div>
 </div>
 {% endmacro %}
+
+{# La TIR en cada dólar (23/12). `dol` = cashflow_fondo._en_cada_dolar: por fila
+   tres lecturas — cada bono en su dólar (canje constante), todo en MEP y todo
+   en cable (el canje sólo sobre el valor de hoy; el flujo queda igual). Las
+   filas llegan armadas (`dol.filas_html`, routes/posiciones._cf_dolares_html). #}
+{% macro cuadro_dolares(dol, mon_fondo) %}
+<div class="card cf-dol-card">
+  <div class="card-title">
+    <span>La TIR en cada dólar · MEP y cable</span>
+    <span class="card-title-aux">canje de hoy <b>{{ (dol.canje * 100) | ar_num(2) }} %</b> · CCL {{ dol.ccl | ar_num(2) }} ÷ MEP {{ dol.mep | ar_num(2) }}</span>
+  </div>
+  <div class="card-body">
+    <p class="u-note u-mt0 u-mb8">
+      Un bono en dólares tiene <b>un solo flujo y dos precios</b>: en MEP y en cable. Acá el valor de hoy de cada tenencia se pasa al otro dólar con el canje
+      y el flujo queda igual: es la TIR de comprar hoy por la otra pata.
+    </p>
+    <div class="table-scroll">
+    <table id="cf-dol" class="cashflows cf-dol">
+      <thead>
+        <tr>
+          <th class="u-left" rowspan="2">Flujo</th>
+          <th rowspan="2">Tenencias</th>
+          <th colspan="2" class="cf-grp" title="El valor de hoy de esas tenencias, en cada dólar. De uno al otro va el canje de hoy.">Valor hoy</th>
+          <th rowspan="2" title="Sin pasar nada: cada bono contra su precio en el dólar en que paga. En las filas que suman monedas equivale a que el canje de hoy siga igual hasta cada cobro: es la TIR del consolidado de arriba, y es la misma se mire en MEP o en cable.">Cada uno<br>en su dólar</th>
+          <th colspan="2" class="cf-grp" title="Lo que paga en cable se valúa hoy en dólares MEP (valor en cable × CCL ÷ MEP) y su flujo queda igual. Lo que paga en MEP no cambia.">Todo en MEP{% if mon_fondo == "USB" %} · el dólar del fondo{% endif %}</th>
+          <th colspan="2" class="cf-grp" title="Lo que paga en MEP se valúa hoy en dólares cable (valor en MEP × MEP ÷ CCL) y su flujo queda igual. Lo que paga en cable no cambia.">Todo en cable{% if mon_fondo == "USD" %} · el dólar del fondo{% endif %}</th>
+          <th rowspan="2" title="TIR en cable menos TIR en MEP: lo que vale el canje en tasa para ese flujo. Es aproximadamente canje ÷ duration modificada.">Cable − MEP</th>
+        </tr>
+        <tr>
+          <th>en MEP</th><th>en cable</th>
+          <th title="TIR efectiva anual del flujo contra su valor de hoy en dólares MEP">TIR</th><th title="Duration de Macaulay a esa TIR, en años">Dur</th>
+          <th title="TIR efectiva anual del flujo contra su valor de hoy en dólares cable">TIR</th><th title="Duration de Macaulay a esa TIR, en años">Dur</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{ dol.filas_html | safe }}
+      </tbody>
+    </table>
+    </div>
+    <ul class="cf-notas">
+      <li><b>Todo en MEP / todo en cable</b>: el canje se aplica sólo al <b>valor de hoy</b>; cada dólar que se cobra vale uno, sea MEP o cable.
+        Un dólar MEP vale hoy {{ dol.usb_en_usd | ar_num(4) }} dólares cable{% if dol.canje > 0 %}, así que lo que paga en MEP cuesta menos en cable y rinde más{% elif dol.canje < 0 %}, así que lo que paga en MEP cuesta más en cable y rinde menos{% endif %}.</li>
+      <li><b>Cada uno en su dólar</b>: si el canje de hoy siguiera igual hasta cada cobro, la TIR de cada bono no cambia al mirarlo en el otro dólar.
+        Es lo que hace el consolidado de arriba. Las dos lecturas son los extremos: canje que se mantiene, o canje que no cuenta al cobrar.</li>
+      <li>La diferencia entre cable y MEP es ≈ <b>canje ÷ duration</b>: mueve mucho a un bono corto y poco a uno largo. Por eso se recalcula sobre el flujo
+        y no se le suma el canje a la TIR. Por tenencia está en el detalle de abajo (columnas TIR MEP y TIR cable).</li>
+      {% if dol.con_pesos %}<li>Los flujos en pesos pasan a cada dólar como en el consolidado: al tipo de cambio de hoy y, en la lectura proyectada, siguiendo al A3500 proyectado con la brecha de hoy.</li>{% endif %}
+      <li class="muted">El canje sale del CCL y el MEP de arriba (los implícitos de hoy o los que tipees), el mismo para todos los bonos; la otra pata de cada bono puede cotizar algo distinto.</li>
+    </ul>
+  </div>
+</div>
+{% endmacro %}

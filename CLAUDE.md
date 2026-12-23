@@ -1271,6 +1271,58 @@ consolidado, y diciendo qué parte del fondo cubre y qué calcs faltan.
   proyectada el dólar sigue al A3500 proyectado con la brecha de hoy constante
   (`crecimiento_fx`). Una sola moneda igual a la del fondo = una sola fila
   («Todo el flujo»), sin duplicar.
+- **La TIR en cada dólar** (23/12, cuadro `#cf-dol` debajo del resumen).
+  Pedido del desk: un fondo mitad MEP y mitad cable a un año, con el MEP al
+  1 % y el cable al 6 %, "queda todo al 6 % en cable o todo al 1 % en MEP"; el
+  consolidado mostraba 3,56 %. Las dos cuentas son correctas y responden a
+  supuestos distintos sobre el canje, por eso el cuadro muestra las TRES
+  lecturas por fila y dice cuál es cuál:
+  - **Cada uno en su dólar** (`propia`): cada bono contra su precio en el
+    dólar en que paga. Al sumar monedas equivale a pasar el flujo del otro
+    dólar con el canje de hoy en TODAS las fechas (canje constante): es el
+    consolidado de siempre y da lo mismo en MEP que en cable.
+  - **Todo en MEP / todo en cable** (`USB` / `USD`): el canje se aplica sólo
+    al VALOR de hoy de lo que paga en el otro dólar (valor × MEP ÷ CCL o al
+    revés) y su flujo queda igual, un dólar cobrado es un dólar. Es la TIR de
+    comprar hoy por la otra pata («al precio que entra» de Curvas), con el
+    canje implícito del plazo (o el CCL / MEP tipeados) igual para todos los
+    bonos, no con el precio de la otra pata de cada uno.
+  - **No es sumarle el canje a la TIR**: la diferencia es ≈ canje ÷ duration
+    modificada, así que con 3 % de canje un bono a 4 meses pasa de 5,5 % a
+    16,5 % y uno a 4 años suma 0,8 pp. Siempre se recalcula la raíz sobre el
+    flujo (`cashflow_fondo._en_cada_dolar`, `combinar(dolares=True)`); la
+    columna «Cable − MEP» la deja a la vista.
+  - Filas: cada dólar que tenga el fondo, los dos juntos y, sólo en un fondo
+    en DÓLARES con flujos en pesos, todo el flujo (los pesos van a cada dólar
+    como en su consolidado; ahí «cada uno en su dólar» ES la TIR del
+    consolidado, en las dos lecturas). En un fondo en pesos el cuadro es sólo
+    de su parte en dólares: "todo el fondo en dólares" sería otra cuenta (la
+    TIR en pesos con un camino del dólar), no la del canje. Sin CCL y MEP a
+    la vez no hay canje: no hay cuadro y una nota dice cómo verlo
+    (`tabla_fx()["canje"]` es None si falta alguno).
+  - Por tenencia: columnas «TIR MEP» y «TIR cable» del detalle (`tir_usb` /
+    `tir_usd`; una valuada a la cartera usa ese valor).
+  - Verificado: el ejemplo del desk exacto; contra una cuenta independiente
+    con scipy (tres monedas, dos lecturas, canje negativo); y con 242 bonos
+    hard dollar reales contra `compute_metrics(modo "dirty")` de la MISMA
+    ficha al precio sucio × canje (peor diferencia de TIR 2e-8).
+  - Eficiencia: opt-in (Diseño de Portafolio llama a `combinar` en cada tecla
+    y no lo pide). La TIR «en el otro dólar» usa `_tir_desde` (Newton a secas
+    desde una semilla cercana, `_semilla`: exacta en un bono de un pago; con
+    flujos ≥ 0 el valor presente es convexo y decreciente, así que no se
+    pasa; lo que no cierra lo decide `tir`) y las filas se arman en Python
+    (`_cf_dolares_html`). De paso `_crec_de` guarda el camino del dólar
+    proyectado en el dict de flujos de cada ficha (era 1 ms por pedido en un
+    fondo con pesos y dólares). Medido antes → después, dos rondas alternadas
+    (ms avg · p50 · p95 · p99): 15 tenencias en tres monedas 12,4-12,7 ·
+    12,0-12,2 · 15,7-16,1 · 16,6-16,9 → 12,8-13,4 · 12,5-12,7 · 15,3-17,4 ·
+    17,2-17,9; 60 tenencias en dólares 21,4-22,1 · 20,0 · 22,0-28,7 ·
+    24,1-31,0 → 23,3-25,5 · 21,6-23,1 · 24,1-32,4 · 33,7-38,5; 84 en tres
+    monedas 28,8-38,1 · 27,2-37,7 · 30,3-46,7 · 38,9-48,7 → 29,9-31,1 ·
+    28,2-28,4 · 32,5-41,7 · 40,6-42,8.
+  - Queda afuera: usar el precio de la otra pata de cada bono cuando opera,
+    un canje esperado al cobro distinto de los dos extremos, y el mismo
+    cuadro en Diseño de Portafolio (`combinar(dolares=True)` ya lo da).
 - **Quién paga cada día** (13/12, pedido del desk): la última columna del
   flujo por fecha («Pagan») lista los códigos de la cartera que pagan ese día,
   del que más paga al que menos (antes era la cuenta: 2, 1…). El tooltip trae
@@ -1312,7 +1364,9 @@ consolidado, y diciendo qué parte del fondo cubre y qué calcs faltan.
 - Regresión: `tests/test_cashflow_fondo.py` (fórmulas contra scipy, un bono
   solo contra rentafija, la regla del proyectado contra una cuenta con pandas,
   el final de la proyección, por moneda y consolidado contra una cuenta
-  independiente, cobertura, fondos visibles y HTTP).
+  independiente, cobertura, fondos visibles y HTTP; la TIR en cada dólar: el
+  ejemplo del desk, la cuenta independiente, rentafija al precio con canje,
+  la raíz rápida contra `tir` y el cuadro en la pantalla).
 
 ## Diseño de Portafolio — cartera teórica (sólo superuser, 13/12)
 

@@ -25,6 +25,16 @@ la moneda del fondo. Consolidar necesita un tipo de cambio: el CCL / MEP
 implícito de hoy (o el que tipee el usuario); en la lectura proyectada el
 dólar sigue al A3500 proyectado con la brecha de hoy constante.
 
+**La TIR en cada dólar** (23/12, `combinar(dolares=True)` → `_en_cada_dolar`):
+el consolidado pasa el flujo del otro dólar con el canje de hoy en TODAS las
+fechas (canje constante), así que un bono MEP rinde lo mismo adentro de un
+fondo cable. La otra lectura del desk aplica el canje sólo al VALOR de hoy y
+deja el flujo igual (un dólar cobrado es un dólar): es la TIR de comprar hoy
+por la otra pata. Un bono MEP al 1 % en MEP con 5 % de canje y un año de
+duration rinde ~6 % en cable; uno cable al 6 % rinde ~1 % en MEP. La
+diferencia es ≈ canje ÷ duration: no es pareja entre bonos, por eso se
+recalcula la raíz sobre cada flujo y nunca se suma un spread.
+
 Valor de cada tenencia ("precio" del bono-fondo): VN × Σ flujo·(1 + TIR)^(−t)
 con la TIR de mercado de la fila de Posiciones, es decir el precio sucio de
 mercado sin depender de la unidad del precio (clean / dirty, residual / VN
@@ -45,6 +55,7 @@ import numpy as np
 logger = logging.getLogger("backend.cashflow_fondo")
 
 MONEDAS = ("ARS", "USB", "USD")
+DOLARES = ("USB", "USD")
 MON_TXT = {"ARS": "pesos", "USB": "dólar MEP", "USD": "dólar cable"}
 MODOS = ("base", "proy")
 
@@ -129,6 +140,21 @@ def crecimiento_fx(ordinales: Any, settle_ord: int) -> Tuple[np.ndarray, Optiona
     if not (den > 0):
         return np.ones(len(o)), None
     return _asof(s, o) / den, date.fromordinal(int(s[0][-1]))
+
+
+def _crec_de(fl: Dict[str, Any], s_ord: int) -> Tuple[np.ndarray, Optional[date]]:
+    """`crecimiento_fx` a las fechas de pago de UNA ficha, guardado en su
+    propio dict de flujos (que ya está memoizado por ficha, liquidación e
+    índices): en un fondo con pesos y dólares era una búsqueda por tenencia en
+    cada pedido (~1 ms con 60). Vale mientras sean la misma liquidación, la
+    misma serie proyectada y la misma función (los tests la reemplazan)."""
+    serie = _serie("a3500_proyectado", "tca3500")
+    hit = fl.get("_crec")
+    if hit is not None and hit[0] == s_ord and hit[1] is serie and hit[2] is crecimiento_fx:
+        return hit[3], hit[4]
+    g, fin = crecimiento_fx(fl["pago"], s_ord)
+    fl["_crec"] = (s_ord, serie, crecimiento_fx, g, fin)
+    return g, fin
 
 
 # ── flujos de UNA ficha, por 1 VN, en la moneda en que paga ──────────────────
@@ -345,6 +371,8 @@ def tabla_fx(ccl: Optional[float], mep: Optional[float]) -> Dict[str, Any]:
         return v if np.isfinite(v) and v > 0 else None
 
     c, m = ok(ccl), ok(mep)
+    # CCL ÷ MEP − 1, sólo con los DOS como dato: con uno solo no hay canje que aplicar
+    canje = (c / m - 1.0) if (c and m) else None
     nota = ""
     if c and not m:
         m, nota = c, "Sin MEP: se usa el CCL para los dos dólares (sin canje)."
@@ -352,7 +380,7 @@ def tabla_fx(ccl: Optional[float], mep: Optional[float]) -> Dict[str, Any]:
         c, nota = m, "Sin CCL: se usa el MEP para los dos dólares (sin canje)."
     elif not c and not m:
         nota = "Sin CCL ni MEP: no se puede consolidar pesos con dólares; cable y MEP se toman 1 a 1."
-    return {"ARS": 1.0, "USD": c, "USB": m, "nota": nota}
+    return {"ARS": 1.0, "USD": c, "USB": m, "nota": nota, "canje": canje}
 
 
 def tasa(de: str, a: str, fx: Dict[str, Any]) -> Optional[float]:
@@ -389,7 +417,7 @@ def _bucket_orden(label: str) -> Tuple[int, int]:
 class _Vista:
     """Acumulador de un sub-cashflow (una moneda, o el consolidado)."""
 
-    __slots__ = ("key", "moneda", "valor", "n", "por_fecha", "tir_num", "tir_den", "valor_mercado")
+    __slots__ = ("key", "moneda", "valor", "n", "por_fecha", "tir_num", "tir_den", "valor_mercado", "_arr")
 
     def __init__(self, key: str, moneda: str) -> None:
         self.key, self.moneda = key, moneda
@@ -400,6 +428,16 @@ class _Vista:
         self.por_fecha: Dict[int, list] = {}
         self.tir_num = 0.0
         self.tir_den = 0.0
+        self._arr: Optional[tuple] = None
+
+    def arrays(self) -> Tuple[List[int], List[np.ndarray]]:
+        """(ordinales de pago ordenados, [rb, ab, rp, ap]) del flujo sumado.
+        Se arma una vez, cuando ya no entra nada más (lo usan `cerrar` y el
+        cuadro de la TIR en cada dólar)."""
+        if self._arr is None:
+            ords = sorted(self.por_fecha)
+            self._arr = (ords, [np.array([self.por_fecha[o][i] for o in ords], dtype=float) for i in range(4)])
+        return self._arr
 
     def sumar(self, it: Dict[str, Any], valor: float, escala: float, crec: Optional[np.ndarray]) -> None:
         """`escala` = VN × tipo de cambio de hoy; `crec` = camino del tipo de
@@ -432,10 +470,9 @@ class _Vista:
                 quien[1] += c + d
 
     def cerrar(self, settle: date, hoy: date, con_filas: bool = True) -> Dict[str, Any]:
-        ords = sorted(self.por_fecha)
+        ords, cols = self.arrays()
         s_ord = settle.toordinal()
         t = np.maximum(np.array([o - s_ord for o in ords], dtype=float) / 365.0, 0.0)
-        cols = [np.array([self.por_fecha[o][i] for o in ords], dtype=float) for i in range(4)]
         rb, ab, rp, ap = cols
         v = self.valor if self.valor > 0 else None
         out: Dict[str, Any] = {
@@ -485,8 +522,144 @@ def _barras(ords: List[int], renta: np.ndarray, amort: np.ndarray, hoy: date,
     return bars
 
 
+# ── la TIR en cada dólar: el canje sobre el valor de hoy ─────────────────────
+def _tir_desde(t: np.ndarray, cf: np.ndarray, valor: Optional[float], y0: Optional[float]) -> Optional[float]:
+    """La misma raíz que `tir`, buscada con Newton a secas desde una semilla
+    cercana (tres o cuatro pasadas de tres operaciones). Con flujos ≥ 0 el
+    valor presente es decreciente y convexo en la tasa: desde cualquier punto
+    el primer paso cae del lado de la raíz donde Newton ya no se pasa. Es para
+    las TIR «en el otro dólar» (una por tenencia): con `tir`, que acota y
+    verifica el intervalo en cada llamada, eran 35 µs cada una. Si algo no
+    cierra (sin semilla, paso fuera de rango, no converge) decide `tir`."""
+    if y0 is None or valor is None or not (valor > 0) or not np.isfinite(y0) or len(cf) == 0:
+        return tir(t, cf, valor, y0)
+    y = float(y0)
+    tcf = t * cf
+    for _ in range(12):
+        if not (-0.99 < y < 1e5):
+            break
+        base = np.power(1.0 + y, -t)
+        f = float(cf.dot(base)) - valor
+        d = -float(tcf.dot(base)) / (1.0 + y)
+        if not (d < 0.0):
+            break
+        paso = y - f / d
+        if abs(paso - y) < 1e-9:                   # convergencia cuadrática: el error que queda es < 1e-15
+            # una raíz absurda (o fuera del rango en que `tir` busca) la decide `tir`
+            return paso if (-0.99 < paso < 1e5) else tir(t, cf, valor, y0)
+        y = paso
+    return tir(t, cf, valor, y0)
+
+
+def _tir_dur(t: np.ndarray, cf: np.ndarray, valor: Optional[float], y0: Optional[float] = None) -> Dict[str, Any]:
+    """TIR y duration (Macaulay y modificada) del flujo contra `valor`."""
+    y = _tir_desde(t, cf, valor, y0)
+    if y is None:
+        return {"tir": None, "dur": None, "md": None}
+    pv = cf * np.power(1.0 + y, -t)
+    p = float(pv.sum())
+    if not (p > 0):
+        return {"tir": y, "dur": None, "md": None}
+    d = float(t.dot(pv)) / p
+    return {"tir": y, "dur": d, "md": d / (1.0 + y)}
+
+
+def _semilla(y: Optional[float], dur: Optional[float], k: float) -> Optional[float]:
+    """Por dónde empezar a buscar la TIR cuando el valor se multiplica por `k`
+    (exacta en un bono de un solo pago; la raíz no depende de la semilla)."""
+    if y is None or not dur or dur <= 0 or not (k > 0):
+        return y
+    return (1.0 + y) * k ** (-1.0 / max(dur, 0.02)) - 1.0
+
+
+def _en_cada_dolar(por_mon: Dict[str, "_Vista"], fx: Dict[str, Any], s_ord: int,
+                   mon_fondo: str = "") -> Optional[Dict[str, Any]]:
+    """El cuadro «la TIR en cada dólar». Tres lecturas por fila:
+
+    - `propia`: cada bono contra su precio en el dólar en que paga. En una
+      fila que suma monedas es el canje de hoy en TODAS las fechas (canje
+      constante): la del consolidado, y no depende de en qué dólar se mire.
+    - `USB` / `USD`: todo en MEP / todo en cable. El VALOR de hoy de lo que
+      paga en el otro dólar se pasa con el canje y su flujo queda igual (un
+      dólar cobrado es un dólar): la TIR de comprar hoy por esa pata.
+
+    Filas: cada dólar que tenga el fondo, los dos juntos y, en un fondo en
+    DÓLARES que además tiene flujos en pesos, todo el flujo (los pesos van a
+    cada dólar como en su consolidado: tipo de cambio de hoy, y en la lectura
+    proyectada el camino del A3500 proyectado). En un fondo en pesos el cuadro
+    es sólo de su parte en dólares: «todo el fondo en dólares» ahí sería otra
+    cuenta (la TIR en pesos con un camino del dólar), no la del canje. None
+    sin flujos en dólares; `{"sin_canje": True}` si hay dólares y falta alguno
+    de los dos tipos de cambio."""
+    dols = [m for m in DOLARES if m in por_mon]
+    if not dols:
+        return None
+    if fx.get("canje") is None:                    # hay dólares pero falta el CCL o el MEP: se dice
+        return {"sin_canje": True, "filas": []}
+    ccl, mep = float(fx["USD"]), float(fx["USB"])
+    k = {"USB": {"USB": 1.0, "USD": mep / ccl}, "USD": {"USB": ccl / mep, "USD": 1.0},
+         "ARS": {"USB": 1.0 / mep, "USD": 1.0 / ccl}}
+    arr: Dict[str, tuple] = {}
+    for m, v in por_mon.items():
+        ords, (rb, ab, rp, ap) = v.arrays()
+        o = np.array(ords, dtype=np.int64)
+        arr[m] = (np.maximum((o - s_ord).astype(float) / 365.0, 0.0), rb + ab, rp + ap, o)
+    con_pesos = "ARS" in por_mon and mon_fondo in DOLARES
+    g = crecimiento_fx(arr["ARS"][3], s_ord)[0] if con_pesos else None
+
+    def flujo(m: str, x: str, modo: str, fijo: bool) -> np.ndarray:
+        """El flujo de la moneda `m` visto en el dólar `x`. `fijo` = canje
+        constante: el flujo del otro dólar también se pasa con el canje de hoy."""
+        cf = arr[m][1 if modo == "base" else 2]
+        if m == "ARS":
+            cf = cf * k["ARS"][x]
+            return (cf / g) if modo == "proy" else cf
+        return (cf * k[m][x]) if (fijo and m != x) else cf
+
+    def lectura(mons: List[str], modo: str) -> Dict[str, Any]:
+        t = np.concatenate([arr[m][0] for m in mons]) if len(mons) > 1 else arr[mons[0]][0]
+
+        def una(x: str, fijo: bool, y0: Optional[float]) -> Dict[str, Any]:
+            cf = [flujo(m, x, modo, fijo) for m in mons]
+            valor = sum(por_mon[m].valor * k[m][x] for m in mons)
+            return _tir_dur(t, np.concatenate(cf) if len(cf) > 1 else cf[0], valor, y0)
+
+        if len(mons) == 1:                         # un solo dólar: su TIR, y la misma plata vista en el otro
+            m = mons[0]
+            otro = "USD" if m == "USB" else "USB"
+            v = por_mon[m]
+            prop = una(m, False, (v.tir_num / v.tir_den) if v.tir_den > 0 else None)
+            out = {"propia": prop, m: prop, otro: una(otro, False, _semilla(prop["tir"], prop["dur"], k[m][otro]))}
+        else:
+            prop = una("USD", True, None)          # canje constante: da lo mismo en qué dólar se mire
+            out = {"propia": prop}
+            for x in DOLARES:
+                out[x] = una(x, False, prop["tir"])
+        a, b = out["USB"]["tir"], out["USD"]["tir"]
+        out["dif"] = (b - a) if (a is not None and b is not None) else None
+        return out
+
+    def fila(key: str, mons: List[str]) -> Dict[str, Any]:
+        igual = all(np.array_equal(arr[m][1], arr[m][2]) for m in mons) and \
+            ("ARS" not in mons or g is None or bool(np.all(g == 1.0)))
+        base = lectura(mons, "base")
+        return {"key": key, "monedas": mons, "n": sum(por_mon[m].n for m in mons),
+                "valor": {x: sum(por_mon[m].valor * k[m][x] for m in mons) for x in DOLARES},
+                "base": base, "proy": base if igual else lectura(mons, "proy"), "proy_igual": igual}
+
+    filas = [fila(m, [m]) for m in dols]
+    if len(dols) == 2:
+        filas.append(fila("dol", dols))
+    if con_pesos:
+        filas.append(fila("todo", ["ARS"] + dols))
+    return {"canje": float(fx["canje"]), "ccl": ccl, "mep": mep, "usb_en_usd": mep / ccl, "usd_en_usb": ccl / mep,
+            "filas": filas, "con_pesos": con_pesos, "dos": len(dols) == 2,
+            "proy_distinta": any(not f["proy_igual"] for f in filas)}
+
+
 def combinar(items: List[Dict[str, Any]], settle: date, mon_fondo: str, fx: Dict[str, Any],
-             hoy: Optional[date] = None, ver: Optional[str] = None, con_filas: bool = True) -> Dict[str, Any]:
+             hoy: Optional[date] = None, ver: Optional[str] = None, con_filas: bool = True,
+             dolares: bool = False) -> Dict[str, Any]:
     """Arma el cashflow combinado.
 
     `con_filas=False` no arma el flujo por fecha de ninguna vista (medidas y
@@ -496,6 +669,11 @@ def combinar(items: List[Dict[str, Any]], settle: date, mon_fondo: str, fx: Dict
     "USD"; None = de todas). Las medidas y las barras van siempre para todas:
     con 120 tenencias en tres monedas las filas de las cuatro vistas eran la
     mitad del trabajo, y la pantalla muestra una tabla a la vez.
+
+    `dolares=True` suma el cuadro «la TIR en cada dólar» (`res["dolares"]`,
+    ver `_en_cada_dolar`) y, por tenencia en dólares, su TIR en MEP y en
+    cable (`tir_usb` / `tir_usd` del detalle). Sin el flag no se calcula nada
+    de eso (Diseño de Portafolio llama a esta función en cada tecla).
 
     `items`: una entrada por tenencia CON flujos — `{code, ficha, nombre,
     cantidad, valor_cartera (en la moneda del fondo), tir (de mercado o None),
@@ -514,6 +692,8 @@ def combinar(items: List[Dict[str, Any]], settle: date, mon_fondo: str, fx: Dict
     usa_fx_proy = False
     fx_fin: Optional[date] = None
     fx_fuera = 0.0
+    con_canje = bool(dolares) and fx.get("canje") is not None
+    k_dol = {"USB": tasa("USB", "USD", fx) or 1.0, "USD": tasa("USD", "USB", fx) or 1.0}   # al otro dólar
 
     for it in items:
         fl = it["fl"]
@@ -524,8 +704,10 @@ def combinar(items: List[Dict[str, Any]], settle: date, mon_fondo: str, fx: Dict
         a_fondo = tasa(m, mf, fx)                 # moneda del bono → moneda del fondo
         valor = None
         fuente = None
+        dsc = None
         if y is not None and np.isfinite(y) and y > -0.99:
-            pv = float(np.sum((fl["rb"] + fl["ab"]) * np.power(1.0 + float(y), -t)))
+            dsc = (fl["rb"] + fl["ab"]) * np.power(1.0 + float(y), -t)
+            pv = float(np.sum(dsc))
             if pv > 0:
                 valor, fuente = cant * pv, "mercado"
         if valor is None:
@@ -537,6 +719,20 @@ def combinar(items: List[Dict[str, Any]], settle: date, mon_fondo: str, fx: Dict
             sin_valor.append(it)
             continue
         it = dict(it, fuente=fuente, tir=(float(y) if fuente == "mercado" else None))
+        tir_en: Dict[str, Optional[float]] = {}
+        if con_canje and m in DOLARES and cant > 0:
+            # la misma plata contra el valor de hoy en cada dólar (el canje sólo sobre el valor)
+            cf1 = fl["rb"] + fl["ab"]
+            v1 = valor / cant
+            if fuente == "mercado":                # su TIR ya es la del valor: sólo falta la duration
+                y_p = float(y)
+                d_p = float(t.dot(dsc)) / v1
+            else:                                  # valuado a la cartera: la TIR que da ese valor
+                prop = _tir_dur(t, cf1, v1)
+                y_p, d_p = prop["tir"], prop["dur"]
+            otro = "USD" if m == "USB" else "USB"
+            k_otro = k_dol[m]
+            tir_en = {m: y_p, otro: _tir_desde(t, cf1, v1 * k_otro, _semilla(y_p, d_p, k_otro))}
         vista = por_mon.get(m)
         if vista is None:
             vista = por_mon[m] = _Vista(m, m)
@@ -545,7 +741,7 @@ def combinar(items: List[Dict[str, Any]], settle: date, mon_fondo: str, fx: Dict
         if a_fondo:
             crec = None
             if m != mf and (m == "ARS" or mf == "ARS"):
-                g, fin = crecimiento_fx(fl["pago"], s_ord)
+                g, fin = _crec_de(fl, s_ord)
                 crec = g if mf == "ARS" else 1.0 / g
                 usa_fx_proy, fx_fin = True, fin
                 if fin is not None:
@@ -572,6 +768,7 @@ def combinar(items: List[Dict[str, Any]], settle: date, mon_fondo: str, fx: Dict
             # el valor a mercado contra el de la cartera de ESCO: un desvío grande suele ser
             # la unidad del VN (residual vs original) o un precio viejo
             "desvio": ((valor_fondo / vc - 1.0) if (valor_fondo and vc and vc > 0) else None),
+            "tir_usb": tir_en.get("USB"), "tir_usd": tir_en.get("USD"),
         })
 
     vistas = []
@@ -611,6 +808,7 @@ def combinar(items: List[Dict[str, Any]], settle: date, mon_fondo: str, fx: Dict
         notas.append({"tipo": "fx", "indice": "A3500", "fin": fx_fin, "monto": fx_fuera,
                       "pct": (fx_fuera / total_proy) if total_proy > 0 else None})
     return {"settle": settle, "mon_fondo": mf, "vistas": vistas, "detalle": detalle, "unica": unica, "ver": ver,
+            "dolares": _en_cada_dolar(por_mon, fx, s_ord, mf) if dolares else None,
             "monedas": [m for m in MONEDAS if m in por_mon],
             "sin_valor": sin_valor, "sin_fx": sin_fx, "notas": notas,
             "usa_fx": any(d["moneda"] != mf for d in detalle), "usa_fx_proy": usa_fx_proy,

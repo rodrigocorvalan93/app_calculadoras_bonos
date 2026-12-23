@@ -643,3 +643,370 @@ def test_los_codigos_de_la_cartera_van_escapados() -> None:
     # la celda «Pagan» y su tooltip: el código de la cartera escapado en los dos lugares
     assert 'title="&lt;img src=x onerror=1&gt; · ' in filas and ">&lt;img src=x onerror=1&gt;</td></tr>" in filas
     assert "<img" not in det and "&lt;img src=x onerror=1&gt;" in det and "<b>x</b>" not in det and "A%22B" in det
+
+
+# ── la TIR en cada dólar: el canje sobre el valor de hoy (23/12) ─────────────
+def _raiz(dias: List[float], montos: List[float], valor: float) -> float:
+    return brentq(lambda r: sum(x * (1 + r) ** (-d / 365.0) for d, x in zip(dias, montos)) - valor, -0.9, 50.0, xtol=1e-14)
+
+
+def test_la_tir_en_cada_dolar_el_ejemplo_del_desk() -> None:
+    """Un fondo mitad MEP, mitad cable, a un año: el MEP rinde 1 % en MEP y 6 %
+    en cable (se le aplica el descuento del canje), el cable 6 % en cable y 1 %
+    en MEP. Todo en cable queda al 6 % y todo en MEP al 1 %. El consolidado de
+    siempre (canje constante) da el promedio, y es el mismo en los dos dólares."""
+    sd = date(2027, 1, 4)
+    mep = 1000.0
+    ccl = mep * 1.06 / 1.01                                   # el canje que lleva 1 % en MEP a 6 % en cable
+    items = [
+        {"code": "MEP1", "ficha": "MEP1", "nombre": "", "cantidad": 1.01e6, "valor_cartera": None, "tir": 0.01,
+         "fl": _fl("USB", [365], [0.0], [1.0], sd)},
+        {"code": "CAB1", "ficha": "CAB1", "nombre": "", "cantidad": 1.06e6, "valor_cartera": None, "tir": 0.06,
+         "fl": _fl("USD", [365], [0.0], [1.0], sd)},
+    ]
+    fx = cff.tabla_fx(ccl, mep)
+    assert fx["canje"] == pytest.approx(1.06 / 1.01 - 1.0, rel=1e-12)
+    for mf in ("USD", "USB", "ARS"):
+        res = cff.combinar(items, sd, mf, fx, dolares=True)
+        d = res["dolares"]
+        assert d["canje"] == pytest.approx(fx["canje"]) and d["dos"] and not d["con_pesos"] and not d["proy_distinta"]
+        assert d["usb_en_usd"] == pytest.approx(mep / ccl) and d["usd_en_usb"] == pytest.approx(ccl / mep)
+        f = {x["key"]: x for x in d["filas"]}
+        assert list(f) == ["USB", "USD", "dol"] and all(x["proy_igual"] and x["proy"] is x["base"] for x in d["filas"])
+        # lo que paga en MEP: 1 % en MEP, 6 % en cable; vale 1 M en MEP y menos en cable
+        b = f["USB"]["base"]
+        assert b["USB"]["tir"] == pytest.approx(0.01, abs=1e-10) and b["USD"]["tir"] == pytest.approx(0.06, abs=1e-10)
+        assert b["propia"] is b["USB"] and b["dif"] == pytest.approx(0.05, abs=1e-10)
+        assert f["USB"]["valor"]["USB"] == pytest.approx(1e6) and f["USB"]["valor"]["USD"] == pytest.approx(1e6 * mep / ccl)
+        # lo que paga en cable: 6 % en cable, 1 % en MEP
+        b = f["USD"]["base"]
+        assert b["USD"]["tir"] == pytest.approx(0.06, abs=1e-10) and b["USB"]["tir"] == pytest.approx(0.01, abs=1e-10)
+        assert b["propia"] is b["USD"] and f["USD"]["valor"]["USB"] == pytest.approx(1e6 * ccl / mep)
+        # los dos juntos: TODO al 1 % en MEP y TODO al 6 % en cable
+        b = f["dol"]["base"]
+        assert b["USB"]["tir"] == pytest.approx(0.01, abs=1e-10) and b["USD"]["tir"] == pytest.approx(0.06, abs=1e-10)
+        assert b["USB"]["dur"] == pytest.approx(1.0) and b["USD"]["dur"] == pytest.approx(1.0) and f["dol"]["n"] == 2
+        # sin pasar nada (canje constante): el consolidado de siempre, entre los dos
+        cons = res["vistas"][0]
+        assert cons["key"] == "cons" and b["propia"]["tir"] == pytest.approx(cons["base"]["tir"], abs=1e-10)
+        assert 0.01 < b["propia"]["tir"] < 0.06
+        # por tenencia: su TIR en cada dólar
+        det = {x["code"]: x for x in res["detalle"]}
+        assert det["MEP1"]["tir_usb"] == pytest.approx(0.01, abs=1e-12) and det["MEP1"]["tir_usd"] == pytest.approx(0.06, abs=1e-10)
+        assert det["CAB1"]["tir_usd"] == pytest.approx(0.06, abs=1e-12) and det["CAB1"]["tir_usb"] == pytest.approx(0.01, abs=1e-10)
+
+
+def test_la_tir_en_cada_dolar_contra_una_cuenta_independiente(monkeypatch) -> None:
+    """Las tres lecturas de cada fila, sin proyectar y proyectadas, contra una
+    cuenta aparte (raíz con scipy): el canje se aplica al VALOR de lo que paga
+    en el otro dólar y su flujo queda igual; los pesos van al tipo de cambio de
+    hoy y, proyectados, se dividen por el camino del dólar."""
+    sd = date(2027, 1, 4)
+    ccl, mep, td = 1400.0, 1500.0, 0.0005                       # canje negativo a propósito: no se asume el signo
+    monkeypatch.setattr(cff, "crecimiento_fx", _crecimiento(td, sd + timedelta(days=4000)))
+    items = _sintetico(sd)
+    fx = cff.tabla_fx(ccl, mep)
+    assert fx["canje"] == pytest.approx(ccl / mep - 1.0) and fx["canje"] < 0
+    k = {"USB": {"USB": 1.0, "USD": mep / ccl}, "USD": {"USB": ccl / mep, "USD": 1.0}, "ARS": {"USB": 1 / mep, "USD": 1 / ccl}}
+
+    def cuenta(mons: List[str], x: str, modo: str, fijo: bool) -> float:
+        """TIR de las tenencias de `mons` vistas en el dólar `x`."""
+        dias, montos, valor = [], [], 0.0
+        for it in items:
+            fl, m = it["fl"], it["fl"]["moneda"]
+            if m not in mons:
+                continue
+            dd = (fl["pago"] - sd.toordinal()).tolist()
+            tot = (fl["rb"] + fl["ab"]) if modo == "base" else (fl["rp"] + fl["ap"])
+            valor += it["cantidad"] * sum(c * (1 + it["tir"]) ** (-d / 365.0)
+                                          for c, d in zip((fl["rb"] + fl["ab"]).tolist(), dd)) * k[m][x]
+            for d, c in zip(dd, tot.tolist()):
+                if m == "ARS":
+                    esc = k["ARS"][x] / ((1.0 + td * d) if modo == "proy" else 1.0)
+                else:
+                    esc = k[m][x] if (fijo and m != x) else 1.0
+                dias.append(d)
+                montos.append(c * it["cantidad"] * esc)
+        return _raiz(dias, montos, valor)
+
+    por_fondo = {}
+    for mf in ("USD", "USB", "ARS"):
+        res = cff.combinar(items, sd, mf, fx, dolares=True)
+        d = res["dolares"]
+        por_fondo[mf] = d
+        f = {x["key"]: x for x in d["filas"]}
+        assert f["dol"]["n"] == 2 and f["dol"]["proy_igual"] and d["dos"]
+        filas_esp = [("USB", ["USB"]), ("USD", ["USD"]), ("dol", ["USB", "USD"])]
+        if mf == "ARS":
+            # fondo en pesos: el cuadro es sólo de su parte en dólares (sin la fila de todo el flujo)
+            assert list(f) == ["USB", "USD", "dol"] and not d["con_pesos"] and not d["proy_distinta"]
+        else:
+            assert list(f) == ["USB", "USD", "dol", "todo"] and d["con_pesos"] and d["proy_distinta"]
+            assert f["todo"]["n"] == 3 and not f["todo"]["proy_igual"]
+            filas_esp.append(("todo", ["ARS", "USB", "USD"]))
+        for key, mons in filas_esp:
+            for modo in ("base", "proy"):
+                L = f[key][modo]
+                for x in ("USB", "USD"):
+                    assert L[x]["tir"] == pytest.approx(cuenta(mons, x, modo, False), abs=1e-9), (mf, key, modo, x)
+                # canje constante: da lo mismo en qué dólar se mire
+                assert L["propia"]["tir"] == pytest.approx(cuenta(mons, "USD", modo, True), abs=1e-9), (mf, key, modo)
+                assert L["propia"]["tir"] == pytest.approx(cuenta(mons, "USB", modo, True), abs=1e-9), (mf, key, modo)
+                assert L["dif"] == pytest.approx(L["USD"]["tir"] - L["USB"]["tir"], abs=1e-15)
+        # un bono solo: su TIR en su dólar; en el otro, MEP > cable porque acá el canje es negativo
+        assert f["USB"]["base"]["USB"]["tir"] == pytest.approx(0.12, abs=1e-9) and f["USD"]["base"]["USD"]["tir"] == pytest.approx(0.10, abs=1e-9)
+        assert f["USB"]["base"]["USD"]["tir"] < 0.12 and f["USD"]["base"]["USB"]["tir"] > 0.10 and f["dol"]["base"]["dif"] < 0
+        # el valor en cada dólar: de uno al otro va el canje
+        for x in d["filas"]:
+            if "ARS" not in x["monedas"]:
+                assert f["USB"]["valor"]["USD"] == pytest.approx(f["USB"]["valor"]["USB"] * mep / ccl, rel=1e-12)
+        if "todo" in f:
+            assert f["todo"]["valor"]["USD"] == pytest.approx(f["todo"]["valor"]["USB"] * mep / ccl, rel=1e-12)
+        # la duration es la del flujo a esa TIR
+        L = f["dol"]["base"]["USD"]
+        dias, montos = [], []
+        for it in items[1:]:
+            dias += (it["fl"]["pago"] - sd.toordinal()).tolist()
+            montos += ((it["fl"]["rb"] + it["fl"]["ab"]) * it["cantidad"]).tolist()
+        pv = [c * (1 + L["tir"]) ** (-x / 365.0) for c, x in zip(montos, dias)]
+        assert L["dur"] == pytest.approx(sum(x / 365.0 * p for x, p in zip(dias, pv)) / sum(pv), rel=1e-9)
+        assert L["md"] == pytest.approx(L["dur"] / (1 + L["tir"]), rel=1e-12)
+    # el cuadro no depende de la moneda del fondo
+    for mf in ("USB", "ARS"):
+        for a, b in zip(por_fondo["USD"]["filas"], por_fondo[mf]["filas"]):
+            for modo in ("base", "proy"):
+                for x in ("propia", "USB", "USD"):
+                    assert a[modo][x]["tir"] == pytest.approx(b[modo][x]["tir"], abs=1e-12)
+    # en un fondo en dólares, «cada uno en su dólar» de todo el flujo ES el consolidado (las dos lecturas)
+    for mf in ("USD", "USB"):
+        res = cff.combinar(items, sd, mf, fx, dolares=True)
+        todo = next(x for x in res["dolares"]["filas"] if x["key"] == "todo")
+        cons = res["vistas"][0]
+        assert todo["base"]["propia"]["tir"] == pytest.approx(cons["base"]["tir"], abs=1e-10)
+        assert todo["proy"]["propia"]["tir"] == pytest.approx(cons["proy"]["tir"], abs=1e-10)
+    # y el flag no cambia nada de lo de siempre
+    con, sin = cff.combinar(items, sd, "USD", fx, dolares=True), cff.combinar(items, sd, "USD", fx)
+    assert sin["dolares"] is None and all(x["tir_usb"] is None and x["tir_usd"] is None for x in sin["detalle"])
+    for a, b in zip(con["vistas"], sin["vistas"]):
+        assert a["valor"] == b["valor"] and a["base"]["tir"] == b["base"]["tir"] and a["proy"]["tir"] == b["proy"]["tir"]
+        assert [x["tb"] for x in a["filas"]] == [x["tb"] for x in b["filas"]]
+    det = {x["code"]: x for x in con["detalle"]}
+    assert det["PESO"]["tir_usb"] is None and det["PESO"]["tir_usd"] is None           # los pesos no tienen pata
+    assert det["MEP"]["tir_usb"] == pytest.approx(0.12, abs=1e-12) and det["CABLE"]["tir_usd"] == pytest.approx(0.10, abs=1e-12)
+    assert det["MEP"]["tir_usd"] == pytest.approx(cuenta(["USB"], "USD", "base", False), abs=1e-9)
+    assert det["CABLE"]["tir_usb"] == pytest.approx(cuenta(["USD"], "USB", "base", False), abs=1e-9)
+
+
+def test_la_tir_en_el_otro_dolar_es_la_de_rentafija_al_precio_con_canje() -> None:
+    """Con bonos de verdad: la TIR «en el otro dólar» es la que da la
+    calculadora para la MISMA ficha al precio sucio multiplicado por el canje.
+    Y no es sumarle el canje: en un bono corto pesa mucho más que en uno largo."""
+    s, sd = _settle()
+    ccl, mep = 1500.0, 1455.0
+    fx = cff.tabla_fx(ccl, mep)
+    casos = [(c, y) for curva, y in (("bonares", 0.11), ("globales", 0.105), ("corp_hdmep", 0.08), ("corp_hd", 0.085))
+             for c in _muestra(curva, 4)]
+    casos = [(c, y) for c, y in casos if cff.flujos_ficha(c, s)["moneda"] in cff.DOLARES]
+    assert len(casos) >= 8
+    saltos = []
+    for code, y in casos:
+        it = _item(code, 1_000_000.0, y, settle=s)
+        fl = it["fl"]
+        m, otro = fl["moneda"], ("USD" if fl["moneda"] == "USB" else "USB")
+        res = cff.combinar([it], sd, m, fx, dolares=True)
+        f = res["dolares"]["filas"]
+        assert [x["key"] for x in f] == [m] and f[0]["base"][m]["tir"] == pytest.approx(y, abs=1e-9), code
+        t = (fl["pago"] - sd.toordinal()) / 365.0
+        sucio = 100.0 * float(np.sum((fl["rb"] + fl["ab"]) * (1 + y) ** -t))        # por 100 VN, en su dólar
+        k = cff.tasa(m, otro, fx)
+        ref = pricing.compute_metrics(code, "dirty", sucio * k, s, include_cashflows=False, sens=True)
+        assert not ref.get("error"), (code, ref.get("error"))
+        L = f[0]["base"][otro]
+        assert L["tir"] == pytest.approx(ref["tirea"], abs=5e-7), code
+        assert L["dur"] == pytest.approx(ref["duration"], rel=1e-5) and L["md"] == pytest.approx(ref["mduration"], rel=1e-5), code
+        d = res["detalle"][0]
+        assert d["tir_" + m.lower()] == pytest.approx(y, abs=1e-12) and d["tir_" + otro.lower()] == pytest.approx(L["tir"], abs=1e-10)
+        # con CCL > MEP lo que paga en MEP rinde más en cable, y lo que paga en cable rinde menos en MEP
+        assert (L["tir"] > y) == (m == "USB"), code
+        assert f[0]["base"]["dif"] > 0
+        saltos.append((f[0]["base"][m]["dur"], f[0]["base"]["dif"]))
+    # ≈ canje ÷ duration: el más corto de la muestra se mueve más que el más largo
+    saltos.sort()
+    assert saltos[0][1] > saltos[-1][1] and saltos[0][0] < saltos[-1][0]
+
+
+def test_sin_canje_o_sin_dolares_no_hay_cuadro() -> None:
+    sd = date(2027, 1, 4)
+    items = _sintetico(sd)
+    # el canje existe sólo con los DOS tipos de cambio como dato
+    assert cff.tabla_fx(1400.0, None)["canje"] is None and cff.tabla_fx(None, 1500.0)["canje"] is None
+    assert cff.tabla_fx(None, None)["canje"] is None and cff.tabla_fx(1500.0, 1500.0)["canje"] == 0.0
+    for fx in (cff.tabla_fx(1400.0, None), cff.tabla_fx(None, None)):
+        res = cff.combinar(items, sd, "USD", fx, dolares=True)
+        assert res["dolares"] == {"sin_canje": True, "filas": []}                  # hay dólares, falta el canje: se dice
+        assert all(x["tir_usb"] is None and x["tir_usd"] is None for x in res["detalle"])
+    # sin flujos en dólares no hay nada que mostrar
+    assert cff.combinar(items[:1], sd, "ARS", cff.tabla_fx(1400.0, 1500.0), dolares=True)["dolares"] is None
+    assert cff.combinar([], sd, "ARS", cff.tabla_fx(1400.0, 1500.0), dolares=True)["dolares"] is None
+    # CCL = MEP: canje cero, las tres lecturas dan lo mismo
+    res = cff.combinar(items[1:], sd, "USD", cff.tabla_fx(1500.0, 1500.0), dolares=True)
+    for f in res["dolares"]["filas"]:
+        b = f["base"]
+        assert b["USB"]["tir"] == pytest.approx(b["USD"]["tir"], abs=1e-12) == pytest.approx(b["propia"]["tir"], abs=1e-12)
+        assert b["dif"] == pytest.approx(0.0, abs=1e-12) and f["valor"]["USB"] == pytest.approx(f["valor"]["USD"])
+    # un solo dólar en el fondo: una fila (sin «los dos juntos»); con pesos, la del total sólo si el fondo es en dólares
+    res = cff.combinar(items[:2], sd, "USD", cff.tabla_fx(1400.0, 1500.0), dolares=True)
+    assert [f["key"] for f in res["dolares"]["filas"]] == ["USD", "todo"] and not res["dolares"]["dos"]
+    res = cff.combinar(items[:2], sd, "ARS", cff.tabla_fx(1400.0, 1500.0), dolares=True)
+    assert [f["key"] for f in res["dolares"]["filas"]] == ["USD"] and not res["dolares"]["con_pesos"]
+    # valuado a la cartera (sin TIR de mercado): la TIR en cada dólar sale de ese valor
+    sin_tir = [dict(items[2], tir=None, valor_cartera=1.0e6)]                     # 1 M de dólares cable por 1 M de VN
+    res = cff.combinar(sin_tir, sd, "USD", cff.tabla_fx(1400.0, 1500.0), dolares=True)
+    d = res["detalle"][0]
+    fl = sin_tir[0]["fl"]
+    dias, montos = (fl["pago"] - sd.toordinal()).tolist(), ((fl["rb"] + fl["ab"]) * 1e6).tolist()
+    assert d["fuente"] == "cartera" and d["tir"] is None
+    assert d["tir_usd"] == pytest.approx(_raiz(dias, montos, 1.0e6), abs=1e-9)                      # contra su valor en cable
+    assert d["tir_usb"] == pytest.approx(_raiz(dias, montos, 1.0e6 * 1400.0 / 1500.0), abs=1e-9)    # y en MEP
+
+
+def test_la_raiz_rapida_es_la_misma_que_tir() -> None:
+    """`_tir_desde` (Newton desde una semilla cercana) es un atajo de `tir`:
+    misma raíz, y lo que no cierra lo decide `tir`."""
+    rnd = np.random.default_rng(23)
+    n = 0
+    for i in range(1500):
+        m = int(rnd.integers(1, 40))
+        t = np.sort(rnd.uniform(0.003, float(rnd.choice([0.05, 0.5, 3.0, 12.0, 30.0])), m))
+        cf = rnd.uniform(0.0, 1.0, m) * float(rnd.choice([1e-6, 1.0, 1e9]))
+        cf[-1] += cf.sum() * rnd.uniform(0.0, 5.0)
+        y = float(rnd.uniform(-0.5, 3.0))
+        v = float(np.sum(cf * (1 + y) ** -t))
+        k = float(rnd.choice([0.5, 0.9, 0.97, 1.0, 1.03, 1.2, 2.5]))
+        dur = float(np.sum(t * cf * (1 + y) ** -t) / v)
+        y0 = cff._semilla(y, dur, k) if i % 3 else y + float(rnd.uniform(-0.6, 5.0))    # semilla buena, o mala
+        a, b = cff._tir_desde(t, cf, v * k, y0), cff.tir(t, cf, v * k, y0)
+        if b is None:
+            assert a is None
+            continue
+        n += 1
+        # la misma raíz; si el flujo es tan plano que la raíz no está definida, las dos reproducen el valor
+        resid = abs(float(np.sum(cf * (1 + a) ** -t)) / (v * k) - 1.0)
+        assert abs(a - b) <= 1e-9 * (1 + abs(b)) or resid < 1e-13, (i, a, b)
+        assert resid < 1e-9, (i, a, resid)
+    assert n > 1300
+    t, cf = np.array([0.5, 1.0]), np.array([5.0, 105.0])
+    assert cff._tir_desde(t, cf, 100.0, None) == cff.tir(t, cf, 100.0)                 # sin semilla decide tir
+    assert cff._tir_desde(t, cf, None, 0.1) is None and cff._tir_desde(t, cf, 0.0, 0.1) is None
+    assert cff._tir_desde(np.array([]), np.array([]), 100.0, 0.1) is None
+    assert cff._tir_desde(t, cf, 1e9, 0.1) is None                                     # el flujo no alcanza el valor
+    assert cff._tir_desde(t, cf, 100.0, float("nan")) == pytest.approx(cff.tir(t, cf, 100.0), abs=1e-12)
+    assert cff._tir_desde(t, cf, 100.0, 5e7) == pytest.approx(cff.tir(t, cf, 100.0), abs=1e-12)   # semilla absurda
+    # un bono de un pago: la semilla ya es la raíz
+    assert cff._semilla(0.01, 1.0, 1.01 / 1.06) == pytest.approx(0.06, abs=1e-12)
+    assert cff._semilla(None, 1.0, 0.9) is None and cff._semilla(0.05, None, 0.9) == 0.05
+
+
+def test_el_camino_del_dolar_se_guarda_por_ficha_y_no_queda_viejo(monkeypatch) -> None:
+    sd = date(2027, 1, 4)
+    llamadas = []
+
+    def crec(tasa_diaria: float):
+        def f(ordinales, settle_ord):
+            llamadas.append(tasa_diaria)
+            o = np.asarray(ordinales, dtype=float)
+            return 1.0 + tasa_diaria * (o - settle_ord), sd + timedelta(days=4000)
+        return f
+
+    monkeypatch.setattr(cff, "crecimiento_fx", crec(0.0005))
+    items = _sintetico(sd)
+    fx = cff.tabla_fx(1400.0, 1500.0)
+    a = cff.combinar(items, sd, "ARS", fx)
+    n1 = len(llamadas)
+    assert n1 == 2                                                 # los dos bonos en dólares
+    b = cff.combinar(items, sd, "ARS", fx)
+    assert len(llamadas) == n1 and b["vistas"][0]["proy"]["tir"] == a["vistas"][0]["proy"]["tir"]   # del dict de la ficha
+    # otra liquidación u otra función (otro camino): se vuelve a calcular, nunca el guardado
+    cff.combinar(items, sd + timedelta(days=1), "ARS", fx)
+    assert len(llamadas) == n1 + 2
+    monkeypatch.setattr(cff, "crecimiento_fx", crec(0.002))
+    c = cff.combinar(items, sd, "ARS", fx)
+    assert llamadas[-2:] == [0.002, 0.002] and c["vistas"][0]["proy"]["tir"] > a["vistas"][0]["proy"]["tir"]
+
+
+def test_cuadro_de_dolares_en_la_pantalla(cartera, monkeypatch) -> None:
+    from backend.routes import posiciones as rp
+
+    el = cartera["elegidos"]
+    # fondo en pesos: el cuadro es de su parte en dólares (acá, un bonar)
+    ctx = rp._cashflow_ctx(77, "24hs", None, ccl=1500.0, mep=1455.0)
+    d = ctx["dolares"]
+    assert [f["key"] for f in d["filas"]] == ["USB"] and d["canje"] == pytest.approx(1500.0 / 1455.0 - 1.0)
+    assert d["filas_html"].count("<tr") == 1 and ' cf-dol-f"' not in d["filas_html"]     # ninguno es «su» dólar
+    # el mismo fondo llevado en dólares cable: además, todo el flujo con los pesos (las dos lecturas)
+    monkeypatch.setitem(positions._cache["monedas"], 77, "USD")
+    ctx = rp._cashflow_ctx(77, "24hs", None, ccl=1500.0, mep=1455.0)
+    d = ctx["dolares"]
+    assert ctx["mon_fondo"] == "USD" and [f["key"] for f in d["filas"]] == ["USB", "todo"]
+    usb = d["filas"][0]
+    det = {x["code"]: x for x in ctx["detalle"]}[el["bonares"]]
+    assert usb["base"]["USB"]["tir"] == pytest.approx(det["tir"], abs=1e-8) and det["tir_usb"] == det["tir"]
+    assert usb["base"]["USD"]["tir"] == pytest.approx(det["tir_usd"], abs=1e-10) and det["tir_usd"] > det["tir"]
+    todo, cons = d["filas"][1], ctx["vistas"][0]
+    assert todo["base"]["propia"]["tir"] == pytest.approx(cons["base"]["tir"], abs=1e-10)       # el consolidado
+    assert todo["proy"]["propia"]["tir"] == pytest.approx(cons["proy"]["tir"], abs=1e-10)
+    assert todo["base"]["USD"]["tir"] > todo["base"]["propia"]["tir"] > todo["base"]["USB"]["tir"] - 1e-12
+    h = d["filas_html"]
+    assert h.count("<tr") == 3 and 'data-k="USB"' in h and 'data-k="todo"' in h and 'data-k="todo-proy"' in h
+    assert "USB · dólar MEP" in h and "Todo el flujo, con los pesos" in h and "· proyectado" in h and " pp</td>" in h
+    assert h.count(' cf-dol-f"') == 3                             # la columna del dólar del fondo, resaltada
+    # la diferencia en pp con signo, y la TIR en es-AR
+    from backend import locale_ar
+    assert f'+{locale_ar.fmt_num(usb["base"]["dif"] * 100, 2)} pp' in h and locale_ar.fmt_pct(usb["base"]["USD"]["tir"], 2) in h
+    assert rp._cf_dolares_html(d, "USB").count(' cf-dol-f"') == 3 and ' cf-dol-f"' not in rp._cf_dolares_html(d, "ARS")
+    assert rp._cf_dolares_html(None, "USD") == "" and rp._cf_dolares_html({"sin_canje": True, "filas": []}, "USD") == ""
+    # las columnas por tenencia van sólo cuando hay cuadro
+    assert ctx["detalle_html"].count('class="cf-d') == 2 * len(ctx["detalle"])
+    assert ctx["detalle_html"].count("cf-d-p") == 1                # la TIR propia del único bono en dólares, tenue
+    sin = rp._cashflow_ctx(77, "24hs")                             # sin CCL / MEP en el store: no hay canje
+    assert sin["dolares"] == {"sin_canje": True, "filas": []} and 'class="cf-d' not in sin["detalle_html"]
+    assert rp._cashflow_ctx(88, "24hs", None, ccl=1500.0, mep=1455.0)["dolares"] is None   # sólo letras
+
+
+@pytest.mark.asyncio
+async def test_http_cuadro_de_la_tir_en_cada_dolar(cartera) -> None:
+    async with _client() as ac:
+        r = await ac.get("/posiciones/cashflow", params={"fondo": "77", "ccl": "1.500", "mep": "1.455"})
+        assert r.status_code == 200
+        h = r.text
+        for frag in ('id="cf-dol"', "La TIR en cada dólar · MEP y cable", "canje de hoy <b>3,09 %</b>", "CCL 1.500,00 ÷ MEP 1.455,00",
+                     "Cada uno<br>en su dólar", "Todo en MEP", "Todo en cable", "Cable − MEP", "USB · dólar MEP",
+                     "canje ÷ duration", "Un dólar MEP vale hoy 0,9700 dólares cable",
+                     "cuesta menos en cable y rinde más", ">TIR MEP</th>", ">TIR cable</th>"):
+            assert frag in h, frag
+        # fondo en pesos: sólo su parte en dólares, sin la fila de todo el flujo ni columna resaltada
+        assert "el dólar del fondo" not in h and "hacen falta el CCL y el MEP" not in h
+        assert "Todo el flujo, con los pesos" not in h and "Los flujos en pesos pasan a cada dólar" not in h
+        assert h.index('id="cf-resumen"') < h.index('id="cf-dol"') < h.index("Cobertura del cashflow")
+        # el mismo fondo llevado en dólares cable: la fila de todo el flujo y el aviso en el consolidado
+        positions._cache["monedas"][77] = "USD"
+        try:
+            r = await ac.get("/posiciones/cashflow", params={"fondo": "77", "ccl": "1.500", "mep": "1.455"})
+        finally:
+            positions._cache["monedas"][77] = "ARS"
+        for frag in ("Todo en cable · el dólar del fondo", "Todo el flujo, con los pesos", "· proyectado",
+                     "Los flujos en pesos pasan a cada dólar como en el consolidado", ' cf-dol-f"',
+                     "con el canje sólo sobre el valor de hoy, la TIR es la del cuadro"):
+            assert frag in r.text, frag
+        # canje negativo: el texto no asume el signo
+        r = await ac.get("/posiciones/cashflow", params={"fondo": "77", "ccl": "1.400", "mep": "1.450"})
+        assert "cuesta más en cable y rinde menos" in r.text and "canje de hoy <b>-3,45 %</b>" in r.text
+        # sin CCL y MEP no hay canje: no hay cuadro, y se dice cómo verlo
+        r = await ac.get("/posiciones/cashflow", params={"fondo": "77"})
+        assert r.status_code == 200 and 'id="cf-dol"' not in r.text and ">TIR MEP</th>" not in r.text
+        assert "hacen falta el CCL y el MEP" in r.text
+        r = await ac.get("/posiciones/cashflow", params={"fondo": "77", "ccl": "1.500"})    # uno solo tampoco alcanza
+        assert 'id="cf-dol"' not in r.text and "hacen falta el CCL y el MEP" in r.text
+        # un fondo sin nada en dólares: ni cuadro ni aviso
+        r = await ac.get("/posiciones/cashflow", params={"fondo": "88", "ccl": "1.500", "mep": "1.455"})
+        assert r.status_code == 200 and 'id="cf-dol"' not in r.text and "hacen falta el CCL" not in r.text
