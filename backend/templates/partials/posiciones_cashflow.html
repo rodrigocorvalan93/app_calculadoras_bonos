@@ -7,10 +7,12 @@
    vista es un pedido (con 120 tenencias en tres monedas, las cuatro tablas
    juntas eran 600 filas y la mitad del tiempo). Qué lectura dibuja el gráfico
    (data-modo) se cambia con CSS. `ver` y `modo` viajan en dos inputs ocultos
-   para que ↻ y «Aplicar» conserven lo elegido. #}
+   para que ↻ y «Aplicar» conserven lo elegido. El cuadro «La TIR en cada
+   dólar» (23/12) va después del resumen: sólo si el fondo tiene flujos en
+   dólares y hay CCL y MEP (si falta uno, una nota dice cómo verlo). #}
 {% set INC = "[name=fondo], [name=plazo], [name=ccl], [name=mep], [name=modo]" %}
 {% from "partials/_estados.html" import empty %}
-{% from "partials/_cf_macros.html" import mill, plata, tasa, num, pct, etiqueta, barras %}
+{% from "partials/_cf_macros.html" import mill, plata, tasa, num, pct, etiqueta, barras, cuadro_dolares %}
 
 {% if fondo is none %}
   {{ empty("Elegí un fondo", "El cashflow combinado se arma con las tenencias del fondo elegido arriba.", icono="inbox") }}
@@ -116,8 +118,11 @@
       <ul class="cf-notas">
         {% if not mon_informada %}<li>La cartera no informa la moneda de este fondo: el consolidado se arma en <b>pesos</b>.</li>{% endif %}
         {% if fx.nota and usa_fx %}<li class="warn-txt">{{ fx.nota }}</li>{% endif %}
+        {% if dolares and dolares.sin_canje %}<li class="warn-txt">Para ver la TIR en cada dólar (MEP y cable) hacen falta el CCL y el MEP: tipeá los dos arriba.</li>{% endif %}
         {% if usa_fx %}<li>Consolidado: los flujos en otra moneda se pasan a {{ mon_fondo }} con el tipo de cambio de arriba.
-          {% if usa_fx_proy %}En la lectura proyectada el dólar sigue al A3500 proyectado, con la brecha de hoy constante.{% endif %}</li>{% endif %}
+          {% if usa_fx_proy %}En la lectura proyectada el dólar sigue al A3500 proyectado, con la brecha de hoy constante.{% endif %}
+          {% if dolares and dolares.filas and ((mon_fondo == "USD" and "USB" in monedas) or (mon_fondo == "USB" and "USD" in monedas) or (mon_fondo == "ARS" and dolares.dos)) %}
+          El dólar MEP y el cable se cruzan con el canje de hoy en todas las fechas; con el canje sólo sobre el valor de hoy, la TIR es la del cuadro «La TIR en cada dólar».{% endif %}</li>{% endif %}
         {% for n in notas %}
           <li class="warn-txt">
             {% if n.tipo == "fx" %}Para pasar a {{ mon_fondo }} los flujos de otra moneda, el dólar proyectado llega al {{ n.fin | ar_date }} y después queda en su último valor.
@@ -133,6 +138,9 @@
       </ul>
     </div>
   </div>
+
+  {# ── La TIR en cada dólar: el canje sobre el valor de hoy (23/12) ── #}
+  {% if dolares and dolares.filas %}{{ cuadro_dolares(dolares, mon_fondo) }}{% endif %}
 
   {# ── Cobertura: qué parte del fondo entra y qué falta ── #}
   <div class="card">
@@ -263,6 +271,10 @@
           <th data-sort title="Valor de hoy en la moneda en que paga el bono">Valor hoy</th>
           <th data-sort title="De dónde sale el valor: la TIR de mercado del papel, o el valor de la cartera de ESCO si no hay precio">Valuado a</th>
           <th data-sort title="TIR de mercado del papel (la de la tabla de Tenencias)">TIR</th>
+          {% if dolares and dolares.filas %}
+          <th data-sort class="cf-d" title="TIR de la tenencia contra su valor de hoy en dólares MEP (el canje sólo sobre el valor; el flujo queda igual). En un bono que paga en MEP es su TIR.">TIR MEP</th>
+          <th data-sort class="cf-d" title="TIR de la tenencia contra su valor de hoy en dólares cable (el canje sólo sobre el valor; el flujo queda igual). En un bono que paga en cable es su TIR.">TIR cable</th>
+          {% endif %}
           <th data-sort title="Peso en el valor consolidado">%</th>
           <th data-sort title="Valor de la cartera de ESCO, en la moneda del fondo">Valor cartera</th>
           <th data-sort title="Valor de hoy contra el de la cartera. Un desvío grande suele ser la unidad del VN (residual u original) o un precio viejo.">vs cartera</th>

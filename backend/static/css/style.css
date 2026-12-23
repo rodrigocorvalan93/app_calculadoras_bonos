@@ -2768,7 +2768,14 @@ button.tab { background: none; border: 0; cursor: pointer; font-family: inherit;
   font-size: var(--fs-xs); font-weight: 600; letter-spacing: .03em; text-transform: uppercase;
   color: var(--yellow); border: 1px solid var(--yellow); vertical-align: middle; }
 .cf-wrap .warn-txt { color: var(--yellow); }
-.cf-resumen th.cf-grp { text-align: center; border-bottom: 1px solid var(--border); }
+.cf-resumen th.cf-grp, .cf-dol th.cf-grp { text-align: center; border-bottom: 1px solid var(--border); }
+/* La TIR en cada dólar: la lectura sin pasar va tenue, la del dólar del fondo resaltada;
+   en el detalle, la TIR propia de cada bono tenue y la retransformada a la vista. */
+.cf-dol td.cf-dol-pr { color: var(--text-soft); }
+.cf-dol td.cf-dol-f { color: var(--accent); }
+.cf-dol tr.cf-dol-tot > td { border-top: 1px solid var(--border); }
+.cf-dol th { line-height: 1.25; }
+.cf-det td.cf-d-p { color: var(--text-muted); }
 .cf-wrap th.cf-p, .cf-wrap td.cf-p, .cf-resumen th.cf-grp-p { background: var(--cyan-soft); }
 .cf-fila { cursor: pointer; }
 .cf-fila-cons td { border-bottom: 1px solid var(--border); }

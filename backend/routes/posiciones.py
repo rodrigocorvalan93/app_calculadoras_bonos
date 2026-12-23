@@ -1084,10 +1084,13 @@ def _cf_filas_html(v: Dict[str, Any]) -> str:
     return "".join(out)
 
 
-def _cf_detalle_html(detalle: List[Dict[str, Any]], mon_f: str) -> str:
+def _cf_detalle_html(detalle: List[Dict[str, Any]], mon_f: str, dol: bool = False) -> str:
+    """`dol` = con las columnas «TIR MEP» y «TIR cable» (la TIR de cada
+    tenencia en dólares contra su valor de hoy en cada dólar)."""
     from html import escape
     from urllib.parse import quote
     P, F = _cf_plata, locale_ar.fmt_date
+    T = lambda x: locale_ar.fmt_pct(x, 2) if x is not None else "—"   # noqa: E731
     out = []
     for d in detalle:
         m = d["moneda"]
@@ -1100,14 +1103,59 @@ def _cf_detalle_html(detalle: List[Dict[str, Any]], mon_f: str) -> str:
             f'title="{escape(d["nombre"], quote=True)}">{escape(str(d["ficha"]))}</a></td>'
             f'<td>{m}</td><td>{locale_ar.fmt_int(round(d["cantidad"]))}</td><td>{P(d["valor"], m)}</td>'
             + ('<td>mercado</td>' if d["fuente"] == "mercado" else '<td class="warn-txt">cartera</td>')
-            + f'<td>{locale_ar.fmt_pct(d["tir"], 2) if d["tir"] is not None else "—"}</td>'
-            f'<td>{_cf_pct(d["pct"], 2)}</td><td>{P(d["valor_cartera"], mon_f)}</td>'
+            + f'<td>{T(d["tir"])}</td>'
+            + (f'<td class="cf-d{" cf-d-p" if m == "USB" else ""}">{T(d.get("tir_usb"))}</td>'
+               f'<td class="cf-d{" cf-d-p" if m == "USD" else ""}">{T(d.get("tir_usd"))}</td>' if dol else "")
+            + f'<td>{_cf_pct(d["pct"], 2)}</td><td>{P(d["valor_cartera"], mon_f)}</td>'
             + (f'<td class="warn-txt" title="Revisar: el valor de hoy difiere mucho del de la cartera">{_cf_pct(desv)}</td>'
                if raro else f'<td class="muted">{_cf_pct(desv)}</td>')
             + f'<td>{d["n"]}</td><td>{F(d["proximo"])}</td><td>{F(d["ultimo"])}</td><td>{P(d["total_base"], m)}</td>'
             + (f'<td class="cf-p" title="Sin proyección para esta ficha: queda a índices de hoy ({escape(str(sp), quote=True)})">'
                f'{P(d["total_proy"], m)} ⚠</td>' if sp else f'<td class="cf-p">{P(d["total_proy"], m)}</td>')
             + '</tr>')
+    return "".join(out)
+
+
+_CF_DOL_ROT = {"USB": "USB · dólar MEP", "USD": "USD · dólar cable", "dol": "Los dos dólares juntos",
+               "todo": "Todo el flujo, con los pesos"}
+
+
+def _cf_dolares_html(dol: Optional[Dict[str, Any]], mon_f: str) -> str:
+    """Las filas del cuadro «la TIR en cada dólar» (`cashflow_fondo._en_cada_dolar`),
+    ya armadas: por fila, el valor de hoy en cada dólar y la TIR en las tres
+    lecturas (cada bono en su dólar · todo en MEP · todo en cable). Una fila
+    cuyo flujo proyectado es otro va dos veces (sin proyectar / proyectado).
+    Nada de lo que entra acá viene del usuario (rótulos fijos y números)."""
+    if not dol or not dol.get("filas"):
+        return ""
+    N = locale_ar.fmt_num
+    T = lambda x: "—" if x is None else locale_ar.fmt_pct(x, 2)                     # noqa: E731
+    D = lambda x: "—" if x is None else N(x, 2)                                    # noqa: E731
+    M = lambda x: "—" if x is None else N(x / 1e6, 2) + "M"                        # noqa: E731
+
+    def celdas(f: Dict[str, Any], L: Dict[str, Any], p: str) -> str:
+        dif = L.get("dif")
+        dif_txt = "—" if dif is None else f'{"+" if dif > 0 else ""}{N(dif * 100.0, 2)} pp'
+        v = f["valor"]
+        return (f'<td class="{p}" title="{_cf_plata(v["USB"], "USB")} USB">{M(v["USB"])}</td>'
+                f'<td class="{p}" title="{_cf_plata(v["USD"], "USD")} USD">{M(v["USD"])}</td>'
+                f'<td class="{p} cf-dol-pr">{T(L["propia"]["tir"])}</td>'
+                f'<td class="{p} cf-tir{" cf-dol-f" if mon_f == "USB" else ""}">{T(L["USB"]["tir"])}</td>'
+                f'<td class="{p}">{D(L["USB"]["dur"])}</td>'
+                f'<td class="{p} cf-tir{" cf-dol-f" if mon_f == "USD" else ""}">{T(L["USD"]["tir"])}</td>'
+                f'<td class="{p}">{D(L["USD"]["dur"])}</td><td class="{p}">{dif_txt}</td>')
+
+    out = []
+    for f in dol["filas"]:
+        rot, tot = _CF_DOL_ROT[f["key"]], (" cf-dol-tot" if f["key"] in ("dol", "todo") else "")
+        if f["proy_igual"]:
+            out.append(f'<tr class="cf-dol-fila{tot}" data-k="{f["key"]}"><td class="u-left"><b>{rot}</b></td>'
+                       f'<td>{f["n"]}</td>{celdas(f, f["base"], "")}</tr>')
+            continue
+        out.append(f'<tr class="cf-dol-fila{tot}" data-k="{f["key"]}"><td class="u-left"><b>{rot}</b> '
+                   f'<span class="muted">· sin proyectar</span></td><td>{f["n"]}</td>{celdas(f, f["base"], "")}</tr>'
+                   f'<tr class="cf-dol-fila" data-k="{f["key"]}-proy"><td class="u-left cf-p"><b>{rot}</b> '
+                   f'<span class="muted">· proyectado</span></td><td class="cf-p">{f["n"]}</td>{celdas(f, f["proy"], "cf-p")}</tr>')
     return "".join(out)
 
 
@@ -1195,7 +1243,7 @@ def _cashflow_ctx(selected: Optional[int], plazo: str, visibles: Optional[frozen
                       "cantidad": float(cant), "valor_cartera": h.get("valor"),
                       "tir": (m or {}).get("tirea"), "fl": fl})
 
-    res = cff.combinar(items, settle_d, mon_f, fx, hoy, ver)
+    res = cff.combinar(items, settle_d, mon_f, fx, hoy, ver, dolares=True)
     for it in res["sin_valor"]:
         falta(it["h"], "otros", "sin TIR de mercado ni valor de cartera para valuarlo", it["cat"], it["ficha"])
     for it in res["sin_fx"]:
@@ -1215,7 +1263,10 @@ def _cashflow_ctx(selected: Optional[int], plazo: str, visibles: Optional[frozen
     falta_v = sum(f["valor"] or 0.0 for f in faltantes)
     for v in res["vistas"]:
         v["filas_html"] = _cf_filas_html(v) if v["filas"] else ""
-    res["detalle_html"] = _cf_detalle_html(res["detalle"], mon_f)
+    dol = res.get("dolares") or {}
+    res["detalle_html"] = _cf_detalle_html(res["detalle"], mon_f, bool(dol.get("filas")))
+    if dol.get("filas"):
+        dol["filas_html"] = _cf_dolares_html(dol, mon_f)
     out.update(
         res,
         nombre=positions.fondo_label(selected), faltantes=faltantes, grupos=grupos,
